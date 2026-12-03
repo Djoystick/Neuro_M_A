@@ -2,7 +2,7 @@
 // Ответы строго в ту же тему (message_thread_id); на чужие сообщения бот молчит.
 // Команды парсятся вручную (без привязки к entities/CommandPlugin grammY):
 // работают /cmd, /cmd@BotName и /cmd@BotName аргументы — в любой теме.
-import { Bot, BotError, InputFile, type Context } from "grammy";
+import { Bot, BotError, InlineKeyboard, InputFile, type Context } from "grammy";
 import type { BotDef } from "./types.ts";
 import { COMMANDS, execute, helpText, type CommandResult } from "./router.ts";
 import { addMsg } from "./context.ts";
@@ -70,6 +70,25 @@ async function sendAttachments(ctx: Context, atts: CommandResult["attachments"])
 }
 
 const START_TEXT = `👋 Привет! Я — сотрудник вашего агентства.\n\n${helpText()}\n\nБоты отвечают только на команды и не читают чужие темы: контекст каждого клиента изолирован.`;
+
+// Шаблоны целей Тимлида (0.5.0): кнопка вместо придумывания формулировки /goal.
+// Тексты — готовые цели для runGoal: он сам подмешает досье темы и, если в досье
+// есть сайт/домен, программно поставит analyze первым шагом.
+export const GOAL_TEMPLATES: Record<string, { label: string; goal: string }> = {
+  calls: { label: "📞 Увеличить звонки", goal: "увеличить количество звонков с сайта в 2 раза за 2 месяца" },
+  newpage: { label: "📄 Новая страница", goal: "создать новую страницу услуги под спрос: подобрать ключи, структуру страницы и ТЗ копирайтеру" },
+  competitor: { label: "🔍 Разобрать конкурента", goal: "" },
+  custom: { label: "✍️ Своя цель", goal: "" },
+};
+
+export function goalTemplatesKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(GOAL_TEMPLATES.calls.label, "goal:calls")
+    .text(GOAL_TEMPLATES.newpage.label, "goal:newpage")
+    .row()
+    .text(GOAL_TEMPLATES.competitor.label, "goal:competitor")
+    .text(GOAL_TEMPLATES.custom.label, "goal:custom");
+}
 
 async function statusText(): Promise<string> {
   try {
@@ -142,6 +161,28 @@ export function createBot(def: BotDef, token: string): Bot {
       return void replyInThread(ctx, typeof out === "string" ? out : out.text);
     }
 
+    // Тимлид: /goal без аргумента — не сухой формат-текст, а шаблоны кнопками.
+    // Показываем до лимитов: выбор шаблона ещё не исполнение и лимит не жжёт.
+    if (cmd === "goal" && !arg && def.id === "lead") {
+      try {
+        await ctx.reply("🎯 Что нужно сделать? Выбери шаблон — я сам разложу цель на задачи штата. Или напиши свою: /goal <цель>", { message_thread_id: ctx.message?.message_thread_id, reply_markup: goalTemplatesKeyboard() });
+      } catch (e) {
+        console.error(`[goal-templates] ${(e as Error).message}`);
+        return void replyInThread(ctx, "Формат: /goal <цель>\nПример: /goal увеличить звонки с сайта в 2 раза за 2 месяца");
+      }
+      return;
+    }
+
+    // Тимлид: /start в личке — сразу с кнопками шаблонов, чтобы первый результат был за 2 минуты без документации
+    if (cmd === "start" && def.id === "lead" && isPrivate) {
+      try {
+        await ctx.reply(`👔 Привет! Я — Тимлид Нейро-штата. Веду досье, принимаю цели и раздаю задачи сотрудникам.\n\nНачни с шаблона или напиши /goal <своя цель>. Досье клиента темы: /client`, { reply_markup: goalTemplatesKeyboard() });
+      } catch {
+        return void replyInThread(ctx, `👋 Я — ${def.username}.\n\n${START_TEXT}`);
+      }
+      return;
+    }
+
     // Служебные команды — до лимитов и без списаний: start/help/status не должны жечь дневной лимит
     if (cmd === "start") return void replyInThread(ctx, `👋 Я — ${def.username}.\n\n${START_TEXT}`);
     if (cmd === "status") return void replyInThread(ctx, await statusText());
@@ -198,6 +239,45 @@ export function createBot(def: BotDef, token: string): Bot {
     } else {
       await replyInThread(ctx, result.text);
       await sendAttachments(ctx, result.attachments);
+    }
+  });
+
+  // Callback шаблонов целей: обрабатывает только Тимлид, остальные боты молчат.
+  bot.on("callback_query:data", async (ctx) => {
+    const data = ctx.callbackQuery.data ?? "";
+    if (!data.startsWith("goal:")) return;
+    if (def.id !== "lead") return void ctx.answerCallbackQuery();
+    const templateId = data.slice("goal:".length);
+    const thread = ctx.callbackQuery.message?.message_thread_id;
+    const key = thread ?? ctx.chat?.id ?? 0;
+    const access = canUse(ctx.chat?.id ?? 0, ctx.from?.id ?? 0);
+    if (!access.ok) { await ctx.answerCallbackQuery(); return void ctx.reply(access.reason, { message_thread_id: thread }); }
+    if (templateId === "competitor") {
+      await ctx.answerCallbackQuery();
+      return void ctx.reply("🔍 Пришли ссылку одной командой:\n/goal разобрать конкурента https://example.com — анализ сайта встанет первым шагом плана.", { message_thread_id: thread });
+    }
+    if (templateId === "custom" || !GOAL_TEMPLATES[templateId]?.goal) {
+      await ctx.answerCallbackQuery();
+      return void ctx.reply("✍️ Напиши цель одной командой:\n/goal <что нужно получить, в какой срок>\nПример: /goal увеличить записи на шиномонтаж в 2 раза за месяц", { message_thread_id: thread });
+    }
+    const goalText = GOAL_TEMPLATES[templateId].goal;
+    await ctx.answerCallbackQuery({ text: "Принял цель в работу" });
+    const uid = ctx.from?.id ?? 0;
+    const userGate = allowUser(uid);
+    if (!userGate.ok) return void ctx.reply(`🛑 Дневной лимит исчерпан: ${userGate.limit} запросов на человека в сутки.`, { message_thread_id: thread });
+    const budget = allowGlobalBudget();
+    if (!budget.ok) return void ctx.reply(`🏦 Дневной бюджет агентства исчерпан (${budget.limit} исполнений).`, { message_thread_id: thread });
+    await ctx.reply(COMMANDS.goal.progress!, { message_thread_id: thread });
+    console.log(`[run:${def.username}] /goal шаблон ${templateId}: "${goalText.slice(0, 60)}"`);
+    const result = await execute("goal", key, goalText);
+    for (const chunk of splitText(result.text)) {
+      const html = mdToTelegramHtml(chunk);
+      try { await ctx.reply(html, { message_thread_id: thread, parse_mode: "HTML" }); } catch { await ctx.reply(chunk.slice(0, MAX_TG_MESSAGE), { message_thread_id: thread }); }
+    }
+    if (result.attachments?.length && ctx.chat) {
+      for (const a of result.attachments) {
+        try { await ctx.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(a.html, "utf8"), a.filename), { caption: "📊 Полный визуальный отчёт — открой в браузере", message_thread_id: thread }); } catch (e) { console.error(`[attach] ${(e as Error).message}`); }
+      }
     }
   });
 
