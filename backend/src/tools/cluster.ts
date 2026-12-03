@@ -21,13 +21,23 @@ export async function runCluster(threadId: number, input: string): Promise<Comma
   if (!input.trim()) {
     return { text: "Формат: /cluster <тема> или /cluster ключ1, ключ2, ключ3\nПример: /cluster беговые кроссовки" };
   }
-  const raw = await chat("writing", clusterSystem(), getClientContext(threadId) + input.trim(), {
+  let raw = await chat("writing", clusterSystem(), getClientContext(threadId) + input.trim(), {
     maxTokens: 1500,
     temperature: 0.4,
   });
-  // Q4: программная проверка полноты — модель не имеет права терять входные ключи молча
-  const missing = findMissingKeys(input, raw);
-  if (missing.length) console.warn(`[cluster] не распределены ключи: ${missing.join(", ")}`);
+  // Q4: программная проверка полноты — модель не имеет права терять входные ключи молча.
+  // При потере — одна попытка автоисправления вторым вызовом LLM.
+  let missing = findMissingKeys(input, raw);
+  if (missing.length) {
+    console.warn(`[cluster] не распределены ключи: ${missing.join(", ")} — пробую автоисправление`);
+    try {
+      const repaired = await chat("writing", clusterSystem(), `${getClientContext(threadId)}Исходные ключи: ${input.trim()}\n\nПредыдущая кластеризация потеряла ключи: ${missing.join(", ")}.\nВерни ту же таблицу, добавив потерянные ключи в подходящие кластеры (гео-ключи — в гео-кластеры), без удаления остальных. После таблицы — те же 4 рекомендации.`, { maxTokens: 1500, temperature: 0.3 });
+      const stillMissing = findMissingKeys(input, repaired);
+      if (stillMissing.length < missing.length) { raw = repaired; missing = stillMissing; console.warn(`[cluster] автоисправление: осталось не распределено: ${missing.join(", ") || "нет"}`); }
+    } catch (e) {
+      console.warn(`[cluster] автоисправление не удалось (${(e as Error).message}) — отдаю исходник с предупреждением`);
+    }
+  }
   const text = missing.length ? `${raw}\n\n⚠️ Проверка полноты: не распределены ключи — ${missing.join(", ")}. Проверь вручную: модель потеряла их при кластеризации.` : raw;
   addMsg(threadId, "bot", text.slice(0, 500));
 
