@@ -12,7 +12,8 @@
     "model:health": "node --env-file=.env src/cli/health.ts",
     "ping": "node --env-file=.env src/cli/ping.ts",
     "updates": "node --env-file=.env src/cli/updates.ts",
-    "provider:test": "node --env-file=.env src/cli/providers.ts"
+    "provider:test": "node --env-file=.env src/cli/providers.ts",
+    "usage": "node --env-file=.env src/cli/usage.ts"
   },
   "dependencies": {
     "grammy": "^1.34.0",
