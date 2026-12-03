@@ -7,6 +7,7 @@ import { allow } from "../rate.ts";
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
+import { editPass } from "../editor.ts";
 import type { WidgetData } from "../widget.ts";
 
 const GOAL_LIMIT_PER_DAY = 3; // free-гейт: делегирование — «взрослая» функция
@@ -128,6 +129,8 @@ ${getClientContext(threadId)}
 ${digest}`,
       { maxTokens: 600, temperature: 0.3 },
     );
+    // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
+    if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(threadId));
   } catch {
     executive = "";
   }

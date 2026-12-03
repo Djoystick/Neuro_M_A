@@ -4,6 +4,7 @@ import { addMsg, getThread } from "../context.ts";
 import { allow } from "../rate.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
+import { editPass } from "../editor.ts";
 
 const FREE_LIMIT_PER_DAY = 10;
 
@@ -30,12 +31,14 @@ export async function runBrief(threadId: number, topic: string): Promise<string>
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 300)}`)
     .join("\n");
-  const text = await chat(
+  const raw = await chat(
     "writing",
     briefSystem(),
     buildBriefPrompt(topic, history, getClientContext(threadId)),
     { maxTokens: 1300, temperature: 0.6 },
   );
+  // Q2: редакторский проход перед выдачей — тон, вода, AI-штампы (факты редактор не трогает)
+  const text = await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
   addMsg(threadId, "bot", text.slice(0, 500));
   return text;
 }
