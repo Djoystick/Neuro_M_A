@@ -5,7 +5,7 @@
 // Теперь коммит берётся из git при старте — расхождение невозможно.
 import { execSync } from "node:child_process";
 
-export const APP_VERSION = "0.4.9";
+export const APP_VERSION = "0.4.10";
 function gitCommit(): string {
   try {
     return execSync("git rev-parse --short HEAD", { encoding: "utf8", timeout: 5000 }).trim() || "unknown";

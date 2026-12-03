@@ -100,11 +100,15 @@ export function createBot(def: BotDef, token: string): Bot {
     const key = ctx.message.message_thread_id ?? ctx.chat.id;
     const isPrivate = ctx.chat.type === "private";
 
-    // служебные команды в группе — только при явном обращении @thisBot,
-    // иначе молчат (иначе три бота тройным эхом на один /help)
+    // Служебные команды в группе: при явном обращении @thisBot отвечает только
+    // этот бот; без @ отвечает ровно один основной бот армии (brief — Briefsz_Bot,
+    // первый в bots.json). Раньше голый /status молчал у всех троих: mention=null
+    // не совпадал ни с одним username, и пользователь оставался без ответа.
     const SERVICE = ["start", "help", "status"];
     if (SERVICE.includes(cmd) && !isPrivate) {
-      if (mention !== def.username.toLowerCase()) return;
+      const isMentioned = mention === def.username.toLowerCase();
+      const isPrimaryBot = def.id === "brief";
+      if (!isMentioned && !(mention === null && isPrimaryBot)) return;
     }
     // команда с @упомянутым другим ботом — наша или нет, молчим
     if (mention && mention !== def.username.toLowerCase()) return;
