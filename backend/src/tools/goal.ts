@@ -72,7 +72,7 @@ export async function runGoal(threadId: number, goal: string): Promise<CommandRe
   let plan: Subtask[] = [];
   let lastRaw = "";
   for (let attempt = 1; attempt <= 2 && plan.length === 0; attempt++) {
-    lastRaw = await chat("orchestration", MANAGER_SYSTEM, buildGoalPrompt(goal), {
+    lastRaw = await chat("orchestration", MANAGER_SYSTEM, buildGoalPrompt(goal, getClientContext(threadId)), {
       maxTokens: attempt === 1 ? 500 : 700,
       temperature: attempt === 1 ? 0.2 : 0.4,
     });
@@ -160,6 +160,7 @@ ${digest}`,
     `📋 **Цель:** ${goal.slice(0, 120)}`,
     `**План:** ${planChips.join(" → ")}`,
     "",
+    ...(executive ? [`📌 Резюме менеджера\n${executive}`, ""] : []),
     ...chatSections.map((s) => s.split("\n").slice(0, 12).join("\n")),
     "",
     `👤 Проверь и отредактируй перед отправкой клиенту (HITL 0–1).`,
