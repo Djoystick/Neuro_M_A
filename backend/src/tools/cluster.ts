@@ -3,23 +3,32 @@ import { chat } from "../llm.ts";
 import { addMsg } from "../context.ts";
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext } from "../clients.ts";
+import { loadSkill } from "../skills.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
-const CLUSTER_SYSTEM = `Ты — senior SEO-специалист по семантике. Получаешь тему или список ключевых слов.
-Сгруппируй кластеры по интенту и смыслу; выведи таблицей:
-Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница
-Правила: 1) ключи из входа распределяй полностью, без потерь; 2) добавь 3–5 новых запросов в каждый кластер (помечай «+»); 3) после таблицы — 4 рекомендации по структуре сайта С ПРИОРИТЕТОМ (что запустить первым и почему).
-До 180 слов после таблицы. На русском, без воды.`;
+// Скилл читаем при КАЖДОМ вызове: правка skills/keyword-research.md применяется без рестарта (кэш в skills.ts — по mtime)
+const clusterSystem = (): string => loadSkill("keyword-research") || `Ты — senior SEO-специалист по семантике. Сгруппируй ключи по интенту таблицей: Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница. Все входные ключи распределяй без потерь, новые помечай «+», после таблицы — 4 рекомендации с приоритетом. На русском, без воды.`;
+
+/** Q4: входные ключи (список через запятую), которых нет в выдаче. Тема без запятых не проверяется. */
+export function findMissingKeys(input: string, output: string): string[] {
+  if (!input.includes(",")) return [];
+  const out = output.toLowerCase();
+  return input.split(",").map((s) => s.trim()).filter((k) => k.length >= 3).filter((k) => !out.includes(k.toLowerCase()));
+}
 
 export async function runCluster(threadId: number, input: string): Promise<CommandResult> {
   if (!input.trim()) {
     return { text: "Формат: /cluster <тема> или /cluster ключ1, ключ2, ключ3\nПример: /cluster беговые кроссовки" };
   }
-  const text = await chat("writing", CLUSTER_SYSTEM, getClientContext(threadId) + input.trim(), {
-    maxTokens: 950,
+  const raw = await chat("writing", clusterSystem(), getClientContext(threadId) + input.trim(), {
+    maxTokens: 1500,
     temperature: 0.4,
   });
+  // Q4: программная проверка полноты — модель не имеет права терять входные ключи молча
+  const missing = findMissingKeys(input, raw);
+  if (missing.length) console.warn(`[cluster] не распределены ключи: ${missing.join(", ")}`);
+  const text = missing.length ? `${raw}\n\n⚠️ Проверка полноты: не распределены ключи — ${missing.join(", ")}. Проверь вручную: модель потеряла их при кластеризации.` : raw;
   addMsg(threadId, "bot", text.slice(0, 500));
 
   const report = buildReport({
