@@ -27,17 +27,20 @@ export async function runCluster(threadId: number, input: string): Promise<Comma
   });
   // Q4: программная проверка полноты — модель не имеет права терять входные ключи молча.
   // При потере — одна попытка автоисправления вторым вызовом LLM.
-  let missing = findMissingKeys(input, raw);
+  const originalInput = input.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trim();
+  raw = raw.replace(/<br[^>]*>/gi, "; ").split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
+  let missing = findMissingKeys(originalInput, raw);
   if (missing.length) {
     console.warn(`[cluster] не распределены ключи: ${missing.join(", ")} — пробую автоисправление`);
     try {
       const repaired = await chat("writing", clusterSystem(), `${getClientContext(threadId)}Исходные ключи: ${input.trim()}\n\nПредыдущая кластеризация потеряла ключи: ${missing.join(", ")}.\nВерни ту же таблицу, добавив потерянные ключи в подходящие кластеры (гео-ключи — в гео-кластеры), без удаления остальных. После таблицы — те же 4 рекомендации.`, { maxTokens: 1500, temperature: 0.3 });
-      const stillMissing = findMissingKeys(input, repaired);
+      const stillMissing = findMissingKeys(originalInput, repaired.replace(/<br[^>]*>/gi, "; "));
       if (stillMissing.length < missing.length) { raw = repaired; missing = stillMissing; console.warn(`[cluster] автоисправление: осталось не распределено: ${missing.join(", ") || "нет"}`); }
     } catch (e) {
       console.warn(`[cluster] автоисправление не удалось (${(e as Error).message}) — отдаю исходник с предупреждением`);
     }
   }
+  raw = raw.replace(/<br[^>]*>/gi, "; ").split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
   const text = missing.length ? `${raw}\n\n⚠️ Проверка полноты: не распределены ключи — ${missing.join(", ")}. Проверь вручную: модель потеряла их при кластеризации.` : raw;
   addMsg(threadId, "bot", text.slice(0, 500));
 

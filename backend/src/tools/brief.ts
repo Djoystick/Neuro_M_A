@@ -35,12 +35,13 @@ export async function runBrief(threadId: number, topic: string, opts: { skipPass
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 300)}`)
     .join("\n");
-  const raw = await chat(
+  let raw = await chat(
     "writing",
     briefSystem(),
     buildBriefPrompt(topic, history, getClientContext(threadId)),
     { maxTokens: 2000, temperature: 0.6 },
   );
+  raw = raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
   // Q2+Q3: редактор и фактчек — только для самостоятельной команды.
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
   // проходы делаются на резюме менеджера, иначе цепочка платит +2 вызова на шаг.

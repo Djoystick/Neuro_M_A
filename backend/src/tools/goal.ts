@@ -139,8 +139,10 @@ ${digest}`,
     );
     // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
     if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(threadId));
-    // Q3: фактчек резюме против цели, досье и материалов штата — до сборки отчёта
-    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(threadId)}\n${digest}`);
+    // Q3: фактчек резюме — только против цели и досье. Материалы цепочки источником
+    // НЕ являются: модель переносит из них собственные неподтверждённые детали
+    // (адрес «ул. Ленина, 71» так и отмылся в резюме как факт).
+    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(threadId)}`);
   } catch {
     executive = "";
   }
@@ -205,5 +207,8 @@ async function executeResult(task: Subtask, threadId: number): Promise<string> {
   const t0 = Date.now();
   const out = await COMMANDS[task.employee].run(threadId, task.arg, { skipPasses: true });
   console.log(`[goal] шаг ${task.employee}: ${Math.round((Date.now() - t0) / 1000)} с`);
-  return typeof out === "string" ? out : out.text;
+  const full = typeof out === "string" ? out : out.text;
+  // Сотрудники получают материалы цепочки на вход и иногда повторяют их в выдаче:
+  // режем служебный хвост по маркеру — в отчёт, чат и дайджест он попадать не должен.
+  return full.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
 }
