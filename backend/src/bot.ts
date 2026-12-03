@@ -11,6 +11,7 @@ import { mdToTelegramHtml } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse } from "./access.ts";
 import { allowUser, allowGlobalBudget } from "./rate.ts";
+import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
 
@@ -71,7 +72,7 @@ const START_TEXT = `👋 Привет! Я — сотрудник вашего а
 async function statusText(): Promise<string> {
   try {
     const lines = await slotsOverview();
-    return ["📊 Состояние моделей (слоты → провайдеры):", ...lines].join("\n");
+    return [`🧩 ${versionLine()}`, "📊 Состояние моделей (слоты → провайдеры):", ...lines].join("\n");
   } catch (err) {
     return `⚠️ Не удалось прочитать реестр моделей: ${(err as Error).message}`;
   }

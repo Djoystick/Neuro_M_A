@@ -1,5 +1,6 @@
 // Форматирование вывода: Markdown от LLM → безопасный HTML для Telegram
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
+import { APP_VERSION, BUILD_COMMIT } from "./version.ts";
 
 /** Markdown → Telegram HTML (parse_mode: "HTML"). Экранирует всё, затем превращает синтаксис. */
 export function mdToTelegramHtml(md: string): string {
@@ -202,10 +203,10 @@ const key='report-check-'+document.title;
 const savedChecks=JSON.parse(localStorage.getItem(key)||'{}');
 const prog=document.getElementById('checkProgress');
 const updateProg=()=>{const boxes=[...document.querySelectorAll('.check-item input')];if(!boxes.length){prog.textContent='';return;}const done=boxes.filter(b=>b.checked).length;prog.textContent='Чек-лист: '+done+'/'+boxes.length;};
-document.querySelectorAll('details.card,section').forEach(card=>{const h=card.querySelector('h2');if(!h||!/чек|проверить|фактчек/i.test(h.textContent))return;card.querySelectorAll('li').forEach((li,idx)=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+idx;cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);updateProg();});li.prepend(cb);});});
+document.querySelectorAll('details.card,section').forEach(card=>{card.querySelectorAll('h2,h3,h4').forEach(h=>{if(!/чек|проверить|фактчек/i.test(h.textContent))return;let el=h.nextElementSibling;let idx=0;while(el&&!/^H[234]$/.test(el.tagName)){if(el.tagName==='UL'){el.querySelectorAll('li').forEach(li=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+(idx++);cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);updateProg();});li.prepend(cb);});}el=el.nextElementSibling;}});});
 updateProg();
 </script>
-<footer>${(opts.footer ?? "ИИ-штат агентства · сгенерировано автоматически · проверьте перед отправкой клиенту").replace(/</g, "&lt;")}</footer>
+<footer>${(opts.footer ?? `ИИ-штат агентства · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;")}</footer>
 </body></html>`;
 }
 
