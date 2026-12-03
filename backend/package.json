@@ -13,7 +13,8 @@
     "ping": "node --env-file=.env src/cli/ping.ts",
     "updates": "node --env-file=.env src/cli/updates.ts",
     "provider:test": "node --env-file=.env src/cli/providers.ts",
-    "usage": "node --env-file=.env src/cli/usage.ts"
+    "usage": "node --env-file=.env src/cli/usage.ts",
+    "doctor": "node --env-file=.env src/cli/doctor.ts"
   },
   "dependencies": {
     "grammy": "^1.34.0",
