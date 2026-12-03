@@ -1,0 +1,115 @@
+// Mini App v1 (STRATEGY §12.5): HTTP-сервер пульта в том же процессе, что и боты.
+// Авторизация — проверка подписи Telegram WebApp initData по токену Тимлида (LEAD_BOT_TOKEN).
+// Данные — только реальные: SQLite (usage_log, limits, clients, thread_history),
+// bots.json и реестр моделей. Никаких выдуманных метрик: чего нет в БД — того нет в API.
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { createHmac, timingSafeEqual } from "node:crypto";
+import { readFileSync, existsSync } from "node:fs";
+import { getDb, todayStr } from "./db.ts";
+import { loadArmy } from "./config.ts";
+import { loadClients } from "./clients.ts";
+import { slotsOverview } from "./llm.ts";
+import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
+
+interface TgUser { id: number; first_name?: string; last_name?: string; username?: string }
+
+/** Проверка подписи initData по документации Telegram WebApp. Возвращает user или null. */
+export function validateInitData(initData: string, botToken: string): TgUser | null {
+  try {
+    const params = new URLSearchParams(initData);
+    const hash = params.get("hash");
+    if (!hash) return null;
+    params.delete("hash");
+    const dataCheck = [...params.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
+    const secret = createHmac("sha256", "WebAppData").update(botToken).digest();
+    const calc = createHmac("sha256", secret).update(dataCheck).digest("hex");
+    const a = Buffer.from(calc);
+    const b = Buffer.from(hash);
+    if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
+    const authDate = Number(params.get("auth_date") ?? 0);
+    if (!authDate || Date.now() / 1000 - authDate > 24 * 60 * 60) return null; // initData старше суток не принимаем
+    const raw = params.get("user");
+    if (!raw) return null;
+    return JSON.parse(raw) as TgUser;
+  } catch {
+    return null;
+  }
+}
+
+function usageSummary(days: number) {
+  const since = Date.now() - days * 24 * 60 * 60 * 1000;
+  const db = getDb();
+  const rows = db.prepare(`SELECT slot, model, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total, COALESCE(SUM(cached),0) AS cache_hits FROM usage_log WHERE created_at >= ? GROUP BY slot, model ORDER BY total DESC`).all(since) as Array<{ slot: string; model: string; calls: number; total: number; cache_hits: number }>;
+  const totals = rows.reduce((acc, r) => ({ calls: acc.calls + r.calls, total: acc.total + r.total, cache_hits: acc.cache_hits + r.cache_hits }), { calls: 0, total: 0, cache_hits: 0 });
+  return { days, rows, totals };
+}
+
+function dashboardData() {
+  const db = getDb();
+  const army = loadArmy();
+  const clients = loadClients();
+  const clientList = Object.entries(clients).map(([thread_id, c]) => ({ thread_id: Number(thread_id), name: c.name, business: c.business, region: c.region, updated_at: c.updated_at }));
+  const recent = db.prepare(`SELECT thread_id, text, created_at FROM thread_history WHERE role = 'user' ORDER BY id DESC LIMIT 10`).all() as Array<{ thread_id: number; text: string; created_at: number }>;
+  const day = todayStr();
+  const globalRow = db.prepare(`SELECT used FROM limits WHERE day = ? AND key = 'global'`).get(day) as { used: number } | undefined;
+  const today = usageSummary(1).totals;
+  return {
+    version: APP_VERSION,
+    commit: BUILD_COMMIT,
+    started_at: STARTED_AT,
+    bots: army.bots.map((b) => ({ id: b.id, username: b.username, role: b.role, commands: b.commands })),
+    clients: clientList,
+    recent_tasks: recent.map((r) => ({ thread_id: r.thread_id, client: clients[String(r.thread_id)]?.name ?? null, text: r.text, at: new Date(r.created_at).toISOString() })),
+    limits: { global_used: globalRow?.used ?? 0, global_limit: Number(process.env.GLOBAL_DAILY_LIMIT ?? 300), free_user_daily: Number(process.env.FREE_USER_DAILY ?? 15), goal_per_day: 3 },
+    usage_today: today,
+  };
+}
+
+const EMPLOYEE_CARDS: Record<string, { title: string; does: string; command: string }> = {
+  lead: { title: "Тимлид", does: "Принимает цели, ведёт досье клиента, раздаёт задачи сотрудникам", command: "/goal, /client" },
+  brief: { title: "Брифёр", does: "Готовое ТЗ копирайтеру по теме или товару", command: "/brief" },
+  seo: { title: "SEO-аналитик", does: "Разбор страницы конкурента: мета, заголовки, рекомендации", command: "/analyze" },
+  cluster: { title: "Кластеризатор", does: "Кластеры ключей по интенту и структура страниц", command: "/cluster" },
+};
+
+function employeesData() {
+  const army = loadArmy();
+  return army.bots.map((b) => ({ id: b.id, username: b.username, title: EMPLOYEE_CARDS[b.id]?.title ?? b.id, does: EMPLOYEE_CARDS[b.id]?.does ?? "", command: EMPLOYEE_CARDS[b.id]?.command ?? b.commands.map((c) => "/" + c).join(", "), slot: b.role, tier: "free", price_usd: 0, available: true }));
+}
+
+function sendJson(res: ServerResponse, code: number, data: unknown): void {
+  res.writeHead(code, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" });
+  res.end(JSON.stringify(data));
+}
+
+export function startMiniAppServer(): void {
+  const token = process.env.LEAD_BOT_TOKEN ?? "";
+  const port = Number(process.env.MINIAPP_PORT ?? 8787);
+  const webappPath = "webapp/index.html";
+  const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    try {
+      if (url.pathname === "/" || url.pathname === "/app") {
+        if (!existsSync(webappPath)) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return void res.end("Mini App ещё не собран: нет webapp/index.html"); }
+        res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
+        return void res.end(readFileSync(webappPath, "utf8"));
+      }
+      if (!url.pathname.startsWith("/api/")) return sendJson(res, 404, { error: "not_found" });
+      // --- auth: initData в заголовке X-Telegram-Init-Data; dev-режим только при явном MINIAPP_DEV=1 (локальная отладка)
+      let user: TgUser | null = null;
+      const initData = req.headers["x-telegram-init-data"];
+      if (typeof initData === "string" && initData && token) user = validateInitData(initData, token);
+      if (!user && process.env.MINIAPP_DEV === "1") user = { id: 0, first_name: "Dev", username: "dev" };
+      if (!user) return sendJson(res, 401, { error: "unauthorized", detail: "Открой пульт из Telegram через кнопку Тимлида" });
+      if (url.pathname === "/api/me") return sendJson(res, 200, { user, is_owner: (process.env.OWNER_TG_ID ? Number(process.env.OWNER_TG_ID) : 6208918931) === user.id });
+      if (url.pathname === "/api/dashboard") { const d = dashboardData(); const models = await slotsOverview().catch(() => [] as string[]); return sendJson(res, 200, { ...d, models }); }
+      if (url.pathname === "/api/employees") return sendJson(res, 200, { employees: employeesData() });
+      if (url.pathname === "/api/usage") { const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days") ?? 7) || 7)); return sendJson(res, 200, usageSummary(days)); }
+      return sendJson(res, 404, { error: "not_found" });
+    } catch (e) {
+      return sendJson(res, 500, { error: "internal", detail: (e as Error).message });
+    }
+  });
+  server.listen(port, () => console.log(`[miniapp] Пульт слушает :${port} (WebApp у Тимлида)`));
+  server.on("error", (e) => console.error(`[miniapp] ${(e as Error).message}`));
+}

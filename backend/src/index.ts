@@ -4,8 +4,10 @@ import "./net.ts"; // прокси-диспетчер должен встать 
 import { loadArmy } from "./config.ts";
 import { createBot } from "./bot.ts";
 import { probeTelegram } from "./net.ts";
+import { startMiniAppServer } from "./miniapp.ts";
 
 const army = loadArmy();
+startMiniAppServer(); // Mini App v1: пульт на :8787, рядом с long-polling, процесс один
 console.log(`[army] Группа агентства: ${army.group_id}`);
 console.log(`[army] Ботов в конфиге: ${army.bots.length}`);
 

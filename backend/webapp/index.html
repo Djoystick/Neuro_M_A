@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang='ru'>
+<head>
+<meta charset='utf-8'>
+<meta name='viewport' content='width=device-width, initial-scale=1'>
+<title>Нейро-штат — пульт</title>
+<script src='https://telegram.org/js/telegram-web-app.js'></script>
+<style>
+:root{--page:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#0a0a0a);--secondary:var(--tg-theme-hint-color,#525252);--hairline:#e5e5e5;--accent:var(--tg-theme-button-color,#0a0a0a);--on-accent:var(--tg-theme-button-text-color,#fff);--destructive:var(--tg-theme-destructive-text-color,#b91c1c)}
+@media (prefers-color-scheme:dark){:root{--hairline:#262626}}
+*{box-sizing:border-box}body{margin:0;background:var(--page);color:var(--text);font:14px/1.45 system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;font-variant-numeric:tabular-nums}
+header{padding:16px 16px 8px}h1{font-size:20px;margin:0;font-weight:600}h2{font-size:16px;margin:24px 0 8px;font-weight:600}.sub{color:var(--secondary);font-size:13px;margin-top:4px}
+nav{display:flex;gap:16px;padding:8px 16px;border-bottom:1px solid var(--hairline)}nav button{background:none;border:0;padding:8px 0;color:var(--secondary);font:inherit;cursor:pointer}nav button[aria-selected='true']{color:var(--text);font-weight:600;border-bottom:2px solid var(--accent)}
+main{padding:0 16px 24px}.row{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-bottom:1px solid var(--hairline)}.row span:first-child{color:var(--secondary)}.row span:last-child{text-align:right}
+.down{color:var(--destructive)}.empty{color:var(--secondary);padding:12px 0}.error{color:var(--destructive);padding:12px 0}.detail{color:var(--secondary);font-size:13px;padding:0 0 9px;border-bottom:1px solid var(--hairline)}
+section[hidden]{display:none}
+</style>
+</head>
+<body>
+<header><h1>Нейро-штат</h1><div class='sub' id='meta'>Загрузка…</div></header>
+<nav><button id='tab-dashboard' aria-selected='true' data-tab='dashboard'>Дашборд</button><button id='tab-employees' aria-selected='false' data-tab='employees'>Сотрудники</button><button id='tab-usage' aria-selected='false' data-tab='usage'>Расходы</button></nav>
+<main>
+<section id='dashboard'></section>
+<section id='employees' hidden></section>
+<section id='usage' hidden></section>
+</main>
+<script>
+const tg=window.Telegram&&window.Telegram.WebApp; if(tg){tg.ready(); tg.expand(); if(tg.BackButton){tg.BackButton.hide();}}
+const headers=tg?{'X-Telegram-Init-Data':tg.initData}:{};
+function show(id){for(const s of ['dashboard','employees','usage']){document.getElementById(s).hidden=s!==id; document.getElementById('tab-'+s).setAttribute('aria-selected', String(s===id));}}
+document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
+function row(k,v,cls){return '<div class=row><span>'+esc(k)+'</span><span class='+(cls||'')+'>'+esc(v)+'</span></div>';}
+async function getJson(url){const r=await fetch(url,{headers}); if(!r.ok) throw new Error(String(r.status)); return r.json();}
+async function load(){try{const [d,e,u]=await Promise.all([getJson('/api/dashboard'),getJson('/api/employees'),getJson('/api/usage?days=7')]);
+document.getElementById('meta').textContent='Версия '+d.version+' · коммит '+d.commit+' · старт '+d.started_at;
+let h='<h2>Состояние</h2>'; h+=row('Ботов в конфиге', d.bots.length); h+=row('Клиентов с досье', d.clients.length); h+=row('Токенов сегодня', d.usage_today.total); h+=row('Вызовов сегодня', d.usage_today.calls); h+=row('Глобальный лимит сегодня', d.limits.global_used+' из '+d.limits.global_limit);
+h+='<h2>Модели</h2>'; h+=d.models.length?d.models.map(m=>{const down=m.indexOf('[down]')>=0; return row(m.replace(/ \[(ok|down)\]$/,''), down?'недоступна':'работает', down?'down':'');}).join(''):'<div class=empty>Нет данных реестра моделей.</div>';
+h+='<h2>Клиенты</h2>'; h+=d.clients.length?d.clients.map(c=>row(c.name, c.business)).join(''):'<div class=empty>Клиентов пока нет. Досье создаётся командой /client в теме группы.</div>';
+h+='<h2>Последние задачи</h2>'; h+=d.recent_tasks.length?d.recent_tasks.map(t=>row(t.client||('Тема '+t.thread_id), t.text)).join(''):'<div class=empty>Задач пока нет. Первая задача — /goal в теме клиента.</div>';
+document.getElementById('dashboard').innerHTML=h;
+document.getElementById('employees').innerHTML='<h2>Сотрудники</h2>'+e.employees.map(x=>row(x.title+' · '+x.command, (x.available?'доступен':'закрыт')+' · '+(x.tier==='free'?'бесплатно':'$'+x.price_usd+'/мес'))+'<div class=detail>'+esc(x.does)+' · @'+esc(x.username)+'</div>').join('');
+let uh='<h2>Расход за 7 дней</h2>'; uh+=row('Вызовов', u.totals.calls); uh+=row('Токенов', u.totals.total); uh+=row('Кэш-хитов', u.totals.cache_hits); uh+='<h2>По моделям</h2>'; uh+=u.rows.length?u.rows.map(r=>row(r.slot+' · '+r.model, r.total+' токенов · '+r.calls+' вызовов')).join(''):'<div class=empty>За этот период вызовов не было.</div>';
+document.getElementById('usage').innerHTML=uh;
+}catch(err){document.getElementById('meta').textContent=''; document.getElementById('dashboard').innerHTML='<div class=error>Не удалось загрузить данные. Открой пульт из Telegram через кнопку Тимлида и попробуй ещё раз.</div>';}}
+load();
+</script>
+</body>
+</html>
