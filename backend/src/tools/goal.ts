@@ -85,6 +85,13 @@ export async function runGoal(threadId: number, goal: string): Promise<CommandRe
     plan = [{ employee: "brief", arg: goal.slice(0, 120), why: "страховочный план менеджера" }];
     console.warn(`[goal] менеджер не выдал валидный план, сырой ответ: ${lastRaw.slice(0, 200)}`);
   }
+  // Программная страховка Q6: домен без https:// (например, «чекгорит.рф»)
+  // LLM в плане пропускает, а extractUrls его не видит — поэтому analyze
+  // вставляем сами первым шагом, иначе план снова Кластеризатор → Брифёр.
+  const siteInGoal = extractSites(`${goal} ${getClientContext(threadId)}`)[0];
+  if (siteInGoal && !plan.some((p) => p.employee === "analyze")) {
+    plan = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ...plan].slice(0, 3);
+  }
 
   // 2. Исполнение ПО ЦЕПОЧКЕ: каждый следующий сотрудник получает материалы
   // предыдущих шагов (brief строится на кластерах, а не в вакууме).
@@ -180,9 +187,17 @@ ${digest}`,
   };
 }
 
+/** Все адреса сайта из текста: https://-URL и голый домен (чекгорит.рф, www.example.ru/path). */
+export function extractSites(text: string): string[] {
+  const urls = text.match(/https?:\/\/[^\s,;)"'<>]+/gi) ?? [];
+  if (urls.length) return urls;
+  const bare = text.match(/(?:www\.)?[a-zа-яё0-9][a-zа-яё0-9-]{1,}\.[a-zа-яё]{2,}(?:\.[a-zа-яё]{2,})?(?:\/[^\s,;"'<>]*)?/i)?.[0];
+  return bare ? [`https://${bare}`] : [];
+}
+
 /** Все http(s)-URL из текста (для подстановки в analyze). */
 function extractUrls(text: string): string[] {
-  return text.match(/https?:\/\/[^\s,;)"'<>]+/gi) ?? [];
+  return extractSites(text);
 }
 
 /** Вспомогательный: выполнить подзадачу и достать текст из CommandResult. */
