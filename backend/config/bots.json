@@ -2,11 +2,18 @@
   "group_id": -1006060760534,
   "bots": [
     {
+      "id": "lead",
+      "username": "NeuroMarketLeadBot",
+      "role": "orchestration",
+      "token_env": "LEAD_BOT_TOKEN",
+      "commands": ["goal", "client"]
+    },
+    {
       "id": "brief",
       "username": "Briefsz_Bot",
       "role": "writing",
       "token_env": "BRIEF_BOT_TOKEN",
-      "commands": ["brief", "goal"]
+      "commands": ["brief"]
     },
     {
       "id": "seo",
