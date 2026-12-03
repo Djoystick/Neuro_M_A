@@ -7,7 +7,8 @@ import { loadSkill } from "../skills.ts";
 
 const FREE_LIMIT_PER_DAY = 10;
 
-const BRIEF_SYSTEM = loadSkill("copywriting-brief") || `Ты — брифёр. ТЗ копирайтеру: цель+ЦА, структура, LSI, тон, заголовки, объём и CTA.`;
+// Скилл читаем при КАЖДОМ вызове: правка skills/copywriting-brief.md применяется без рестарта (кэш в skills.ts — по mtime)
+const briefSystem = (): string => loadSkill("copywriting-brief") || `Ты — брифёр. ТЗ копирайтеру: цель+ЦА, структура, LSI, тон, заголовки, объём и CTA.`;
 
 export function buildBriefPrompt(topic: string, history: string, client = ""): string {
   const ctx = client ? `\n\n${client}` : "";
@@ -31,7 +32,7 @@ export async function runBrief(threadId: number, topic: string): Promise<string>
     .join("\n");
   const text = await chat(
     "writing",
-    BRIEF_SYSTEM,
+    briefSystem(),
     buildBriefPrompt(topic, history, getClientContext(threadId)),
     { maxTokens: 1300, temperature: 0.6 },
   );

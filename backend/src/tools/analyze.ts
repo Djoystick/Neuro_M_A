@@ -5,7 +5,8 @@ import { addMsg } from "../context.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 
-const SEO_SYSTEM = loadSkill("seo-audit") || `Ты — SEO-аналитик. Краткий разбор: интент, плюсы, минусы, 3 действия.`;
+// Скилл читаем при КАЖДОМ вызове: правка skills/seo-audit.md применяется без рестарта (кэш в skills.ts — по mtime)
+const seoSystem = (): string => loadSkill("seo-audit") || `Ты — SEO-аналитик. Краткий разбор: интент, плюсы, минусы, 3 действия.`;
 
 interface PageMeta {
   title: string;
@@ -119,7 +120,7 @@ export async function runAnalyze(threadId: number, rawArg: string): Promise<stri
     `Текст страницы (фрагмент): ${meta.bodyText.slice(0, 2500)}`,
   ].join("\n");
 
-  const summary = await chat("research", SEO_SYSTEM, facts, { maxTokens: 750, temperature: 0.3 });
+  const summary = await chat("research", seoSystem(), facts, { maxTokens: 750, temperature: 0.3 });
   const header = `🔍 Разбор: ${url.trim()}${viaNote}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
   addMsg(threadId, "bot", summary.slice(0, 500));
   return `${header}\n${summary}`;
