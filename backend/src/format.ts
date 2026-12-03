@@ -117,8 +117,10 @@ export function buildReport(opts: {
   footer?: string;
 }): string {
   const chips = (opts.plan ?? []).map((p) => `<span class="chip">${p.replace(/</g, "&lt;")}</span>`).join("<span class='arr'>→</span>");
+  const tocHtml = opts.sections.length > 1 ? `<nav class="toc"><span class="toc-title">Содержание</span>${opts.sections.map((s, i) => `<a href="#sec-${i}">${s.label.replace(/</g, "&lt;")}</a>`).join("")}</nav>` : "";
+  const toolbarHtml = `<div class="toolbar"><input id="q" type="search" placeholder="Поиск по отчёту…"><button id="themeBtn" type="button">Светлая тема</button><button id="toggleBtn" type="button">Свернуть всё</button><button id="copyBtn" type="button">Копировать текст</button><button type="button" onclick="window.print()">Печать / PDF</button><span id="checkProgress" class="progress"></span></div>`;
   const sectionsHtml = opts.sections
-    .map((s) => `<section><h2>${s.label.replace(/</g, "&lt;")}</h2>${mdToHtml(s.markdown)}</section>`)
+    .map((s, i) => `<details class="card" id="sec-${i}" open><summary><h2>${s.label.replace(/</g, "&lt;")}</h2><span class="chev">▾</span></summary><div class="body">${mdToHtml(s.markdown)}</div></details>`)
     .join("\n");
   const statsHtml = opts.stats?.length
     ? `<section><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
@@ -141,6 +143,29 @@ h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#22d3ee,#8b5cf
 .arr{color:#64748b}
 section{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:22px 24px;margin:18px 0;box-shadow:0 8px 24px rgba(0,0,0,.25)}
 section h2{border-left:4px solid #22d3ee;padding-left:10px}
+.toolbar{position:sticky;top:12px;z-index:10;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#16213a;border:1px solid #334155;border-radius:14px;padding:10px 12px;margin:16px 0}
+.toolbar input{flex:1;min-width:180px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:9px 12px;font:inherit}
+.toolbar button{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer}
+.toolbar button:hover{border-color:#22d3ee}
+.toc{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
+.toc-title{color:#94a3b8;font-size:13px;align-self:center;margin-right:4px}
+.toc a{color:#7dd3fc;text-decoration:none;background:#1e293b;border:1px solid #334155;border-radius:999px;padding:5px 11px;font-size:13px}
+details.card{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:0 24px 8px;margin:18px 0;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+details.card summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:18px 0 6px}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary h2{margin:0;border-left:4px solid #22d3ee;padding-left:10px}
+details.card .chev{color:#64748b;font-size:18px}
+details.card .body{padding-bottom:14px}
+mark{background:#f59e0b;color:#111827;border-radius:4px;padding:0 2px}
+.check-item{display:flex;gap:8px;align-items:flex-start}
+.check-item input{margin-top:4px;accent-color:#22d3ee;width:16px;height:16px}
+.check-item.done{opacity:.6;text-decoration:line-through}
+html[data-theme="light"] body{background:#f8fafc;color:#0f172a}
+html[data-theme="light"] header,html[data-theme="light"] .toolbar,html[data-theme="light"] details.card,html[data-theme="light"] section{background:#fff;border-color:#e2e8f0;box-shadow:0 6px 18px rgba(15,23,42,.08)}
+html[data-theme="light"] h1{-webkit-text-fill-color:#0f172a;color:#0f172a}
+html[data-theme="light"] h2,html[data-theme="light"] h3,html[data-theme="light"] th{color:#0f172a}
+html[data-theme="light"] .toolbar input{background:#fff;color:#0f172a}
+html[data-theme="light"] .toolbar button,html[data-theme="light"] .toc a{background:#f1f5f9;color:#0f172a}
 h2{margin:0 0 10px;font-size:18px;color:#7dd3fc}
 h3{margin:14px 0 6px;font-size:15px;color:#c4b5fd}
 p{margin:8px 0}
@@ -159,8 +184,27 @@ footer{margin:26px 0 10px;color:#64748b;font-size:12px;text-align:center}
 <header><h1>${opts.title.replace(/</g, "&lt;")}</h1>
 ${opts.subtitle ? `<div class="sub">${opts.subtitle.replace(/</g, "&lt;")}</div>` : ""}
 ${chips ? `<div class="flow">${chips}</div>` : ""}</header>
+${toolbarHtml}
+${tocHtml}
 ${statsHtml}
 ${sectionsHtml}
+<script>
+const q=document.getElementById('q');
+q&&q.addEventListener('input',()=>{const v=q.value.toLowerCase();document.querySelectorAll('details.card,section').forEach(el=>{el.style.display=!v||el.textContent.toLowerCase().includes(v)?'':'none';if(v)el.open=true;});});
+const themeBtn=document.getElementById('themeBtn');
+const saved=localStorage.getItem('report-theme');if(saved)document.documentElement.setAttribute('data-theme',saved);
+const syncTheme=()=>{themeBtn.textContent=document.documentElement.getAttribute('data-theme')==='light'?'Тёмная тема':'Светлая тема';};syncTheme();
+themeBtn&&themeBtn.addEventListener('click',()=>{const next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);localStorage.setItem('report-theme',next);syncTheme();});
+const toggleBtn=document.getElementById('toggleBtn');
+toggleBtn&&toggleBtn.addEventListener('click',()=>{const cards=[...document.querySelectorAll('details.card')];const anyOpen=cards.some(c=>c.open);cards.forEach(c=>c.open=!anyOpen);toggleBtn.textContent=anyOpen?'Развернуть всё':'Свернуть всё';});
+document.getElementById('copyBtn')&&document.getElementById('copyBtn').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.body.innerText);e.target.textContent='Скопировано ✓';setTimeout(()=>e.target.textContent='Копировать текст',2000);}catch(_){}});
+const key='report-check-'+document.title;
+const savedChecks=JSON.parse(localStorage.getItem(key)||'{}');
+const prog=document.getElementById('checkProgress');
+const updateProg=()=>{const boxes=[...document.querySelectorAll('.check-item input')];if(!boxes.length){prog.textContent='';return;}const done=boxes.filter(b=>b.checked).length;prog.textContent='Чек-лист: '+done+'/'+boxes.length;};
+document.querySelectorAll('details.card,section').forEach(card=>{const h=card.querySelector('h2');if(!h||!/чек|проверить|фактчек/i.test(h.textContent))return;card.querySelectorAll('li').forEach((li,idx)=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+idx;cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);updateProg();});li.prepend(cb);});});
+updateProg();
+</script>
 <footer>${(opts.footer ?? "ИИ-штат агентства · сгенерировано автоматически · проверьте перед отправкой клиенту").replace(/</g, "&lt;")}</footer>
 </body></html>`;
 }
