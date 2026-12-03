@@ -100,6 +100,7 @@ export function createBot(def: BotDef, token: string): Bot {
       // Онбординг досье: обычные сообщения без команды — это ответы на вопросы /client,
       // но только пока по этой теме есть активная сессия диалога.
       const key0 = ctx.message.message_thread_id ?? ctx.chat.id;
+      if (def.id !== "brief") return; // Тимлид: диалог онбординга ведёт только Briefsz_Bot, остальные боты на обычные сообщения молчат
       if (text.trim() && getOnboarding(key0)) {
         const out = continueOnboarding(key0, text);
         if (out) return void replyInThread(ctx, out);
@@ -127,6 +128,10 @@ export function createBot(def: BotDef, token: string): Bot {
     // 0) Чужая рабочая команда — молчим ДО доступа и лимитов.
     // Иначе все 3 бота списывали лимит пользователя и глобальный бюджет за 1 запрос.
     if (COMMANDS[cmd] && cmd !== "client" && !def.commands.includes(cmd)) return;
+    // Тимлид: /client и онбординг досье обрабатывает только Briefsz_Bot (id brief).
+    // Раньше client был исключением из фильтра своих команд — все 3 бота одновременно
+    // стартовали диалог и трижды отвечали на каждый ответ пользователя.
+    if (cmd === "client" && def.id !== "brief") return;
     if (!COMMANDS[cmd] && !SERVICE.includes(cmd)) return;
 
     // 1) доступ: закрытая бета / публичный режим
