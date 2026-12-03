@@ -20,7 +20,7 @@ export interface CommandResult {
 
 export interface CommandDef {
   slot: string;
-  run: (threadId: number, arg: string) => Promise<string | CommandResult>;
+  run: (threadId: number, arg: string, opts?: { skipPasses?: boolean }) => Promise<string | CommandResult>;
   help: string;
   progress?: string; // если задано — бот сразу пишет «в работе», пока считает
 }

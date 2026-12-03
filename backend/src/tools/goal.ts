@@ -187,6 +187,8 @@ function extractUrls(text: string): string[] {
 
 /** Вспомогательный: выполнить подзадачу и достать текст из CommandResult. */
 async function executeResult(task: Subtask, threadId: number): Promise<string> {
-  const out = await COMMANDS[task.employee].run(threadId, task.arg);
+  const t0 = Date.now();
+  const out = await COMMANDS[task.employee].run(threadId, task.arg, { skipPasses: true });
+  console.log(`[goal] шаг ${task.employee}: ${Math.round((Date.now() - t0) / 1000)} с`);
   return typeof out === "string" ? out : out.text;
 }

@@ -20,7 +20,7 @@ export function buildBriefPrompt(topic: string, history: string, client = ""): s
   return `Тема/товар: ${topic}${ctx}${hist}`;
 }
 
-export async function runBrief(threadId: number, topic: string): Promise<string> {
+export async function runBrief(threadId: number, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string> {
   if (!topic.trim()) {
     return "Формат: /brief <товар или тема>\nПример: /brief беговые кроссовки";
   }
@@ -38,10 +38,11 @@ export async function runBrief(threadId: number, topic: string): Promise<string>
     buildBriefPrompt(topic, history, getClientContext(threadId)),
     { maxTokens: 1300, temperature: 0.6 },
   );
-  // Q2: редакторский проход перед выдачей — тон, вода, AI-штампы (факты редактор не трогает)
-  const edited = await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
-  // Q3: фактчек против досье и темы — неподтверждённые числа/обещания помечаются до выдачи
-  const text = await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(threadId)));
+  // Q2+Q3: редактор и фактчек — только для самостоятельной команды.
+  // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
+  // проходы делаются на резюме менеджера, иначе цепочка платит +2 вызова на шаг.
+  const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
+  const text = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(threadId)));
   addMsg(threadId, "bot", text.slice(0, 500));
   return text;
 }
