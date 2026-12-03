@@ -1,11 +1,6 @@
-// Память клиента: досье на тему (=клиент). /client задаёт, все команды читают.
-// Хранилище: config/clients.json, мутации — через execFile(atomic-write.mjs),
-// чтобы не тащить require в ESM. Позже (B3-full) переедет в mem0/Qdrant —
-// интерфейс getClientContext() останется тем же.
-import { existsSync, readFileSync, statSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { fileURLToPath } from "node:url";
-import { join } from "node:path";
+// Память клиента: досье на тему (=клиент). Хранилище — SQLite (A3), раньше config/clients.json + execFile.
+// Синхронная запись, без гонок. Интерфейс getClientContext() сохранён.
+import { getDb } from './db.ts';
 
 export interface ClientDossier {
   name: string;
@@ -16,48 +11,36 @@ export interface ClientDossier {
   updated_at: string;
 }
 
-const FILE = "config/clients.json";
-let cache: { mtimeMs: number; data: Record<string, ClientDossier> } | null = null;
-
-export function loadClients(path = FILE): Record<string, ClientDossier> {
-  if (!existsSync(path)) return {};
-  const st = statSync(path);
-  if (!cache || cache.mtimeMs !== st.mtimeMs) {
-    try {
-      cache = { mtimeMs: st.mtimeMs, data: JSON.parse(readFileSync(path, "utf8")) as Record<string, ClientDossier> };
-    } catch {
-      cache = { mtimeMs: st.mtimeMs, data: {} };
-    }
+export function loadClients(_path?: string): Record<string, ClientDossier> {
+  const rows = getDb().prepare('SELECT thread_id, name, business, region, tone, notes, updated_at FROM clients').all() as Array<{ thread_id: number; name: string; business: string; region: string; tone: string; notes: string | null; updated_at: string }>;
+  const out: Record<string, ClientDossier> = {};
+  for (const r of rows) {
+    out[String(r.thread_id)] = { name: r.name, business: r.business, region: r.region, tone: r.tone, notes: r.notes ?? undefined, updated_at: r.updated_at };
   }
-  return cache.data;
+  return out;
 }
 
-export function setClient(threadId: number, dossier: Omit<ClientDossier, "updated_at">): void {
-  const data = loadClients();
-  data[String(threadId)] = { ...dossier, updated_at: new Date().toISOString() };
-  const script = join(fileURLToPath(import.meta.url).replace(/[^/\\]*$/, ""), "..", "scripts", "atomic-write.mjs");
-  execFile(process.execPath, [script, FILE, JSON.stringify(data, null, 2)], () => {
-    cache = null; // перечитаем с диска при следующем обращении
-  });
+export function setClient(threadId: number, dossier: Omit<ClientDossier, 'updated_at'>): void {
+  const updated_at = new Date().toISOString();
+  getDb().prepare('INSERT INTO clients (thread_id, name, business, region, tone, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET name=excluded.name, business=excluded.business, region=excluded.region, tone=excluded.tone, notes=excluded.notes, updated_at=excluded.updated_at').run(threadId, dossier.name, dossier.business, dossier.region, dossier.tone, dossier.notes ?? null, updated_at);
 }
 
 export function getClient(threadId: number): ClientDossier | undefined {
-  return loadClients()[String(threadId)];
+  const row = getDb().prepare('SELECT name, business, region, tone, notes, updated_at FROM clients WHERE thread_id = ?').get(threadId) as ClientDossier | undefined;
+  return row ?? undefined;
 }
 
-/** Строка контекста для подмешивания в user-часть промпта ('' если досье нет). */
+/** Строка контекста для подмешивания в user-часть промпта (пусто если досье нет). */
 export function getClientContext(threadId: number): string {
   const c = getClient(threadId);
-  if (!c) return "";
+  if (!c) return '';
   return [
-    "ДОСЬЕ КЛИЕНТА (обязательный контекст задачи — не выдумывай сверх него):",
-    `Клиент: ${c.name}`,
-    `Бизнес: ${c.business}`,
-    `География: ${c.region}`,
-    `Тон коммуникации: ${c.tone}`,
-    c.notes ? `Примечания: ${c.notes}` : "",
-    "",
-  ]
-    .filter(Boolean)
-    .join("\n");
+    'ДОСЬЕ КЛИЕНТА (обязательный контекст задачи — не выдумывай сверх него):',
+    'Клиент: ' + c.name,
+    'Бизнес: ' + c.business,
+    'География: ' + c.region,
+    'Тон коммуникации: ' + c.tone,
+    c.notes ? 'Примечания: ' + c.notes : '',
+    '',
+  ].filter(Boolean).join(String.fromCharCode(10));
 }

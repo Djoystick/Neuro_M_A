@@ -1,6 +1,7 @@
 // LLM-клиент: ходит только через резолвер (OpenAI-совместимый endpoint).
 // Провайдер под маской невидим; fallback перебирает список слота.
 import { apiKeyFor, probeRanked } from "./models/resolver.ts";
+import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
 import { loadModels, sortedEntries, isHealthy } from "./models/resolver.ts";
 import type { ModelEntry } from "./types.ts";
 
@@ -15,6 +16,12 @@ export async function chat(
   user: string,
   opts: ChatOpts = {},
 ): Promise<string> {
+  // A3: кэш ответов (TTL 24ч) до пингов резолвера; orchestration не кэшируем
+  const cKey = slot === "orchestration" ? null : cacheKey(slot, system, user, opts.maxTokens, opts.temperature);
+  if (cKey) {
+    const hit = cacheGet(cKey);
+    if (hit) { logUsage(slot, "cache", undefined, {}, true); return hit; }
+  }
   // рейтинг-опрос: первая в списке = лучшее качество из доступных СЕЙЧАС
   const list = await probeRanked(slot);
   if (list.length === 0) {
@@ -29,7 +36,9 @@ export async function chat(
       continue;
     }
     try {
-      return await callOnce(entry, key, system, user, opts);
+      const out = await callOnce(entry, key, slot, system, user, opts);
+      if (cKey) cacheSet(cKey, out);
+      return out;
     } catch (err) {
       errors.push(`${entry.model}: ${(err as Error).message}`);
     }
@@ -40,6 +49,7 @@ export async function chat(
 async function callOnce(
   entry: ModelEntry,
   key: string,
+  slot: string,
   system: string,
   user: string,
   opts: ChatOpts,
@@ -67,7 +77,8 @@ async function callOnce(
       const body = await res.text().catch(() => "");
       throw new Error(`HTTP ${res.status} ${body.slice(0, 200)}`);
     }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
+    logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false);
     let text = data.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error("пустой ответ модели");
     text = stripThinkingPreamble(text);
