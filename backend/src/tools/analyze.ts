@@ -13,39 +13,56 @@ interface PageMeta {
   description: string;
   keywords: string;
   h1s: string[];
+  headings: { level: number; text: string }[];
   canonical: string;
   og: Record<string, string>;
   bodyText: string;
 }
 
+const decode = (s: string): string =>
+  s.replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;|&apos;/g, "'").replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").trim();
+
+/** Значение атрибута тега при любом порядке атрибутов и любом типе кавычек. */
+function attr(tag: string, name: string): string {
+  const m = tag.match(new RegExp(name + "\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s>]+))", "i"));
+  return m ? decode(m[1] ?? m[2] ?? m[3] ?? "") : "";
+}
+
 export function extractMeta(html: string): PageMeta {
-  const grab = (re: RegExp): string => {
-    const m = html.match(re);
-    return m ? m[1].replace(/&amp;/g, "&").replace(/&quot;/g, '"').trim() : "";
-  };
-  const h1s = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi)]
-    .slice(0, 5)
-    .map((m) => m[1].replace(/<[^>]+>/g, "").trim())
-    .filter(Boolean);
+  const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  const title = titleM ? decode(titleM[1].replace(/<[^>]+>/g, "")) : "";
+  // meta: перебираем все теги и читаем атрибуты по именам — порядок в теге не важен
+  let description = "";
+  let keywords = "";
+  const og: Record<string, string> = {};
+  for (const m of html.matchAll(/<meta\b[^>]*>/gi)) {
+    const tag = m[0];
+    const content = attr(tag, "content");
+    if (!content) continue;
+    const name = attr(tag, "name").toLowerCase();
+    const prop = attr(tag, "property").toLowerCase();
+    if (name === "description" && !description) description = content;
+    if (name === "keywords" && !keywords) keywords = content;
+    if (prop.startsWith("og:")) og[prop.slice(3)] = content;
+  }
+  // canonical: тоже любой порядок атрибутов в <link>
+  let canonical = "";
+  for (const m of html.matchAll(/<link\b[^>]*>/gi)) {
+    if (/canonical/i.test(attr(m[0], "rel"))) { canonical = attr(m[0], "href"); break; }
+  }
+  const strip = (s: string) => decode(s.replace(/<[^>]+>/g, " ").replace(/\s+/g, " "));
+  const h1s = [...html.matchAll(/<h1[^>]*>([\s\S]*?)<\/h1>/gi)].slice(0, 5).map((m) => strip(m[1])).filter(Boolean);
+  const headings = [...html.matchAll(/<h([2-6])[^>]*>([\s\S]*?)<\/h\1>/gi)]
+    .slice(0, 20)
+    .map((m) => ({ level: Number(m[1]), text: strip(m[2]) }))
+    .filter((h) => h.text);
   const clean = html
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<[^>]+>/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return {
-    title: grab(/<title[^>]*>([\s\S]*?)<\/title>/i),
-    description: grab(/<meta[^>]+name=["']description["'][^>]+content=["']([^"']*)["']/i),
-    keywords: grab(/<meta[^>]+name=["']keywords["'][^>]+content=["']([^"']*)["']/i),
-    h1s,
-    canonical: grab(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']*)["']/i),
-    og: {
-      title: grab(/<meta[^>]+property=["']og:title["'][^>]+content=["']([^"']*)["']/i),
-      description: grab(/<meta[^>]+property=["']og:description["'][^>]+content=["']([^"']*)["']/i),
-      image: grab(/<meta[^>]+property=["']og:image["'][^>]+content=["']([^"']*)["']/i),
-    },
-    bodyText: clean,
-  };
+  return { title, description, keywords, h1s, headings, canonical, og: { title: og.title ?? "", description: og.description ?? "", image: og.image ?? "" }, bodyText: clean };
 }
 
 async function fetchPage(url: string): Promise<{ html: string; via: string }> {
@@ -77,21 +94,8 @@ async function fetchPage(url: string): Promise<{ html: string; via: string }> {
     }
   }
 
-  // попытка 2: рендер-ридер Jina (обходит часть антибот-защит; бесплатно, без ключа)
-  try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), 25_000);
-    try {
-      const res = await fetch(`https://r.jina.ai/${url}`, { signal: ctrl.signal, headers: { Accept: "text/plain" } });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      return { html: await res.text(), via: "jina" };
-    } finally {
-      clearTimeout(timer);
-    }
-  } catch (e) {
-    errors.push(`jina: ${(e as Error).message}`);
-  }
-
+  // Jina-fallback удалён: r.jina.ai стабильно отдаёт 451 из нашей сети (зафиксировано в FACT),
+  // мёртвая попытка только добавляла 25 с к каждому упавшему разбору.
   throw new Error(`не удалось загрузить страницу (${errors.join("; ")}) — проверь, что адрес существует и доступен`);
 }
 
@@ -106,22 +110,23 @@ export async function runAnalyze(threadId: number, rawArg: string): Promise<stri
   if (!url) {
     return "Формат: /analyze <url>\nПример: /analyze https://example.com";
   }
-  const { html, via } = await fetchPage(url);
+  const { html } = await fetchPage(url);
   const meta = extractMeta(html);
-  const viaNote = via === "jina" ? "\n(получено через рендер-ридер: страница защищена от прямого парсинга)" : "";
   const facts = [
     `URL: ${url.trim()}`,
     `Title: ${meta.title || "—"}`,
     `Description: ${meta.description || "—"}`,
     `Keywords: ${meta.keywords || "—"}`,
     `H1: ${meta.h1s.join(" | ") || "—"}`,
+    `Структура H2-H6: ${meta.headings.map((h) => `H${h.level}: ${h.text}`).join(" | ") || "—"}`,
     `Canonical: ${meta.canonical || "—"}`,
     `OG title: ${meta.og.title || "—"}`,
     `Текст страницы (фрагмент): ${meta.bodyText.slice(0, 2500)}`,
+    getClientContext(threadId),
   ].join("\n");
 
   const summary = await chat("research", seoSystem(), facts, { maxTokens: 750, temperature: 0.3 });
-  const header = `🔍 Разбор: ${url.trim()}${viaNote}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
+  const header = `🔍 Разбор: ${url.trim()}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
   addMsg(threadId, "bot", summary.slice(0, 500));
   return `${header}\n${summary}`;
 }
