@@ -6,6 +6,9 @@ import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
+import { buildReport } from "../format.ts";
+import type { WidgetData } from "../widget.ts";
+import type { CommandResult } from "../router.ts";
 
 const FREE_LIMIT_PER_DAY = 10;
 
@@ -20,7 +23,7 @@ export function buildBriefPrompt(topic: string, history: string, client = ""): s
   return `Тема/товар: ${topic}${ctx}${hist}`;
 }
 
-export async function runBrief(threadId: number, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string> {
+export async function runBrief(threadId: number, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
   if (!topic.trim()) {
     return "Формат: /brief <товар или тема>\nПример: /brief беговые кроссовки";
   }
@@ -36,7 +39,7 @@ export async function runBrief(threadId: number, topic: string, opts: { skipPass
     "writing",
     briefSystem(),
     buildBriefPrompt(topic, history, getClientContext(threadId)),
-    { maxTokens: 1300, temperature: 0.6 },
+    { maxTokens: 2000, temperature: 0.6 },
   );
   // Q2+Q3: редактор и фактчек — только для самостоятельной команды.
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
@@ -44,5 +47,24 @@ export async function runBrief(threadId: number, topic: string, opts: { skipPass
   const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
   const text = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(threadId)));
   addMsg(threadId, "bot", text.slice(0, 500));
-  return text;
+  // Внутри /goal (skipPasses) нужен полный текст строкой — это материалы цепочки.
+  if (opts.skipPasses) return text;
+  // Самостоятельный /brief: в чат — rich-превью + короткая сводка от бота,
+  // полный текст — презентабельным HTML-файлом, а не простынёй на 6 000 знаков,
+  // которую Telegram режет на куски посреди разделов.
+  const report = buildReport({
+    title: `ТЗ копирайтеру: ${topic.slice(0, 80)}`,
+    subtitle: "Брифёр · Нейро-штат агентства — проверьте и отредактируйте перед отправкой клиенту (HITL 0–1)",
+    sections: [{ label: "ТЗ копирайтеру", markdown: text }],
+  });
+  const widgetData: WidgetData = {
+    title: `ТЗ: ${topic.slice(0, 90)}`,
+    subtitle: "Брифёр · Нейро-штат",
+    sections: [{ label: "ТЗ копирайтеру", text: text.slice(0, 1200) }],
+  };
+  return {
+    text,
+    attachments: [{ filename: `brief-${Date.now()}.html`, html: report }],
+    report: widgetData,
+  };
 }

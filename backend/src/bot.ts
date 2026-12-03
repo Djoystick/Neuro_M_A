@@ -12,17 +12,20 @@ import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse } from "./access.ts";
 import { allowUser, allowGlobalBudget } from "./rate.ts";
 
-const MAX_TG_MESSAGE = 4000;
+const MAX_TG_MESSAGE = 3500;
 
 function splitText(text: string): string[] {
   if (text.length <= MAX_TG_MESSAGE) return [text];
   const parts: string[] = [];
   let rest = text;
   while (rest.length > MAX_TG_MESSAGE) {
-    let cut = rest.lastIndexOf("\n", MAX_TG_MESSAGE);
-    if (cut < MAX_TG_MESSAGE * 0.5) cut = MAX_TG_MESSAGE;
-    parts.push(rest.slice(0, cut));
-    rest = rest.slice(cut);
+    // Режем по границе абзаца, затем строки, затем слова — никогда на полуслове и не внутри разметки
+    let cut = rest.lastIndexOf("\n\n", MAX_TG_MESSAGE);
+    if (cut < MAX_TG_MESSAGE * 0.5) cut = rest.lastIndexOf("\n", MAX_TG_MESSAGE);
+    if (cut < MAX_TG_MESSAGE * 0.5) cut = rest.lastIndexOf(" ", MAX_TG_MESSAGE);
+    if (cut <= 0) cut = MAX_TG_MESSAGE;
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
   }
   if (rest) parts.push(rest);
   return parts;
@@ -30,10 +33,13 @@ function splitText(text: string): string[] {
 
 async function replyInThread(ctx: Context, raw: string): Promise<void> {
   const thread = ctx.message?.message_thread_id;
-  const text = mdToTelegramHtml(raw);
-  for (const chunk of splitText(text)) {
+  // Режем СЫРОЙ markdown и конвертируем каждый кусок отдельно: раньше splitText
+  // резал уже готовый HTML на 4000 символов — внутри тегов и сущностей, кусок
+  // отклонялся или выглядел обрезанным посреди раздела.
+  for (const chunk of splitText(raw)) {
+    const text = mdToTelegramHtml(chunk);
     try {
-      await ctx.reply(chunk, { message_thread_id: thread, parse_mode: "HTML" });
+      await ctx.reply(text, { message_thread_id: thread, parse_mode: "HTML" });
     } catch (e) {
       // если HTML не прошёл (редко) — отправляем как есть, без форматирования
       try {

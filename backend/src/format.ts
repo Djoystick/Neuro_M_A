@@ -32,7 +32,8 @@ export function mdToHtml(md: string): string {
     esc(s)
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>");
+      .replace(/`([^`]+)`/g, "<code>$1</code>")
+      .replace(/\[подтвердить[^\]]*\]/gi, '<span class="confirm">$&</span>');
 
   const lines = md.split("\n");
   const out: string[] = [];
@@ -131,14 +132,15 @@ export function buildReport(opts: {
 *{box-sizing:border-box}
 body{margin:0;padding:24px;font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;
  background:#0f172a;color:#e2e8f0;max-width:860px;margin:0 auto}
-header{padding:20px 0 8px}
+header{background:linear-gradient(135deg,#16213a 0%,#1e1b4b 100%);border:1px solid #334155;border-radius:18px;padding:28px 24px;margin-bottom:20px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
 h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);
  -webkit-background-clip:text;background-clip:text;color:transparent}
 .sub{color:#94a3b8}
 .flow{margin:14px 0 4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .chip{background:#1e293b;border:1px solid #334155;padding:4px 12px;border-radius:999px;font-size:13px}
 .arr{color:#64748b}
-section{background:#16213a;border:1px solid #26334d;border-radius:14px;padding:18px 20px;margin:18px 0}
+section{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:22px 24px;margin:18px 0;box-shadow:0 8px 24px rgba(0,0,0,.25)}
+section h2{border-left:4px solid #22d3ee;padding-left:10px}
 h2{margin:0 0 10px;font-size:18px;color:#7dd3fc}
 h3{margin:14px 0 6px;font-size:15px;color:#c4b5fd}
 p{margin:8px 0}
@@ -149,7 +151,10 @@ th,td{border:1px solid #334155;padding:8px 10px;text-align:left;vertical-align:t
 th{background:#1e293b;color:#7dd3fc}
 tr:nth-child(even) td{background:#182338}
 code{background:#1e293b;padding:2px 6px;border-radius:6px;font-size:13px;color:#a5f3fc}
+.confirm{background:#78350f;color:#fde68a;border:1px solid #f59e0b;padding:1px 7px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
 footer{margin:26px 0 10px;color:#64748b;font-size:12px;text-align:center}
+@media(max-width:640px){body{padding:12px}section{padding:16px}table{display:block;overflow-x:auto}}
+@media print{:root{color-scheme:light}body{background:#fff;color:#111827;max-width:none}header,section{background:#fff;box-shadow:none;border-color:#d1d5db}h1{-webkit-text-fill-color:#111827;color:#111827}h2,h3,th{color:#111827}.confirm{background:#fef3c7;color:#92400e}}
 </style></head><body>
 <header><h1>${opts.title.replace(/</g, "&lt;")}</h1>
 ${opts.subtitle ? `<div class="sub">${opts.subtitle.replace(/</g, "&lt;")}</div>` : ""}
