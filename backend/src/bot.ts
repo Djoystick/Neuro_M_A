@@ -102,6 +102,11 @@ export function createBot(def: BotDef, token: string): Bot {
     // команда с @упомянутым другим ботом — наша или нет, молчим
     if (mention && mention !== def.username.toLowerCase()) return;
 
+    // 0) Чужая рабочая команда — молчим ДО доступа и лимитов.
+    // Иначе все 3 бота списывали лимит пользователя и глобальный бюджет за 1 запрос.
+    if (COMMANDS[cmd] && cmd !== "client" && !def.commands.includes(cmd)) return;
+    if (!COMMANDS[cmd] && !SERVICE.includes(cmd)) return;
+
     // 1) доступ: закрытая бета / публичный режим
     const access = canUse(ctx.chat.id, ctx.from?.id ?? 0);
     if (!access.ok) return void replyInThread(ctx, access.reason);
@@ -109,6 +114,14 @@ export function createBot(def: BotDef, token: string): Bot {
     if (cmd === "client") {
       const out = await COMMANDS.client.run(key, arg);
       return void replyInThread(ctx, typeof out === "string" ? out : out.text);
+    }
+
+    // Служебные команды — до лимитов и без списаний: start/help/status не должны жечь дневной лимит
+    if (cmd === "start") return void replyInThread(ctx, `👋 Я — ${def.username}.\n\n${START_TEXT}`);
+    if (cmd === "status") return void replyInThread(ctx, await statusText());
+    if (cmd === "help") {
+      const mine = def.commands.map((c) => COMMANDS[c]?.help).filter(Boolean).join("\n");
+      return void replyInThread(ctx, `Я — ${def.username}.\n\nМои команды:\n${mine}\n\nОбщая справка по штату:\n${helpText()}`);
     }
 
     // 2) дневной лимит на человека (по всем ботам и чатам)
@@ -124,16 +137,6 @@ export function createBot(def: BotDef, token: string): Bot {
     if (!budget.ok) {
       return void replyInThread(ctx, `🏦 Дневной бюджет агентства исчерпан (${budget.limit} исполнений). Попробуйте завтра или станьте подписчиком — у подписчиков приоритетный бюджет.`);
     }
-
-    if (cmd === "start") return void replyInThread(ctx, `👋 Я — ${def.username}.\n\n${START_TEXT}`);
-    if (cmd === "help") {
-      const mine = def.commands.map((c) => COMMANDS[c]?.help).filter(Boolean).join("\n");
-      return void replyInThread(ctx, `Я — ${def.username}.\n\nМои команды:\n${mine}\n\nОбщая справка по штату:\n${helpText()}`);
-    }
-    if (cmd === "status") return void replyInThread(ctx, await statusText());
-
-    if (!COMMANDS[cmd]) return;
-    if (!def.commands.includes(cmd) && cmd !== "client") return; // не наша команда
 
     addMsg(key, "user", `/${cmd} ${arg}`.slice(0, 500));
     console.log(`[run:${def.username}] /${cmd} "${arg.slice(0, 60)}"`);
