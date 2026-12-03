@@ -1,0 +1,34 @@
+# Реестр каналов (провайдеров) LLM.
+# Идея: модели в models.yaml могут ссылаться на канал по id; переключение
+# каналов = правка этого файла (позже — через хаб/Mini App, API-эндпоинты
+# /providers в волне D). Ключи — только через key_env (секреты в .env).
+providers:
+  - id: positionapi
+    name: "PositionAPI — основной (200M токенов)"
+    base_url: https://positionapi.top/v1
+    key_env: POSITIONAPI_KEY
+    enabled: true
+
+  - id: reformboss
+    name: "Reformboss — резервный (ранг «Профи», 4 ключа)"
+    base_url: https://api.reformboss.com/v1
+    key_env: REFORMBOSS_KEY
+    enabled: true
+
+  - id: moduleapi
+    name: "ModuleAPI — кандидат №2 (дешёвый Claude, Rankings)"
+    base_url: https://www.moduleapi.pro/v1
+    key_env: MODULEAPI_KEY
+    enabled: false
+
+  - id: zexkora
+    name: "Zexkora — каталог закрыт, нужен пробный ключ"
+    base_url: https://api.zexkora.cc/v1
+    key_env: ZEXKORA_KEY
+    enabled: false
+
+  - id: aikeysforyou
+    name: "AIKeysForYou — промо-активация, каталог закрыт"
+    base_url: https://api.aikeysforyou.com/v1
+    key_env: AIKEYSFORYOU_KEY
+    enabled: false

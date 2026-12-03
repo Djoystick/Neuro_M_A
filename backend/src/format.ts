@@ -1,0 +1,185 @@
+// Форматирование вывода: Markdown от LLM → безопасный HTML для Telegram
+// и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
+
+/** Markdown → Telegram HTML (parse_mode: "HTML"). Экранирует всё, затем превращает синтаксис. */
+export function mdToTelegramHtml(md: string): string {
+  let t = md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  t = t.replace(/^#{1,6}\s+(.*)$/gm, "<b>$1</b>");
+  t = t.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
+  t = t.replace(/(^|[^*\n])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
+  t = t.replace(/`([^`\n]+)`/g, "<code>$1</code>");
+  // Markdown-таблицы → читаемые строки (Telegram таблицы не умеет)
+  t = t
+    .split("\n")
+    .map((line) => {
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return "";
+      const m = line.match(/^\s*\|(.+)\|\s*$/);
+      if (m) {
+        const cells = m[1].split("|").map((c) => c.trim()).filter(Boolean);
+        return "• " + cells.join(" — ");
+      }
+      return line;
+    })
+    .join("\n");
+  t = t.replace(/\n{3,}/g, "\n\n");
+  return t.trim();
+}
+
+/** Markdown → полный HTML (для отчётов): заголовки, списки, настоящие таблицы. */
+export function mdToHtml(md: string): string {
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const inline = (s: string) =>
+    esc(s)
+      .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
+      .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>")
+      .replace(/`([^`]+)`/g, "<code>$1</code>");
+
+  const lines = md.split("\n");
+  const out: string[] = [];
+  let inList = false;
+  let tableBuf: string[][] = [];
+
+  const flushList = () => { if (inList) { out.push("</ul>"); inList = false; } };
+  const flushTable = () => {
+    if (tableBuf.length === 0) return;
+    const [head, ...rows] = tableBuf;
+    out.push("<table><thead><tr>" + head.map((c) => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>");
+    for (const r of rows) out.push("<tr>" + r.map((c) => `<td>${inline(c)}</td>`).join("") + "</tr>");
+    out.push("</tbody></table>");
+    tableBuf = [];
+  };
+
+  for (const raw of lines) {
+    const line = raw.trimEnd();
+    const rowMatch = line.match(/^\s*\|(.+)\|\s*$/);
+    if (rowMatch && !/^\s*\|[\s:|-]+\|\s*$/.test(line)) {
+      flushList();
+      tableBuf.push(rowMatch[1].split("|").map((c) => c.trim()));
+      continue;
+    }
+    if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue;
+    flushTable();
+
+    const h = line.match(/^(#{1,6})\s+(.*)$/);
+    if (h) {
+      flushList();
+      const lvl = Math.min(h[1].length, 4);
+      out.push(`<h${lvl}>${inline(h[2])}</h${lvl}>`);
+      continue;
+    }
+    const li = line.match(/^\s*[-*]\s+(.*)$/) || line.match(/^\s*\d+[.)]\s+(.*)$/);
+    if (li) {
+      if (!inList) { out.push("<ul>"); inList = true; }
+      out.push(`<li>${inline(li[1])}</li>`);
+      continue;
+    }
+    flushList();
+    if (line.trim()) out.push(`<p>${inline(line)}</p>`);
+  }
+  flushList();
+  flushTable();
+  return out.join("\n");
+}
+
+/** Простейный SVG-график: горизонтальные бары по категориям. */
+export function svgBars(stats: { label: string; value: number }[]): string {
+  const max = Math.max(1, ...stats.map((s) => s.value));
+  const rowH = 34;
+  const h = stats.length * rowH + 10;
+  const rows = stats
+    .map((s, i) => {
+      const w = Math.round((s.value / max) * 220);
+      const y = i * rowH + 20;
+      return `<text x="0" y="${y + 4}" fill="#94a3b8" font-size="13">${s.label.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>
+<rect x="150" y="${y - 11}" width="${w}" height="18" rx="9" fill="url(#g)"/>
+<text x="${150 + w + 8}" y="${y + 4}" fill="#e2e8f0" font-size="13">${s.value}</text>`;
+    })
+    .join("\n");
+  return `<svg width="100%" viewBox="0 0 460 ${h}" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/>
+</linearGradient></defs>${rows}</svg>`;
+}
+
+export interface ReportSection {
+  label: string;
+  markdown: string;
+}
+
+/** Однофайльный HTML-отчёт: бренд, план-чипы, секции, графики. Без внешних ресурсов. */
+export function buildReport(opts: {
+  title: string;
+  subtitle?: string;
+  plan?: string[];
+  sections: ReportSection[];
+  stats?: { label: string; value: number }[];
+  footer?: string;
+}): string {
+  const chips = (opts.plan ?? []).map((p) => `<span class="chip">${p.replace(/</g, "&lt;")}</span>`).join("<span class='arr'>→</span>");
+  const sectionsHtml = opts.sections
+    .map((s) => `<section><h2>${s.label.replace(/</g, "&lt;")}</h2>${mdToHtml(s.markdown)}</section>`)
+    .join("\n");
+  const statsHtml = opts.stats?.length
+    ? `<section><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
+    : "";
+  return `<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${opts.title.replace(/</g, "&lt;")}</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;
+ background:#0f172a;color:#e2e8f0;max-width:860px;margin:0 auto}
+header{padding:20px 0 8px}
+h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);
+ -webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#94a3b8}
+.flow{margin:14px 0 4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{background:#1e293b;border:1px solid #334155;padding:4px 12px;border-radius:999px;font-size:13px}
+.arr{color:#64748b}
+section{background:#16213a;border:1px solid #26334d;border-radius:14px;padding:18px 20px;margin:18px 0}
+h2{margin:0 0 10px;font-size:18px;color:#7dd3fc}
+h3{margin:14px 0 6px;font-size:15px;color:#c4b5fd}
+p{margin:8px 0}
+ul{margin:8px 0;padding-left:22px}
+li{margin:4px 0}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}
+th,td{border:1px solid #334155;padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#1e293b;color:#7dd3fc}
+tr:nth-child(even) td{background:#182338}
+code{background:#1e293b;padding:2px 6px;border-radius:6px;font-size:13px;color:#a5f3fc}
+footer{margin:26px 0 10px;color:#64748b;font-size:12px;text-align:center}
+</style></head><body>
+<header><h1>${opts.title.replace(/</g, "&lt;")}</h1>
+${opts.subtitle ? `<div class="sub">${opts.subtitle.replace(/</g, "&lt;")}</div>` : ""}
+${chips ? `<div class="flow">${chips}</div>` : ""}</header>
+${statsHtml}
+${sectionsHtml}
+<footer>${(opts.footer ?? "ИИ-штат агентства · сгенерировано автоматически · проверьте перед отправкой клиенту").replace(/</g, "&lt;")}</footer>
+</body></html>`;
+}
+
+//** Вытащить из markdown-таблицы колонку интентов и свести к каноничным корзинам. */
+export function intentStatsFromTable(md: string): { label: string; value: number }[] {
+  const rows = md.split("\n").flatMap((l) => {
+    const inner = l.match(/^\s*\|(.+)\|\s*$/)?.[1];
+    if (!inner || /^[\s:|-]+$/.test(inner)) return [];
+    return [inner.split("|").map((c) => c.trim())];
+  });
+  const norm = (s: string): string => {
+    const t = s.toLowerCase();
+    if (/информаци|стать|гайд|как |что |почему|faq|совет|обзор/.test(t)) return "Информационный";
+    if (/навигаци|бренд|адрес|официал|сайт|отзыв|компани/.test(t)) return "Навигационный";
+    if (/транзакц|коммерческ|купить|заказ|цена|стоим|услуг|запис|подбор|сценар|страниц/.test(t)) return "Коммерческий";
+    return "Прочие";
+  };
+  const counts = new Map<string, number>();
+  for (const cells of rows) {
+    if (cells.length < 3) continue;
+    const label = norm(cells[2]);
+    if (/интент/i.test(cells[2])) continue;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  return [...counts.entries()].map(([label, value]) => ({ label, value })).sort((a, b) => b.value - a.value);
+}

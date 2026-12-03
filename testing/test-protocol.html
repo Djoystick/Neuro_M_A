@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Нейро-армия · протокол тестирования v2</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:24px;max-width:900px;background:#0f172a;color:#e2e8f0;
+ font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif}
+h1{margin:0 0 4px;font-size:24px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);
+ -webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#94a3b8;margin-bottom:8px;font-size:14px}
+.scenario{background:#16213a;border:1px solid #26334d;border-radius:12px;padding:12px 16px;margin:14px 0 20px;font-size:14px;color:#94a3b8}
+.scenario b{color:#7dd3fc}
+.card{background:#16213a;border:1px solid #26334d;border-radius:14px;padding:18px 20px;margin:16px 0}
+.card h2{margin:0 0 4px;font-size:17px;color:#7dd3fc}
+.card .hint{color:#64748b;font-size:13px;margin-bottom:10px}
+.cmd{display:flex;gap:8px;align-items:stretch;margin:8px 0}
+.cmd input{flex:1;background:#0b1120;border:1px solid #22d3ee44;border-radius:8px;color:#a5f3fc;
+ padding:10px 12px;font:13px/1.4 ui-monospace,Consolas,monospace}
+.cmd button{border:0;border-radius:8px;padding:0 14px;background:#1e293b;color:#7dd3fc;
+ border:1px solid #334155;cursor:pointer;font-size:13px;white-space:nowrap}
+.cmd button:hover{background:#273449}
+label{display:block;font-size:13px;color:#94a3b8;margin:12px 0 4px}
+input[type=text],textarea{width:100%;background:#0f172a;border:1px solid #334155;border-radius:8px;
+ color:#e2e8f0;padding:9px 11px;font:inherit;font-size:14px}
+textarea{min-height:130px;resize:vertical}
+input:focus,textarea:focus{outline:none;border-color:#22d3ee}
+.row{display:flex;gap:12px;flex-wrap:wrap}
+.row>div{flex:1;min-width:140px}
+.stars{display:flex;gap:6px;margin-top:6px}
+.stars span{font-size:22px;color:#334155;cursor:pointer}
+.stars span.on{color:#fbbf24}
+.actions{display:flex;gap:12px;margin:24px 0 8px;flex-wrap:wrap}
+button.big{border:0;border-radius:10px;padding:13px 22px;font:inherit;font-size:15px;cursor:pointer}
+#copy{background:linear-gradient(90deg,#22d3ee,#8b5cf6);color:#0b1120;font-weight:700;flex:1}
+#clear{background:#1e293b;color:#94a3b8;border:1px solid #334155}
+#status{color:#4ade80;font-size:14px;align-self:center}
+footer{color:#64748b;font-size:12px;text-align:center;margin:20px 0}
+</style>
+</head>
+<body>
+<h1>Протокол тестирования · раунд 1</h1>
+<div class="sub">Порядок: нажми «копировать» у команды → вставь в нужную тему группы → дождись ответа бота → скопируй ответ бота → вставь в поле «Ответ бота» ниже. Отметь время и звёзды. В конце — большая кнопка «Скопировать отчёт».</div>
+
+<div class="scenario">🎯 <b>Сквозной кейс:</b> новый клиент — выездной автоэлектрик «Чек-Горит» (Алчевск). Оцениваем штат как подрядчика, который ведёт этого клиента: анализ сайта → семантика → ТЗ → стратегия целиком.</div>
+
+<div class="card" data-task="analyze">
+  <h2>1. /analyze — SEO-аналитик</h2>
+  <div class="hint">Начинаем с ресёрча: пусть штат посмотрит сайт клиента глазами конкурентного аналитика</div>
+  <div class="cmd"><input type="text" readonly value="/analyze https://чекгорит.рф"><button class="ccopy">📋 копировать команду</button></div>
+  <label>Ответ бота</label><textarea name="output" placeholder="вставь сюда ответ @SeoAna1ystBot"></textarea>
+  <div class="row">
+    <div><label>Время ответа, сек</label><input type="text" name="time"></div>
+    <div><label>Нашёл реальные дефекты сайта?</label><input type="text" name="good" placeholder="да / частично / нет"></div>
+  </div>
+  <label>Оценка</label><div class="stars" name="rating"></div>
+  <label>Что не так / наврал</label><input type="text" name="bad">
+</div>
+
+<div class="card" data-task="cluster">
+  <h2>2. /cluster — Кластеризатор</h2>
+  <div class="hint">Собираем семантику для услуг клиента</div>
+  <div class="cmd"><input type="text" readonly value="/cluster ремонт генератора, замена стартера, ремонт проводки автомобиля, автоэлектрик с выездом, компьютерная диагностика двигателя, запуск автомобиля зимой"><button class="ccopy">📋 копировать команду</button></div>
+  <label>Ответ бота</label><textarea name="output" placeholder="вставь сюда ответ @C1usterBot"></textarea>
+  <div class="row">
+    <div><label>Время ответа, сек</label><input type="text" name="time"></div>
+    <div><label>Кластеры по делу?</label><input type="text" name="good" placeholder="да / частично / нет"></div>
+  </div>
+  <label>Оценка</label><div class="stars" name="rating"></div>
+  <label>Что смикровено / не так</label><input type="text" name="bad">
+</div>
+
+<div class="card" data-task="brief">
+  <h2>3. /brief — Брифёр</h2>
+  <div class="hint">ТЗ копирайтеру на посадочную страницу главной услуги</div>
+  <div class="cmd"><input type="text" readonly value="/brief выездная диагностика и ремонт автоэлектрика в Алчевске"><button class="ccopy">📋 копировать команду</button></div>
+  <label>Ответ бота</label><textarea name="output" placeholder="вставь сюда ответ @Briefsz_Bot"></textarea>
+  <div class="row">
+    <div><label>Время ответа, сек</label><input type="text" name="time"></div>
+    <div><label>Пришлось бы править руками перед клиентом?</label><input type="text" name="manual"></div>
+  </div>
+  <label>Оценка</label><div class="stars" name="rating"></div>
+  <label>Что не так</label><input type="text" name="bad">
+</div>
+
+<div class="card" data-task="goal">
+  <h2>4. /goal — Менеджер-диспетчер</h2>
+  <div class="hint">Сквозная задача: пусть менеджер сам решит, кто из штата что делает</div>
+  <div class="cmd"><input type="text" readonly value="/goal увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца"><button class="ccopy">📋 копировать команду</button></div>
+  <label>План менеджера (какие сотрудники, в каком порядке)</label><input type="text" name="time" placeholder="напр. analyze → cluster → brief">
+  <label>Ответ бота (сводка; был ли rich-карточка или файл-отчёт?)</label><textarea name="output" placeholder="вставь сюда ответ @Briefsz_Bot"></textarea>
+  <div class="row">
+    <div><label>Время полного ответа, сек</label><input type="text" name="manual"></div>
+    <div><label>Карточка/файл отчёта пришли?</label><input type="text" name="good" placeholder="rich / файл / нет"></div>
+  </div>
+  <label>Оценка</label><div class="stars" name="rating"></div>
+  <label>Что не так</label><input type="text" name="bad">
+</div>
+
+<div class="card" data-task="total">
+  <h2>5. Вердикт по кейсу</h2>
+  <label>Отдал бы этому штату реального клиента за $49/мес? (да / почти / нет)</label><input type="text" name="good">
+  <label>Что бесит больше всего</label><input type="text" name="bad">
+  <label>Что починить первым</label><textarea name="output" style="min-height:70px"></textarea>
+</div>
+
+<div class="actions">
+  <button class="big" id="copy">📋 Скопировать отчёт для агента</button>
+  <button class="big" id="clear">Очистить всё</button>
+  <span id="status"></span>
+</div>
+<footer>Нейро-армия · раунд 1 · автосохранение в браузере · никуда не отправляется, пока не скопируешь</footer>
+
+<script>
+const KEY = "neuro-a…l-v2";
+const cards = [...document.querySelectorAll(".card")];
+
+// кнопки копирования команд
+for (const btn of document.querySelectorAll(".ccopy")) {
+  btn.onclick = async () => {
+    const cmd = btn.parentElement.querySelector("input").value;
+    try { await navigator.clipboard.writeText(cmd); }
+    catch (e) {
+      const i = btn.parentElement.querySelector("input");
+      i.removeAttribute("readonly"); i.select(); document.execCommand("copy"); i.setAttribute("readonly", "");
+    }
+    const old = btn.textContent;
+    btn.textContent = "✓ скопировано";
+    setTimeout(() => (btn.textContent = old), 2500);
+  };
+}
+
+// звёзды
+for (const st of document.querySelectorAll(".stars")) {
+  for (let i = 1; i <= 5; i++) {
+    const s = document.createElement("span");
+    s.textContent = "★"; s.dataset.v = i;
+    st.appendChild(s);
+  }
+  st.addEventListener("click", (e) => {
+    if (!e.target.dataset.v) return;
+    const v = +e.target.dataset.v;
+    st.dataset.value = v;
+    [...st.children].forEach((c, i) => c.classList.toggle("on", i < v));
+    save();
+  });
+}
+
+// восстановление
+try {
+  const data = JSON.parse(localStorage.getItem(KEY) || "{}");
+  for (const c of cards) {
+    const t = data[c.dataset.task];
+    if (!t) continue;
+    for (const [name, value] of Object.entries(t)) {
+      if (name === "rating") {
+        const st = c.querySelector(".stars");
+        st.dataset.value = value;
+        [...st.children].forEach((ch, i) => ch.classList.toggle("on", i < value));
+      } else {
+        const el = c.querySelector(`[name="${name}"]`);
+        if (el) el.value = value;
+      }
+    }
+  }
+} catch (e) {}
+
+function collect() {
+  const out = {};
+  for (const c of cards) {
+    const t = {};
+    const cmd = c.querySelector(".cmd input");
+    if (cmd) t.command = cmd.value;
+    for (const el of c.querySelectorAll("input[name],textarea[name]")) t[el.name] = el.value.trim();
+    const st = c.querySelector(".stars");
+    if (st) t.rating = st.dataset.value || "—";
+    out[c.dataset.task] = t;
+  }
+  return out;
+}
+
+let timer;
+function save() {
+  clearTimeout(timer);
+  timer = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(collect())), 400);
+}
+document.addEventListener("input", save);
+
+const LABELS = {
+  analyze: "1. /analyze — SEO-аналитик", cluster: "2. /cluster — Кластеризатор",
+  brief: "3. /brief — Брифёр", goal: "4. /goal — Менеджер", total: "5. Вердикт",
+};
+const FIELDS = {
+  command: "Команда (задание от агента)", output: "Ответ бота", time: "Время/план",
+  manual: "Доп.", good: "Плюсы/вердикт", bad: "Минусы", rating: "Оценка ★",
+};
+
+function report() {
+  const d = collect();
+  const lines = ["# Протокол тестирования — раунд 1 (кейс: Чек-Горит, автоэлектрик Алчевск)", "",
+    "Дата: " + new Date().toLocaleString("ru-RU"), ""];
+  for (const key of ["analyze", "cluster", "brief", "goal", "total"]) {
+    const t = d[key];
+    lines.push("## " + LABELS[key]);
+    for (const [f, label] of Object.entries(FIELDS)) {
+      if (t[f] && t[f] !== "—") lines.push(`**${label}:** ${t[f]}`);
+    }
+    lines.push("");
+  }
+  return lines.join("\n");
+}
+
+document.getElementById("copy").onclick = async () => {
+  const text = report();
+  const st = document.getElementById("status");
+  try {
+    await navigator.clipboard.writeText(text);
+    st.textContent = "✓ Отчёт скопирован — вставляй в чат агенту";
+  } catch (e) {
+    const w = window.open("", "_blank");
+    w.document.write("<pre style='white-space:pre-wrap;font-family:monospace'>" + text.replace(/</g, "&lt;") + "</pre>");
+    st.textContent = "Отчёт открыт в новой вкладке — скопируй вручную";
+  }
+  setTimeout(() => (st.textContent = ""), 6000);
+};
+
+document.getElementById("clear").onclick = () => {
+  if (!confirm("Очистить все поля раунда?")) return;
+  localStorage.removeItem(KEY);
+  location.reload();
+};
+</script>
+</body>
+</html>

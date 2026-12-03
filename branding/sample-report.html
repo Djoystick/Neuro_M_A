@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Контент-стратегия для автосервиса</title>
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:24px;font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;
+ background:#0f172a;color:#e2e8f0;max-width:860px;margin:0 auto}
+header{padding:20px 0 8px}
+h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);
+ -webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{color:#94a3b8}
+.flow{margin:14px 0 4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{background:#1e293b;border:1px solid #334155;padding:4px 12px;border-radius:999px;font-size:13px}
+.arr{color:#64748b}
+section{background:#16213a;border:1px solid #26334d;border-radius:14px;padding:18px 20px;margin:18px 0}
+h2{margin:0 0 10px;font-size:18px;color:#7dd3fc}
+h3{margin:14px 0 6px;font-size:15px;color:#c4b5fd}
+p{margin:8px 0}
+ul{margin:8px 0;padding-left:22px}
+li{margin:4px 0}
+table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}
+th,td{border:1px solid #334155;padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#1e293b;color:#7dd3fc}
+tr:nth-child(even) td{background:#182338}
+code{background:#1e293b;padding:2px 6px;border-radius:6px;font-size:13px;color:#a5f3fc}
+footer{margin:26px 0 10px;color:#64748b;font-size:12px;text-align:center}
+</style></head><body>
+<header><h1>Контент-стратегия для автосервиса</h1>
+<div class="sub">Делегировано менеджеру · выполнил ИИ-штат агентства · пример вывода</div>
+<div class="flow"><span class="chip">Кластеризатор</span><span class='arr'>→</span><span class="chip">Брифёр</span></div></header>
+<section><h2>Распределение</h2><svg width="100%" viewBox="0 0 460 78" xmlns="http://www.w3.org/2000/svg">
+<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
+<stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/>
+</linearGradient></defs><text x="0" y="24" fill="#94a3b8" font-size="13">Коммерческий</text>
+<rect x="150" y="9" width="220" height="18" rx="9" fill="url(#g)"/>
+<text x="378" y="24" fill="#e2e8f0" font-size="13">4</text>
+<text x="0" y="58" fill="#94a3b8" font-size="13">Информационный</text>
+<rect x="150" y="43" width="55" height="18" rx="9" fill="url(#g)"/>
+<text x="213" y="58" fill="#e2e8f0" font-size="13">1</text></svg></section>
+<section><h2>🗂 Кластеризатор — семантика</h2><table><thead><tr><th>Кластер</th><th>Ключи</th><th>Интент</th><th>Рекомендуемый тип страницы</th></tr></thead><tbody>
+<tr><td>Ремонт подвески</td><td>ремонт подвески</td><td>Коммерческий</td><td>Страница услуги</td></tr>
+<tr><td>Сход-развал</td><td>сход развал</td><td>Коммерческий</td><td>Страница услуги</td></tr>
+<tr><td>Замена масла</td><td>замена масла</td><td>Коммерческий</td><td>Страница услуги</td></tr>
+<tr><td>Диагностика</td><td>компьютерная диагностика авто</td><td>Информационный</td><td>Статья-гайд</td></tr>
+<tr><td>Цены</td><td>стоимость ремонта подвески цена</td><td>Коммерческий</td><td>Страница услуги с прайсом</td></tr>
+</tbody></table>
+<p>Рекомендации:</p>
+<ul>
+<li>Отдельные страницы услуг с микроразметкой Service</li>
+<li>Связка «подвеска → сход-развал» перелинковкой</li>
+<li>FAQ с реальными вопросами клиентов</li>
+</ul></section>
+<section><h2>🖋 Брифёр — ТЗ копирайтеру</h2><ul>
+<li><strong>Цель и ЦА</strong> — заявки на запись; владельцы авто 3–15 лет, боятся навязанных работ.</li>
+<li><strong>Структура</strong></li>
+<li>H1: Ремонт подвески, сход-развал и замена масла</li>
+<li>H2: Что входит в сервис</li>
+<li>H3: Ремонт подвески: когда нужен</li>
+<li>H3: Сход-развал: когда делать</li>
+<li><strong>LSI</strong>: амортизаторы, сайлентблоки, шаровые, 3D-стенд, дефектовка, гарантия</li>
+<li><strong>Тон</strong>: экспертный, на «вы», без канцелярита</li>
+</ul></section>
+<footer>ИИ-штат агентства · сгенерировано автоматически · проверьте перед отправкой клиенту</footer>
+</body></html>

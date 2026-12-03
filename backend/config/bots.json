@@ -1,0 +1,26 @@
+{
+  "group_id": -1006060760534,
+  "bots": [
+    {
+      "id": "brief",
+      "username": "Briefsz_Bot",
+      "role": "writing",
+      "token_env": "BRIEF_BOT_TOKEN",
+      "commands": ["brief", "goal"]
+    },
+    {
+      "id": "seo",
+      "username": "SeoAna1ystBot",
+      "role": "research",
+      "token_env": "SEO_BOT_TOKEN",
+      "commands": ["analyze"]
+    },
+    {
+      "id": "cluster",
+      "username": "C1usterBot",
+      "role": "writing",
+      "token_env": "CLUSTER_BOT_TOKEN",
+      "commands": ["cluster"]
+    }
+  ]
+}

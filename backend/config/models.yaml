@@ -1,0 +1,123 @@
+# Реестр моделей: слот -> рейтинг качества. Механизм (resolver.probeRanked):
+# при задании параллельный пинг всех моделей слота (1 токен, 4с), задача уходит
+# первой ДОСТУПНОЙ в порядке рейтинга; при ошибке — ретрай по списку.
+#
+# Ярусы (с 2026-12-03):
+#   1-4: positionapi.top — ОСНОВНОЙ ключ (200M токенов), топ по A/B-бенчу 03.12
+#   5-6: reformboss — РЕЗЕРВНЫЙ канал (ранг «Профи»), механика прежняя
+#
+# A/B на задаче SEO-разбора (12 моделей, все живые 6–12с):
+#   лучшие: claude-sonnet-5, gpt-6-astra, gpt-5.6-sol, deepseek-v4-pro
+#   крепкие резервы: gpt-5.5, gemini-3.8-flash, grok-4.70, gpt-5.6-luna
+#
+# Hot-swap: npm run model:set -- --slot writing --model ... --base-url ... ; обзор: npm run model:health
+slots:
+  writing:
+    - model: claude-sonnet-5
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 1
+    - model: gpt-6-astra
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 2
+    - model: gpt-5.6-sol
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 3
+    - model: deepseek-v4-pro
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 4
+    - model: zminimax-m27
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 5
+    - model: qwen3.8-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
+  research:
+    - model: claude-sonnet-5
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 1
+    - model: deepseek-v4-pro
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 2
+    - model: gpt-6-astra
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 3
+    - model: gpt-5.6-sol
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 4
+    - model: gpt-6-luna
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 5
+    - model: deepseek-v4.1-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
+  editing:
+    - model: claude-sonnet-5
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 1
+    - model: gpt-6-astra
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 2
+    - model: gpt-5.6-sol
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 3
+    - model: gemini-3.8-flash
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 4
+    - model: qwen3.8-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 5
+  reporting:
+    - model: claude-sonnet-5
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 1
+    - model: gpt-5.6-sol
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 2
+    - model: gemini-3.8-flash
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 3
+    - model: gpt-6-luna
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 4
+  orchestration:
+    - model: gpt-5.6-sol
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 1
+    - model: claude-sonnet-5
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 2
+    - model: gpt-6-astra
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 3
+    - model: qwen3.8-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 4
+    - model: deepseek-v4.1-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 5

@@ -1,0 +1,185 @@
+// Менеджер-диспетчер: цель клиента → декомпозиция → исполнение сотрудниками → сборка.
+// /goal <цель> — первый шаг от «набора инструментов» к «команде, которая работает сама».
+import { chat } from "../llm.ts";
+import { COMMANDS } from "../router.ts";
+import type { CommandResult } from "../router.ts";
+import { allow } from "../rate.ts";
+import { buildReport, intentStatsFromTable } from "../format.ts";
+import { getClientContext } from "../clients.ts";
+import { loadSkill } from "../skills.ts";
+import type { WidgetData } from "../widget.ts";
+
+const GOAL_LIMIT_PER_DAY = 3; // free-гейт: делегирование — «взрослая» функция
+
+const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-штата маркетингового агентства.
+Разбей цель клиента на 1–3 подзадачи для сотрудников. Доступные исполнители:
+- brief: ТЗ копирайтеру (arg: тема/товар/услуга)
+- cluster: кластеризация ключей (arg: тема или ключи через запятую)
+- analyze: разбор конкурента (arg: URL — используй ТОЛЬКО если в цели есть URL)
+ВАЖНОЕ ПРАВИЛО: цель — это РЕЗУЛЬТАТ («увеличить звонки x2»), а НЕ тема для семантики.
+Аргументы строй вокруг БИЗНЕСА КЛИЕНТА из досье/цели (услуги, товары, гео), а не
+вокруг формулировки цели. Плохо: cluster arg «увеличение звонков с сайта». Хорошо:
+cluster arg «услуги автоэлектрика с выездом, диагностика двигателя, ремонт генератора».
+Ответь СТРОГО JSON-массивом без каких-либо пояснений, пример:
+[{"employee":"brief","arg":"беговые кроссовки","why":"нужен контент-план"}]`;
+
+interface Subtask {
+  employee: string;
+  arg: string;
+  why?: string;
+}
+
+const EMPLOYEE_ALIASES: Record<string, string> = {
+  brief: "brief", бриф: "brief", briefер: "brief", копирайтер: "brief", брифёр: "brief",
+  cluster: "cluster", кластер: "cluster", кластеризатор: "cluster", ключи: "cluster",
+  analyze: "analyze", анализ: "analyze", аналитик: "analyze", seo: "analyze", исследователь: "analyze", ресёрч: "analyze",
+};
+
+/** Толерантный парсер плана: принимает разные имена полей и синонимы исполнителей. */
+export function parsePlan(text: string): Subtask[] {
+  const m = text.match(/\[[\s\S]*\]/);
+  if (!m) return [];
+  try {
+    const arr = JSON.parse(m[0]) as Array<Record<string, unknown>>;
+    return arr
+      .map((t) => {
+        const rawEmp = String(t.employee ?? t.role ?? t.tool ?? t.executor ?? "").toLowerCase().trim();
+        const employee = EMPLOYEE_ALIASES[rawEmp];
+        const arg = String(t.arg ?? t.args ?? t.input ?? t.task ?? t.query ?? "").trim();
+        return { employee, arg, why: t.why ? String(t.why) : undefined } as Subtask;
+      })
+      .filter((t) => t.employee && t.arg && COMMANDS[t.employee])
+      .slice(0, 3);
+  } catch {
+    return [];
+  }
+}
+
+export function buildGoalPrompt(goal: string, client = ""): string {
+  return `${client}Цель клиента: ${goal}`;
+}
+
+export async function runGoal(threadId: number, goal: string): Promise<CommandResult> {
+  if (!goal.trim()) {
+    return { text: "Формат: /goal <цель>\nПример: /goal запустить блог для магазина кроссовок, вот конкурент https://example.com" };
+  }
+  const gate = allow(`goal:${threadId}`, GOAL_LIMIT_PER_DAY);
+  if (!gate.ok) {
+    return { text: `Лимит бесплатного режима: ${GOAL_LIMIT_PER_DAY} делегирования цели в день.\nПолный штат без жёстких лимитов — тариф «Команда» ($49/мес).` };
+  }
+
+  // 1. Декомпозиция (с ретраем и страховочным планом — менеджер не имеет права «молчать»)
+  let plan: Subtask[] = [];
+  let lastRaw = "";
+  for (let attempt = 1; attempt <= 2 && plan.length === 0; attempt++) {
+    lastRaw = await chat("orchestration", MANAGER_SYSTEM, buildGoalPrompt(goal), {
+      maxTokens: attempt === 1 ? 500 : 700,
+      temperature: attempt === 1 ? 0.2 : 0.4,
+    });
+    plan = parsePlan(lastRaw);
+  }
+  if (plan.length === 0) {
+    // страховка: минимально полезный план — бриф по цели
+    plan = [{ employee: "brief", arg: goal.slice(0, 120), why: "страховочный план менеджера" }];
+    console.warn(`[goal] менеджер не выдал валидный план, сырой ответ: ${lastRaw.slice(0, 200)}`);
+  }
+
+  // 2. Исполнение ПО ЦЕПОЧКЕ: каждый следующий сотрудник получает материалы
+  // предыдущих шагов (brief строится на кластерах, а не в вакууме).
+  const sections: { label: string; markdown: string }[] = [];
+  const chatSections: string[] = [];
+  let clusterMarkdown = "";
+  let clusterArg = "";
+  let digest = "";
+  for (const task of plan) {
+    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик" }[task.employee] ?? task.employee;
+    try {
+      const taskArg = task.employee === "analyze" && !extractUrls(task.arg).length
+        ? extractUrls(`${goal} ${getClientContext(threadId)}`)[0] ?? task.arg
+        : task.arg;
+      const chainedArg =
+        task.employee === "analyze" || !digest ? taskArg : `${taskArg}
+
+МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ (используй как основу, не дублируй):
+${digest}`;
+      const res = await executeResult({ ...task, arg: chainedArg }, threadId);
+      sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
+      if (task.employee === "cluster") { clusterMarkdown = res; clusterArg = taskArg; }
+      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 1200)).slice(-2600);
+      const trimmed = res.length > 1600 ? res.slice(0, 1600) + "\n…" : res;
+      chatSections.push(`▫️ ${label}\n${trimmed}`);
+    } catch (err) {
+      sections.push({ label: `${label} — ⚠️ не выполнено`, markdown: (err as Error).message });
+      chatSections.push(`▫️ ${label} — ⚠️ ${(err as Error).message}`);
+    }
+  }
+
+  // 3. Резюме менеджера: сводка «что сделано → что делать» поверх отчёта
+  let executive = "";
+  try {
+    executive = await chat(
+      "orchestration",
+      (loadSkill("content-strategy") || "Ты — контент-стратег.") +
+        "\n\nПо материалам штата дай резюме для владельца бизнеса:\n### Что показал анализ (3 буллета)\n### План действий по приоритетам (4-5 шагов: что, зачем, эффект)\n### Что проверить до старта (1-2 пункта)\nДо 250 слов. Опора только на материалы и досье; цифры без источника — помечай [подтвердить].",
+      `Цель: ${goal}
+${getClientContext(threadId)}
+
+МАТЕРИАЛЫ:
+${digest}`,
+      { maxTokens: 600, temperature: 0.3 },
+    );
+  } catch {
+    executive = "";
+  }
+
+  // 4. Сборка: краткая сводка в чат + полный HTML-отчёт файлом
+  const planChips = plan.map((p) => ({ brief: "Брифёр", cluster: "Кластеризатор", analyze: "SEO-аналитик" })[p.employee] ?? p.employee);
+  const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const reportSections = executive
+    ? [{ label: "📌 Резюме менеджера", markdown: executive }, ...sections]
+    : sections;
+  const report = buildReport({
+    title: cap(goal.slice(0, 90)),
+    subtitle: "Делегировано менеджеру · выполнил ИИ-штат агентства",
+    plan: planChips,
+    sections: reportSections,
+    stats: clusterMarkdown ? intentStatsFromTable(clusterMarkdown) : undefined,
+  });
+
+  const widgetData: WidgetData = {
+    title: goal.slice(0, 90),
+    subtitle: "ИИ-штат агентства",
+    plan: planChips,
+    sections: (executive
+      ? [{ label: "📌 Резюме менеджера", text: executive.slice(0, 1500) }, ...sections.map((s) => ({ label: s.label, text: s.markdown.slice(0, 1200) }))]
+      : sections.map((s) => ({ label: s.label, text: s.markdown.slice(0, 1500) })) ),
+    stats: clusterMarkdown ? intentStatsFromTable(clusterMarkdown) : undefined,
+  };
+
+  const summary = [
+    `📋 **Цель:** ${goal.slice(0, 120)}`,
+    `**План:** ${planChips.join(" → ")}`,
+    "",
+    ...chatSections.map((s) => s.split("\n").slice(0, 12).join("\n")),
+    "",
+    `👤 Проверь и отредактируй перед отправкой клиенту (HITL 0–1).`,
+    `📎 Полный визуальный отчёт прилагается (карточкой в личке, файлом в группе).`,
+  ].join("\n");
+
+  return {
+    text: summary,
+    attachments: [{ filename: `goal-report-${Date.now()}.html`, html: report }],
+    report: widgetData,
+  };
+}
+
+/** Все http(s)-URL из текста (для подстановки в analyze). */
+function extractUrls(text: string): string[] {
+  return text.match(/https?:\/\/[^\s,;)"'<>]+/gi) ?? [];
+}
+
+/** Вспомогательный: выполнить подзадачу и достать текст из CommandResult. */
+async function executeResult(task: Subtask, threadId: number): Promise<string> {
+  const out = await COMMANDS[task.employee].run(threadId, task.arg);
+  return typeof out === "string" ? out : out.text;
+}

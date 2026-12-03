@@ -1,0 +1,115 @@
+// LLM-клиент: ходит только через резолвер (OpenAI-совместимый endpoint).
+// Провайдер под маской невидим; fallback перебирает список слота.
+import { apiKeyFor, probeRanked } from "./models/resolver.ts";
+import { loadModels, sortedEntries, isHealthy } from "./models/resolver.ts";
+import type { ModelEntry } from "./types.ts";
+
+export interface ChatOpts {
+  maxTokens?: number;
+  temperature?: number;
+}
+
+export async function chat(
+  slot: string,
+  system: string,
+  user: string,
+  opts: ChatOpts = {},
+): Promise<string> {
+  // рейтинг-опрос: первая в списке = лучшее качество из доступных СЕЙЧАС
+  const list = await probeRanked(slot);
+  if (list.length === 0) {
+    throw new Error(`Слот «${slot}» не описан в config/models.yaml`);
+  }
+
+  const errors: string[] = [];
+  for (const entry of list) {
+    const key = apiKeyFor(entry);
+    if (!key) {
+      errors.push(`нет ключа (${entry.api_key_env ?? "не задан"}) для ${entry.base_url}`);
+      continue;
+    }
+    try {
+      return await callOnce(entry, key, system, user, opts);
+    } catch (err) {
+      errors.push(`${entry.model}: ${(err as Error).message}`);
+    }
+  }
+  throw new Error("LLM недоступен. " + errors.join("; "));
+}
+
+async function callOnce(
+  entry: ModelEntry,
+  key: string,
+  system: string,
+  user: string,
+  opts: ChatOpts,
+): Promise<string> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  try {
+    const res = await fetch(`${entry.base_url}/chat/completions`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        model: entry.model,
+        messages: [
+          { role: "system", content: system },
+          { role: "user", content: user },
+        ],
+        max_tokens: opts.maxTokens ?? 1200,
+        temperature: opts.temperature ?? 0.7,
+        // reasoning-модели: ограничиваем «раздумья», иначе латентность x10
+        ...(entry.model.includes("deepseek") ? { reasoning_effort: "low" } : {}),
+      }),
+      signal: ctrl.signal,
+    });
+    if (!res.ok) {
+      const body = await res.text().catch(() => "");
+      throw new Error(`HTTP ${res.status} ${body.slice(0, 200)}`);
+    }
+    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }> };
+    let text = data.choices?.[0]?.message?.content?.trim();
+    if (!text) throw new Error("пустой ответ модели");
+    text = stripThinkingPreamble(text);
+    return text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * У моделей класса reasoning (zminimax и т.п.) в content иногда попадает
+ * черновик рассуждений (латиница) перед настоящим ответом. Отрезаем его:
+ * если первый абзац почти без кириллицы и в тексте есть заголовок/кириллическая
+ * строка — начинаем с неё.
+ */
+export function stripThinkingPreamble(text: string): string {
+  // У reasoning-моделей (zminimax) черновик рассуждений иногда приклеен к ответу
+  // без разрыва строк («...Let's answer in Russian.# ТЗ...»). Эвристика: первый
+  // markdown-заголовок, за которым текст с кириллицей, а ДО него доминирует
+  // латиница, — это начало ответа; всё до него отсекаем.
+  for (const m of text.matchAll(/#/g)) {
+    const at = m.index;
+    if (at === 0) return text;
+    const after = text.slice(at);
+    if (!/^#[^\n]{3}/.test(after)) continue;
+    const before = text.slice(0, at);
+    const cyr = (before.match(/[А-Яа-яЁё]/g) ?? []).length;
+    const lat = (before.match(/[A-Za-z]/g) ?? []).length;
+    if (lat > 20 && cyr * 4 < lat) return after;
+  }
+  return text;
+}
+
+/** Для /status: резолвим каждый слот без реальных вызовов. */
+export async function slotsOverview(): Promise<string[]> {
+  const cfg = loadModels();
+  const out: string[] = [];
+  for (const [slot, entries] of Object.entries(cfg.slots)) {
+    for (const e of entries) {
+      const healthy = await isHealthy(e);
+      out.push(`${slot} → ${e.model} @ ${e.base_url} [${healthy ? "ok" : "down"}]`);
+    }
+  }
+  return out;
+}
