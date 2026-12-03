@@ -3,9 +3,17 @@
 Все заметные изменения проекта в одном месте. Формат — Keep a Changelog. Даты — по коммитам git. Запись появляется в день изменения, по факту коммита, а не по памяти.
 
 ## [Unreleased]
-### Дальше по аудиту — документация и валидация
-- README, .env.example и STRATEGY §2/§4/§6/§11 — привести к факту (positionapi основной, резолвер вместо LiteLLM, MCP — pending)
+### Дальше по аудиту — валидация
 - Этап 0 задним числом: 5 разговоров с агентствами по /goal-отчёту
+
+## [0.3.6] - 2026-12-03 — Этап 11: документация по факту
+### Исправлено
+- README.md: positionapi — основной, reformboss — резерв; топ A/B-бенча; свой резолвер вместо LiteLLM; убраны _broken-nextjs-scaffold и устаревшие слоты qwen3.8-flash/deepseek-v4-flash
+- backend/.env.example: убраны LLM_BASE_URL/LLM_API_KEY на DeepSeek; POSITIONAPI_KEY + REFORMBOSS_KEY, кандидаты закомментированы, APP_DB_PATH
+- STRATEGY.md v1.2: §1, §2, §4, §5.2, §5.4, §6, §7, §8, §10, §11 — LiteLLM/Mastra/mem0/MCP помечены pending с критериями ввода; этапы 1–4 помечены выполненными своим кодом
+### Проверено
+- grep по STRATEGY: все упоминания LiteLLM/Mastra/mem0/MCP — только как pending с критерием
+- npm run doctor 9/9, typecheck чистый, тесты 18/18
 
 ## [0.3.5] - 2026-12-03 — Этап 10: npm run doctor
 ### Добавлено
