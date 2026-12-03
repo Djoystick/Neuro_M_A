@@ -2,8 +2,9 @@
 // npm run provider:test — матрица «канал → отвечает/нет, латентность, число моделей».
 // Этот модуль — фундамент для переключения каналов из будущего хаба/Mini App
 // (эндпоинты /providers будут читать/писать тот же файл, ничего не дублируем).
-import { existsSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { parse, stringify } from "yaml";
+import { cachedParse, invalidateCachedFile } from "./file-cache.ts";
 import "./net.ts";
 
 export interface ProviderDef {
@@ -14,16 +15,8 @@ export interface ProviderDef {
   enabled: boolean;
 }
 
-let cache: { mtimeMs: number; providers: ProviderDef[] } | null = null;
-
 export function loadProviders(path = "config/providers.yaml"): ProviderDef[] {
-  if (!existsSync(path)) throw new Error(`Не найден ${path}`);
-  const st = statSync(path);
-  if (!cache || cache.mtimeMs !== st.mtimeMs) {
-    const doc = parse(readFileSync(path, "utf8")) as { providers: ProviderDef[] };
-    cache = { mtimeMs: st.mtimeMs, providers: doc.providers };
-  }
-  return cache.providers;
+  return cachedParse(path, (raw) => (parse(raw) as { providers: ProviderDef[] }).providers);
 }
 
 export function setProviderEnabled(id: string, enabled: boolean, path = "config/providers.yaml"): void {
@@ -32,7 +25,7 @@ export function setProviderEnabled(id: string, enabled: boolean, path = "config/
   if (!p) throw new Error(`Канал «${id}» не найден`);
   p.enabled = enabled;
   writeFileSync(path, stringify(doc));
-  cache = null;
+  invalidateCachedFile(path);
 }
 
 export interface ProviderTestResult {

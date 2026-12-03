@@ -1,7 +1,7 @@
 // Резолвер моделей: слот способностей -> первая «живая» модель.
 // Health-check понижает упавшие модели; hot-reload по mtime файла.
-import { existsSync, readFileSync, statSync } from "node:fs";
 import { parse } from "yaml";
+import { cachedParse } from "../file-cache.ts";
 import type { ModelEntry, ModelsConfig } from "../types.ts";
 
 const DOWN_MS = 60_000; // сколько держим модель в «down» после сбоя
@@ -10,8 +10,6 @@ const PING_TIMEOUT_MS = 8000; // 1 токен на «ok»; 4с было мало
 const PROBE_TTL_MS = 20_000; // переиспользуем результат опроса в рамках слота
 
 const probeCache = new Map<string, { at: number; alive: Set<string> }>();
-
-let cache: { mtimeMs: number; cfg: ModelsConfig } | null = null;
 
 export function interpolate(raw: string): string {
   return raw
@@ -23,10 +21,7 @@ export function interpolate(raw: string): string {
 }
 
 export function loadModels(path = "config/models.yaml"): ModelsConfig {
-  if (!existsSync(path)) throw new Error(`Не найден ${path}`);
-  const st = statSync(path);
-  if (!cache || cache.mtimeMs !== st.mtimeMs) {
-    const raw = readFileSync(path, "utf8");
+  return cachedParse(path, (raw) => {
     const parsed = parse(raw) as { slots?: Record<string, unknown[]> };
     const slots: Record<string, ModelEntry[]> = {};
     for (const [slot, list] of Object.entries(parsed.slots ?? {})) {
@@ -40,9 +35,8 @@ export function loadModels(path = "config/models.yaml"): ModelsConfig {
           e.max_cost_per_1k != null ? Number(e.max_cost_per_1k) : undefined,
       }));
     }
-    cache = { mtimeMs: st.mtimeMs, cfg: { slots } };
-  }
-  return cache.cfg;
+    return { slots };
+  });
 }
 
 export function sortedEntries(cfg: ModelsConfig, slot: string): ModelEntry[] {

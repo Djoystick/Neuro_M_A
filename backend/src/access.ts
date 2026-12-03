@@ -1,6 +1,7 @@
 // Контроль доступа: закрытая бета (allowlist) или публичный режим (open).
 // Заменяется платной подпиской на Этапе 4 — интерфейс тот же: canUse() -> причина отказа.
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync } from "node:fs";
+import { cachedParse } from "./file-cache.ts";
 
 export interface AccessConfig {
   mode: "allowlist" | "open";
@@ -9,15 +10,9 @@ export interface AccessConfig {
   beta_message?: string;
 }
 
-let cache: { mtimeMs: number; cfg: AccessConfig } | null = null;
-
 export function loadAccess(path = "config/access.json"): AccessConfig {
   if (!existsSync(path)) return { mode: "open", allowed_chats: [], admin_users: [] };
-  const st = statSync(path);
-  if (!cache || cache.mtimeMs !== st.mtimeMs) {
-    cache = { mtimeMs: st.mtimeMs, cfg: JSON.parse(readFileSync(path, "utf8")) as AccessConfig };
-  }
-  return cache.cfg;
+  return cachedParse(path, (raw) => JSON.parse(raw) as AccessConfig);
 }
 
 export type AccessDecision = { ok: true } | { ok: false; reason: string };

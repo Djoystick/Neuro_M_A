@@ -4,8 +4,16 @@
 
 ## [Unreleased]
 ### Дальше по аудиту (P1)
-- Единый хелпер кэша по mtime вместо 6 копий
 - npm run doctor — одна команда проверки всего
+
+## [0.3.4] - 2026-12-03 — Этап 9: единый кэш файлов по mtime
+### Изменено
+- src/file-cache.ts: единый хелпер cachedParse(path, parse) + invalidateCachedFile — stat по mtime, парсинг на стороне вызывающего
+- config.ts, access.ts, skills.ts, providers.ts, resolver.ts: переведены на cachedParse, внешние API без изменений; 6 ручных копий mtime-кэша удалены
+- providers.ts: инвалидация кэша при setProviderEnabled — через invalidateCachedFile
+### Проверено
+- grep mtimeMs по src: ручных кэшей вне file-cache.ts не осталось
+- typecheck чистый, тесты 18/18
 
 ## [0.3.3] - 2026-12-03 — Этап 8: analyze — устойчивый парсер
 ### Исправлено
