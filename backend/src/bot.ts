@@ -10,6 +10,8 @@ import { slotsOverview } from "./llm.ts";
 import { mdToTelegramHtml } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse } from "./access.ts";
+import { continueOnboarding } from "./tools/client.ts";
+import { getOnboarding } from "./clients.ts";
 import { allowUser, allowGlobalBudget } from "./rate.ts";
 import { versionLine } from "./version.ts";
 
@@ -94,7 +96,16 @@ export function createBot(def: BotDef, token: string): Bot {
 
     if (ctx.from?.is_bot) return; // не отвечаем другим ботам
     const parsed = parseCommand(text);
-    if (!parsed) return; // не команда — молчим
+    if (!parsed) {
+      // Онбординг досье: обычные сообщения без команды — это ответы на вопросы /client,
+      // но только пока по этой теме есть активная сессия диалога.
+      const key0 = ctx.message.message_thread_id ?? ctx.chat.id;
+      if (text.trim() && getOnboarding(key0)) {
+        const out = continueOnboarding(key0, text);
+        if (out) return void replyInThread(ctx, out);
+      }
+      return; // не команда — молчим
+    }
 
     const { cmd, arg, mention } = parsed;
     const key = ctx.message.message_thread_id ?? ctx.chat.id;

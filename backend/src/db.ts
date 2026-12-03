@@ -36,6 +36,12 @@ export function getDb(): any {
       notes TEXT,
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS onboarding_sessions (
+      thread_id INTEGER PRIMARY KEY,
+      step INTEGER NOT NULL DEFAULT 0,
+      data TEXT NOT NULL DEFAULT '{}',
+      updated_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS thread_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       thread_id INTEGER NOT NULL,

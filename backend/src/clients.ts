@@ -25,6 +25,19 @@ export function setClient(threadId: number, dossier: Omit<ClientDossier, 'update
   getDb().prepare('INSERT INTO clients (thread_id, name, business, region, tone, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET name=excluded.name, business=excluded.business, region=excluded.region, tone=excluded.tone, notes=excluded.notes, updated_at=excluded.updated_at').run(threadId, dossier.name, dossier.business, dossier.region, dossier.tone, dossier.notes ?? null, updated_at);
 }
 
+export interface OnboardingSession { step: number; data: Partial<ClientDossier>; }
+
+export function getOnboarding(threadId: number): OnboardingSession | null {
+  const row = getDb().prepare('SELECT step, data FROM onboarding_sessions WHERE thread_id = ?').get(threadId) as { step: number; data: string } | undefined;
+  if (!row) return null;
+  try { return { step: row.step, data: JSON.parse(row.data) as Partial<ClientDossier> }; } catch { return null; }
+}
+
+export function setOnboarding(threadId: number, session: OnboardingSession | null): void {
+  if (!session) { getDb().prepare('DELETE FROM onboarding_sessions WHERE thread_id = ?').run(threadId); return; }
+  getDb().prepare('INSERT INTO onboarding_sessions (thread_id, step, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET step=excluded.step, data=excluded.data, updated_at=excluded.updated_at').run(threadId, session.step, JSON.stringify(session.data), Date.now());
+}
+
 export function getClient(threadId: number): ClientDossier | undefined {
   const row = getDb().prepare('SELECT name, business, region, tone, notes, updated_at FROM clients WHERE thread_id = ?').get(threadId) as ClientDossier | undefined;
   return row ?? undefined;
