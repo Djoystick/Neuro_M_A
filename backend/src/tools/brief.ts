@@ -5,6 +5,7 @@ import { allow } from "../rate.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
+import { factcheckPass } from "../factcheck.ts";
 
 const FREE_LIMIT_PER_DAY = 10;
 
@@ -38,7 +39,9 @@ export async function runBrief(threadId: number, topic: string): Promise<string>
     { maxTokens: 1300, temperature: 0.6 },
   );
   // Q2: редакторский проход перед выдачей — тон, вода, AI-штампы (факты редактор не трогает)
-  const text = await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
+  const edited = await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
+  // Q3: фактчек против досье и темы — неподтверждённые числа/обещания помечаются до выдачи
+  const text = await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(threadId)));
   addMsg(threadId, "bot", text.slice(0, 500));
   return text;
 }

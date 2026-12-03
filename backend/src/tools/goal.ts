@@ -8,6 +8,7 @@ import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
+import { factcheckPass } from "../factcheck.ts";
 import type { WidgetData } from "../widget.ts";
 
 const GOAL_LIMIT_PER_DAY = 3; // free-гейт: делегирование — «взрослая» функция
@@ -131,6 +132,8 @@ ${digest}`,
     );
     // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
     if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(threadId));
+    // Q3: фактчек резюме против цели, досье и материалов штата — до сборки отчёта
+    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(threadId)}\n${digest}`);
   } catch {
     executive = "";
   }
