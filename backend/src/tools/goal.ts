@@ -17,7 +17,7 @@ const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-шта
 Разбей цель клиента на 1–3 подзадачи для сотрудников. Доступные исполнители:
 - brief: ТЗ копирайтеру (arg: тема/товар/услуга)
 - cluster: кластеризация ключей (arg: тема или ключи через запятую)
-- analyze: разбор конкурента (arg: URL — используй ТОЛЬКО если в цели есть URL)
+- analyze: разбор конкурента (arg: URL — ОБЯЗАТЕЛЬНО первым шагом, если в цели есть URL или домен; без анализа сайта план неполный)
 ВАЖНОЕ ПРАВИЛО: цель — это РЕЗУЛЬТАТ («увеличить звонки x2»), а НЕ тема для семантики.
 Аргументы строй вокруг БИЗНЕСА КЛИЕНТА из досье/цели (услуги, товары, гео), а не
 вокруг формулировки цели. Плохо: cluster arg «увеличение звонков с сайта». Хорошо:
@@ -107,7 +107,7 @@ ${digest}`;
       const res = await executeResult({ ...task, arg: chainedArg }, threadId);
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
       if (task.employee === "cluster") { clusterMarkdown = res; clusterArg = taskArg; }
-      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 1200)).slice(-2600);
+      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 2000)).slice(-6000);
       const trimmed = res.length > 1600 ? res.slice(0, 1600) + "\n…" : res;
       chatSections.push(`▫️ ${label}\n${trimmed}`);
     } catch (err) {
