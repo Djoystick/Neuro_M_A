@@ -17,7 +17,8 @@
 ### Проверено
 - typecheck чист; backend 65/65; UI 4/4; production build 244.81 KB (70.45 KB gzip)
 - bundle scan: секретов нет; интеграционные тесты подтверждают 403 на admin API и изоляцию личных настроек
-- Деплой и проверка прода: ожидается в этом релизном шаге
+- Деплой FirstVDS: `0.6.1:bbefa01`, systemd active, 4 бота в polling; локальный и публичный пульт 200, SDK 200; соседний `autoelectro.ru` 200
+- Проверка ролей на живом проде: владелец `/api/admin/settings` 200; обычный пользователь 403; `/api/me/settings` отдаёт только display_name/appearance/language/compact_mode; user dashboard без моделей/клиентов/задач/глобальных лимитов; forged admin fields 400
 
 ## [Unreleased]
 ### Далее
