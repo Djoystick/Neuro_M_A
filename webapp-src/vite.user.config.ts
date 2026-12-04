@@ -1,9 +1,8 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { viteSingleFile } from "vite-plugin-singlefile";
+import { resolve } from "node:path";
 
-// Один самодостаточный index.html на выходе: сервер отдаёт статику без сборки,
-// деплой остаётся простым (scp файла). Цель es2018 — WebView Telegram Desktop старый.
 export default defineConfig({
   plugins: [react(), viteSingleFile()],
   build: {
@@ -12,6 +11,6 @@ export default defineConfig({
     assetsInlineLimit: 100000000,
     outDir: "../backend/webapp",
     emptyOutDir: false,
-    rollupOptions: { output: { inlineDynamicImports: true } },
+    rollupOptions: { input: resolve(__dirname, "index-user.html"), output: { inlineDynamicImports: true } },
   },
 });

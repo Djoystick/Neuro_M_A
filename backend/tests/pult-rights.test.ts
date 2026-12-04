@@ -45,19 +45,18 @@ async function call(path: string, method = "GET", token?: string, body?: unknown
 setClient(201, { name: "Тест-клиент", business: "Пекарня", region: "Самара", tone: "тёплый", notes: "секретная заметка владельца" });
 
 test("без токена API закрыт", async () => {
-  const r = await call("/api/dashboard");
+  const r = await call("/api/me/dashboard");
   assert.equal(r.status, 401);
 });
 
-test("владелец: dashboard со scope=owner и моделями", async () => {
-  const r = await call("/api/dashboard", "GET", ownerToken);
+test("владелец: admin dashboard с моделями", async () => {
+  const r = await call("/api/admin/dashboard", "GET", ownerToken);
   assert.equal(r.status, 200);
-  assert.equal(r.json.scope, "owner");
   assert.ok(Array.isArray(r.json.models) && r.json.models.length > 0);
 });
 
 test("владелец: видит заметки клиентов", async () => {
-  const r = await call("/api/clients", "GET", ownerToken);
+  const r = await call("/api/admin/clients", "GET", ownerToken);
   assert.equal(r.status, 200);
   assert.equal(r.json.clients[0].notes, "секретная заметка владельца");
 });
@@ -72,28 +71,21 @@ test("владелец: глобальные настройки читаются
 });
 
 test("пользователь: dashboard без моделей и без глобального бюджета", async () => {
-  const r = await call("/api/dashboard", "GET", userToken);
+  const r = await call("/api/me/dashboard", "GET", userToken);
   assert.equal(r.status, 200);
-  assert.equal(r.json.scope, "user");
-  assert.deepEqual(r.json.models, []);
-  assert.equal(r.json.limits.global_limit, 0);
+  for (const k of ["version", "commit", "models", "limits", "usage_today", "recent_tasks", "clients"]) assert.equal(k in r.json, false, k);
   assert.ok(r.json.personal);
   assert.ok(typeof r.json.personal.used_today === "number");
-  assert.deepEqual(r.json.recent_tasks, []);
-  assert.deepEqual(r.json.clients, []);
-  assert.equal(r.json.usage_today.total, 0);
 });
 
-test("пользователь: досье проекта не доступно", async () => {
-  const r = await call("/api/clients", "GET", userToken);
+test("пользователь: админское досье проекта не доступно", async () => {
+  const r = await call("/api/admin/clients", "GET", userToken);
   assert.equal(r.status, 403);
 });
 
-test("пользователь: общий usage скрыт", async () => {
-  const r = await call("/api/usage?days=30", "GET", userToken);
-  assert.equal(r.status, 200);
-  assert.deepEqual(r.json.rows, []);
-  assert.equal(r.json.scope, "user");
+test("пользователь: общий usage закрыт", async () => {
+  const r = await call("/api/admin/usage?days=30", "GET", userToken);
+  assert.equal(r.status, 403);
 });
 
 test("пользователь: глобальные настройки недоступны ни на чтение, ни на запись", async () => {
@@ -108,9 +100,9 @@ test("пользователь: глобальные настройки недо
 });
 
 test("пользователь: не может править досье", async () => {
-  const put = await call("/api/clients/201", "PUT", userToken, { name: "Взлом", business: "x", region: "x", tone: "x" });
+  const put = await call("/api/admin/clients/201", "PUT", userToken, { name: "Взлом", business: "x", region: "x", tone: "x" });
   assert.equal(put.status, 403);
-  const del = await call("/api/clients/201", "DELETE", userToken);
+  const del = await call("/api/admin/clients/201", "DELETE", userToken);
   assert.equal(del.status, 403);
 });
 
@@ -145,8 +137,8 @@ test("пользователь: личные настройки не прини�
 });
 
 test("пользователь: личный расход считается и не раскрывает чужие лимиты", async () => {
-  const r = await call("/api/dashboard", "GET", userToken);
+  const r = await call("/api/me/dashboard", "GET", userToken);
   assert.equal(r.json.personal.limit, 15);
   assert.ok(r.json.personal.left >= 0);
-  assert.equal(r.json.scope, "user");
+  assert.equal("limits" in r.json, false);
 });

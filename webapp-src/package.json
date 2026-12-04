@@ -4,9 +4,12 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build",
-    "preview": "vite preview",
+    "dev": "vite --config vite.user.config.ts --open /index-user.html",
+    "dev:admin": "vite --config vite.admin.config.ts --open /index-admin.html",
+    "build": "vite build --config vite.user.config.ts && vite build --config vite.admin.config.ts",
+    "build:user": "vite build --config vite.user.config.ts",
+    "build:admin": "vite build --config vite.admin.config.ts",
+    "preview": "vite preview --config vite.user.config.ts",
     "test": "vitest run"
   },
   "dependencies": {

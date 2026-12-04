@@ -36,20 +36,26 @@ function normCode(code: string): string {
   return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
 }
 
-/** Выдаёт одноразовый код входа и ссылку с ним. */
-export function issueLoginLink(user: TgUser): string {
+/** Выдаёт одноразовый код входа и ссылку с ним. path — только "/" или "/admin". */
+export function issueLoginLink(user: TgUser, path = "/"): string {
   const code = normCode(shortCode());
   const db = getDb();
   db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
   db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
   const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff.чекгорит.рф";
-  return `${base.replace(/\/$/, "")}/?token=${code}`;
+  const safePath = path === "/admin" ? "/admin" : "/";
+  return `${base.replace(/\/$/, "")}${safePath}?token=${code}`;
 }
 
 /** Код для ручного ввода (его же принимает ссылка). */
-export function issueLoginCode(user: TgUser): { code: string; url: string } {
-  const url = issueLoginLink(user);
+export function issueLoginCode(user: TgUser, path = "/"): { code: string; url: string } {
+  const url = issueLoginLink(user, path);
   return { code: new URL(url).searchParams.get("token") as string, url };
+}
+
+/** Владелец проекта: только OWNER_TG_ID. Админы из access.json owner-прав не получают. */
+export function isProjectOwner(userId: number): boolean {
+  return userId === ownerId();
 }
 
 /** Гасит одноразовый код и возвращает пользователя, если код валиден и не истёк. */
@@ -253,14 +259,18 @@ function modelsMeta() {
 export function startMiniAppServer(): ReturnType<typeof createServer> {
   const token = process.env.LEAD_BOT_TOKEN ?? "";
   const port = Number(process.env.MINIAPP_PORT ?? 8787);
-  const webappPath = "webapp/index.html";
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
-      if (url.pathname === "/" || url.pathname === "/app") {
-        if (!existsSync(webappPath)) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return void res.end("Mini App ещё не собран: нет webapp/index.html"); }
+      // Два самостоятельных интерфейса: пульт пользователя на / и админка владельца на /admin.
+      // Админка как страница доступна всем, но данные отдаются только владельцу (403 на /api/admin/*).
+      if (url.pathname === "/" || url.pathname === "/app" || url.pathname === "/admin" || url.pathname === "/admin/") {
+        const isAdminPage = url.pathname.startsWith("/admin");
+        const candidates = isAdminPage ? ["webapp/index-admin.html"] : ["webapp/index-user.html"]; 
+        const file = candidates.find((p) => existsSync(p));
+        if (!file) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return void res.end(isAdminPage ? "Админка ещё не собрана: нет webapp/index-admin.html" : "Пульт ещё не собран: нет webapp/index-user.html"); }
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
-        return void res.end(readFileSync(webappPath, "utf8"));
+        return void res.end(readFileSync(file, "utf8"));
       }
       // Официальный telegram-web-app.js отдаём со своего домена: telegram.org недоступен без VPN
       // (на ПК без VPN window.Telegram не появлялся вообще — пульт показывал «нужен вход»).
@@ -308,34 +318,20 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         return sendJson(res, 401, { error: "unauthorized", detail: "Подпись initData не прошла проверку. Пришли /pult Тимлиду — он даст ссылку входа." });
       }
       if (url.pathname === "/api/me") return sendJson(res, 200, { user, is_owner: isOwner(user), scope: isOwner(user) ? "owner" : "user" });
-      if (url.pathname === "/api/dashboard") {
-        const d = dashboardData();
-        if (isOwner(user)) {
-          const models = await slotsOverview().catch(() => [] as string[]);
-          return sendJson(res, 200, { ...d, models, scope: "owner", personal: null });
-        }
-        // Обычный пользователь: только своё. Никаких моделей, каналов и глобального бюджета.
-        const personal = personalUsage(user.id);
-        return sendJson(res, 200, {
-          version: d.version,
-          commit: d.commit,
-          started_at: d.started_at,
-          bots: d.bots.map(({ id, username, role, commands }) => ({ id, username, role, commands })),
-          clients: [],
-          recent_tasks: [],
-          models: [],
-          scope: "user",
-          personal,
-          limits: { global_used: 0, global_limit: 0, free_user_daily: personal.limit, goal_per_day: personal.goal_limit },
-          usage_today: { calls: 0, total: 0, cache_hits: 0 },
-        });
+
+      // ---------- пульт пользователя: только личное, без инфраструктуры ----------
+      if (url.pathname === "/api/me/dashboard" && req.method === "GET") {
+        return sendJson(res, 200, { name: user.first_name ?? "", personal: personalUsage(user.id), employees_count: loadArmy().bots.length });
       }
-      if (url.pathname === "/api/employees") return sendJson(res, 200, { employees: employeesData() });
-      if (url.pathname === "/api/usage") {
-        if (!isOwner(user)) return sendJson(res, 200, { days: 0, rows: [], totals: { calls: 0, total: 0, cache_hits: 0 }, scope: "user", detail: "Общая аналитика доступна владельцу проекта." });
-        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days") ?? 7) || 7));
-        return sendJson(res, 200, usageSummary(days));
+      if (url.pathname === "/api/me/employees" && req.method === "GET") {
+        // Карточки без слотов, тарифов и технических статусов.
+        return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command }) => ({ id, username, title, does, command })) });
       }
+      if (url.pathname === "/api/me/clients" && req.method === "GET") {
+        // Только название, бизнес, регион и тон. Заметки — рабочая область владельца, в ответ не попадают.
+        return sendJson(res, 200, { clients: dashboardData().clients.map(({ thread_id, name, business, region, tone }) => ({ thread_id, name, business, region, tone })) });
+      }
+      // Старые смешанные эндпоинты удалены: данные только через /api/me/* и /api/admin/*.
 
       // ---------- личные настройки: доступны любому авторизованному ----------
       if (url.pathname === "/api/me/settings" && req.method === "GET") {
@@ -352,6 +348,32 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       // ---------- глобальные настройки: только владелец/админ ----------
       if (url.pathname.startsWith("/api/admin/") && !isOwner(user)) {
         return sendJson(res, 403, { error: "forbidden", detail: "Это настройки владельца проекта" });
+      }
+
+      // ---------- админка владельца: всё техническое только здесь ----------
+      if (url.pathname === "/api/admin/dashboard" && req.method === "GET") {
+        const d = dashboardData();
+        const models = await slotsOverview().catch(() => [] as string[]);
+        return sendJson(res, 200, { ...d, models });
+      }
+      if (url.pathname === "/api/admin/usage" && req.method === "GET") {
+        const raw = Number(url.searchParams.get("days") ?? 7);
+        const days = raw === 1 || raw === 30 ? raw : 7;
+        return sendJson(res, 200, usageSummary(days));
+      }
+      if (url.pathname === "/api/admin/clients" && req.method === "GET") {
+        return sendJson(res, 200, { clients: dashboardData().clients });
+      }
+      if (url.pathname === "/api/admin/diagnostics" && req.method === "GET") {
+        const a = loadAccess();
+        return sendJson(res, 200, {
+          version: APP_VERSION,
+          commit: BUILD_COMMIT,
+          started_at: STARTED_AT,
+          bots: loadArmy().bots.map((b) => ({ id: b.id, username: b.username, role: b.role, commands: b.commands })),
+          access: { mode: a.mode, allowed_chats: a.allowed_chats.length, admin_count: a.admin_users.length },
+          owner_id: ownerId(),
+        });
       }
       if (url.pathname === "/api/settings" || url.pathname === "/api/cache/clear" || url.pathname === "/api/limits/reset" || url.pathname === "/api/models/probe") {
         return sendJson(res, 403, { error: "forbidden", detail: "Этот адрес устарел или доступен только владельцу" });
@@ -407,12 +429,8 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         return sendJson(res, 200, { ok: true, overview });
       }
 
-      // ---------- досье клиентов ----------
-      if (url.pathname === "/api/clients" && req.method === "GET") {
-        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье клиентов — рабочая область владельца проекта" });
-        return sendJson(res, 200, { clients: dashboardData().clients });
-      }
-      const clientMatch = url.pathname.match(/^\/api\/clients\/(\d+)$/);
+      // ---------- досье клиентов: только админка владельца ----------
+      const clientMatch = url.pathname.match(/^\/api\/admin\/clients\/(\d+)$/);
       if (clientMatch) {
         if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье клиентов — только владельцу проекта" });
         const threadId = Number(clientMatch[1]);
