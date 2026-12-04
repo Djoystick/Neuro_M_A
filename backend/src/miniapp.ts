@@ -98,6 +98,9 @@ export function startMiniAppServer(): void {
       // --- auth: initData в заголовке X-Telegram-Init-Data; dev-режим только при явном MINIAPP_DEV=1 (локальная отладка)
       let user: TgUser | null = null;
       const initData = req.headers["x-telegram-init-data"];
+      if (!initData) {
+        return sendJson(res, 401, { error: "unauthorized", detail: "Нет Telegram initData: пульт работает только внутри Telegram. Открой @NeuroMarketLeadBot и нажми кнопку «Пульт» в личном чате." });
+      }
       if (typeof initData === "string" && initData && token) user = validateInitData(initData, token);
       if (!user && process.env.MINIAPP_DEV === "1") user = { id: 0, first_name: "Dev", username: "dev" };
       if (!user) return sendJson(res, 401, { error: "unauthorized", detail: "Открой пульт из Telegram через кнопку Тимлида" });

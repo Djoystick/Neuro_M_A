@@ -26,6 +26,7 @@ section[hidden]{display:none}
 </main>
 <script>
 const tg=window.Telegram&&window.Telegram.WebApp; if(tg){tg.ready(); tg.expand(); if(tg.BackButton){tg.BackButton.hide();}}
+if(!tg||!tg.initData){document.getElementById('meta').textContent='Пульт должен открываться из Telegram через кнопку у Тимлида.';}
 const headers=tg?{'X-Telegram-Init-Data':tg.initData}:{};
 function show(id){for(const s of ['dashboard','employees','usage']){document.getElementById(s).hidden=s!==id; document.getElementById('tab-'+s).setAttribute('aria-selected', String(s===id));}}
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));
