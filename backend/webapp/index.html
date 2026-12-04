@@ -34,6 +34,19 @@ if (tg) { tg.ready(); tg.expand(); if (tg.BackButton) tg.BackButton.hide(); }
 // Десктопный клиент передаёт данные не строкой initData, а полями initDataUnsafe:
 // собираем их и меняем на session-токен через /api/auth/telegram-callback ДО загрузки данных.
 async function ensureAuth() {
+  // 1) Одноразовый код из ссылки /pult: работает на любом клиенте и в браузере
+  const code = new URLSearchParams(location.search).get('token');
+  if (code) {
+    try {
+      const r = await fetch('/api/auth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: code }) });
+      const j = await r.json();
+      if (r.ok && j.token) {
+        sessionStorage.setItem('pult-token', j.token);
+        history.replaceState(null, '', location.pathname);
+        return true;
+      }
+    } catch {}
+  }
   if (sessionStorage.getItem('pult-token')) return true;
   if (tg && tg.initData) return true; // мобильный клиент: initData-заголовок сработает напрямую
   const u = tg && tg.initDataUnsafe && tg.initDataUnsafe.user;
@@ -67,11 +80,13 @@ async function getJson(url){
   const tk = sessionStorage.getItem('pult-token');
   const h = {...headers};
   if (tk) h['X-Pult-Token'] = tk;
-  const r=await fetch(url,{headers:h}); if(!r.ok) throw new Error(String(r.status)); return r.json();
+  const r=await fetch(url,{headers:h});
+  if(!r.ok){ let detail=''; try{ const j=await r.json(); detail=j.detail||j.error||''; }catch{} throw new Error(r.status+(detail?' · '+detail:'')); }
+  return r.json();
 }
 async function load(){
   const authed = await ensureAuth();
-  if (!authed) { document.getElementById('meta').textContent='Пульт должен открываться из Telegram через кнопку у Тимлида.'; return; }
+  if (!authed) { document.getElementById('meta').textContent='Нужен вход: напиши /pult Тимлиду — он даст ссылку.'; document.getElementById('login').hidden = false; return; }
   try{const [d,e,u]=await Promise.all([getJson('/api/dashboard'),getJson('/api/employees'),getJson('/api/usage?days=7')]);
 document.getElementById('meta').textContent='Версия '+d.version+' · коммит '+d.commit+' · старт '+d.started_at;
 let h='<h2>Состояние</h2>'; h+=row('Ботов в конфиге', d.bots.length); h+=row('Клиентов с досье', d.clients.length); h+=row('Токенов сегодня', d.usage_today.total); h+=row('Вызовов сегодня', d.usage_today.calls); h+=row('Глобальный лимит сегодня', d.limits.global_used+' из '+d.limits.global_limit);
@@ -82,7 +97,11 @@ document.getElementById('dashboard').innerHTML=h;
 document.getElementById('employees').innerHTML='<h2>Сотрудники</h2>'+e.employees.map(x=>row(x.title+' · '+x.command, (x.available?'доступен':'закрыт')+' · '+(x.tier==='free'?'бесплатно':'$'+x.price_usd+'/мес'))+'<div class=detail>'+esc(x.does)+' · @'+esc(x.username)+'</div>').join('');
 let uh='<h2>Расход за 7 дней</h2>'; uh+=row('Вызовов', u.totals.calls); uh+=row('Токенов', u.totals.total); uh+=row('Кэш-хитов', u.totals.cache_hits); uh+='<h2>По моделям</h2>'; uh+=u.rows.length?u.rows.map(r=>row(r.slot+' · '+r.model, r.total+' токенов · '+r.calls+' вызовов')).join(''):'<div class=empty>За этот период вызовов не было.</div>';
 document.getElementById('usage').innerHTML=uh;
-}catch(err){document.getElementById('meta').textContent=''; document.getElementById('dashboard').innerHTML='<div class=error>Не удалось загрузить данные. Открой пульт из Telegram через кнопку Тимлида и попробуй ещё раз.</div>';}}
+}catch(err){
+  sessionStorage.removeItem('pult-token');
+  document.getElementById('meta').textContent='';
+  document.getElementById('dashboard').innerHTML='<div class=error>Не удалось загрузить данные ('+esc(err.message)+').<br>Напиши /pult Тимлиду — он даст одноразовую ссылку входа.</div>';
+}}
 load();
 </script>
 </body>

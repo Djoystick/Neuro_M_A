@@ -13,6 +13,7 @@ import { canUse } from "./access.ts";
 import { continueOnboarding } from "./tools/client.ts";
 import { getOnboarding } from "./clients.ts";
 import { allowUser, allowGlobalBudget } from "./rate.ts";
+import { issueLoginLink } from "./miniapp.ts";
 import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
@@ -134,7 +135,7 @@ export function createBot(def: BotDef, token: string): Bot {
     // Служебные команды в группе: при явном обращении @thisBot отвечает только
     // этот бот; без @ отвечает ровно один Тимлид (lead — NeuroMarketLeadBot).
     // Раньше голый /status молчал у всех троих: mention=null не совпадал ни с одним username.
-    const SERVICE = ["start", "help", "status"];
+    const SERVICE = ["start", "help", "status", "pult"];
     if (SERVICE.includes(cmd) && !isPrivate) {
       const isMentioned = mention === def.username.toLowerCase();
       const isPrimaryBot = def.id === "lead";
@@ -159,6 +160,22 @@ export function createBot(def: BotDef, token: string): Bot {
     if (cmd === "client") {
       const out = await COMMANDS.client.run(key, arg);
       return void replyInThread(ctx, typeof out === "string" ? out : out.text);
+    }
+
+    // Тимлид: /pult — одноразовая ссылка входа в пульт. Нужна там, где клиент Telegram
+    // не отдаёт initData (десктоп): ссылка авторизует без подписи, живёт 10 минут.
+    if (cmd === "pult" && def.id === "lead") {
+      const uid = ctx.from?.id ?? 0;
+      const link = issueLoginLink({ id: uid, first_name: ctx.from?.first_name, username: ctx.from?.username });
+      if (isPrivate) {
+        try {
+          await ctx.reply("🖥 Пульт: кнопка ниже открывает панель и сразу авторизует.\nСсылка одноразовая и живёт 10 минут — постоянного пароля нет.", { reply_markup: new InlineKeyboard().webApp("Открыть пульт", link) });
+          return;
+        } catch (e) {
+          console.error(`[pult] webApp-кнопка не прошла: ${(e as Error).message}`);
+        }
+      }
+      return void replyInThread(ctx, `🖥 Пульт: ${link}\nСсылка одноразовая, живёт 10 минут.`);
     }
 
     // Тимлид: /goal без аргумента — не сухой формат-текст, а шаблоны кнопками.
