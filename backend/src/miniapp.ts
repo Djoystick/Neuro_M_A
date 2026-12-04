@@ -223,6 +223,10 @@ export function startMiniAppServer(): void {
       let user: TgUser | null = resolveUser(req.headers, token);
       if (!user && process.env.MINIAPP_DEV === "1") user = { id: 0, first_name: "Dev", username: "dev" };
       if (!user) {
+        const ua = String(req.headers["user-agent"] ?? "").slice(0, 70);
+        const initLen = typeof req.headers["x-telegram-init-data"] === "string" ? (req.headers["x-telegram-init-data"] as string).length : 0;
+        const hasTok = req.headers["x-pult-token"] ? "да" : "нет";
+        console.log(`[miniapp] 401 ${url.pathname} init=${initLen} tok=${hasTok} ua="${ua}"`);
         const noInit = !req.headers["x-telegram-init-data"];
         if (noInit) return sendJson(res, 401, { error: "unauthorized", detail: "Нет Telegram initData. Пришли /pult Тимлиду — он даст ссылку входа на 10 минут." });
         return sendJson(res, 401, { error: "unauthorized", detail: "Подпись initData не прошла проверку. Пришли /pult Тимлиду — он даст ссылку входа." });
