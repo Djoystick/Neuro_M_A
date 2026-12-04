@@ -185,6 +185,7 @@ function dashboardData() {
   const day = todayStr();
   const globalRow = db.prepare(`SELECT used FROM limits WHERE day = ? AND key = 'global'`).get(day) as { used: number } | undefined;
   const today = usageSummary(1).totals;
+  const limitsNow = getSettings().limits;
   return {
     version: APP_VERSION,
     commit: BUILD_COMMIT,
@@ -192,7 +193,7 @@ function dashboardData() {
     bots: army.bots.map((b) => ({ id: b.id, username: b.username, role: b.role, commands: b.commands })),
     clients: clientList,
     recent_tasks: recent.map((r) => ({ thread_id: r.thread_id, client: clients[String(r.thread_id)]?.name ?? null, text: r.text, at: new Date(r.created_at).toISOString() })),
-    limits: { global_used: globalRow?.used ?? 0, global_limit: Number(process.env.GLOBAL_DAILY_LIMIT ?? 300), free_user_daily: Number(process.env.FREE_USER_DAILY ?? 15), goal_per_day: 3 },
+    limits: { global_used: globalRow?.used ?? 0, global_limit: limitsNow.global_daily_limit, free_user_daily: limitsNow.free_user_daily, goal_per_day: limitsNow.goal_per_day },
     usage_today: today,
   };
 }

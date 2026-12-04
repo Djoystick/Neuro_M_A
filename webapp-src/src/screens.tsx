@@ -12,7 +12,6 @@ const BOT_INFO: Record<string, { title: string; does: string; example: string }>
   C1usterBot: { title: "Кластеризатор", does: "Группирует запросы по смыслу и предлагает структуру страниц", example: "/cluster ключи для автоэлектрика" },
 };
 function num(n: number): string { return n.toLocaleString("ru-RU"); }
-function botInfo(username: string, role: string) { return BOT_INFO[username] ?? { title: username, does: role, example: "" }; }
 function Section({ title, note }: { title: string; note?: string }) { return <div className="section-head"><h2 className="sec">{title}</h2>{note && <span className="section-note">{note}</span>}</div>; }
 
 export function Overview({ d, onGo }: { d: Dashboard; onGo?: (t: TabId) => void }) {
@@ -39,36 +38,31 @@ export function Overview({ d, onGo }: { d: Dashboard; onGo?: (t: TabId) => void 
         <div className="step"><span className="step-num">2</span><span><b>Напишите /client</b><small>Тимлид задаст 5 вопросов и соберёт досье.</small></span></div>
         <div className="step"><span className="step-num">3</span><span><b>Поставьте цель /goal</b><small>Например: «увеличить звонки с сайта».</small></span></div>
       </div>
-      <Section title="Ваши сотрудники" note="подробнее — во вкладке «Штат»" />
-      <div className="card-list">
-        {d.bots.map((bot) => { const info = botInfo(bot.username, bot.role); return <button className="emp-row" key={bot.id} onClick={() => onGo?.("staff")}><span className="staff-avatar">{info.title.slice(0, 1)}</span><span className="emp-copy"><b>{info.title}</b><small>{info.does}</small>{info.example && <code>{info.example}</code>}</span><span className="chev">›</span></button>; })}
-      </div>
       <div className="intro-card"><b>Как устроена работа</b><p>Штат работает в темах группы. История и досье каждого клиента не смешиваются с другими, поэтому сотрудникам не нужно заново объяснять контекст.</p></div>
     </>;
   }
   const models = d.models.map((line) => { const m = line.match(/^(.+?)\s*→\s*(.+?)\s*@.*\[(ok|down)\]$/); return m ? { slot: m[1], model: m[2], ok: m[3] === "ok" } : { slot: "", model: line, ok: false }; });
-  const bySlot = new Map<string, typeof models>();
-  for (const m of models) { const arr = bySlot.get(m.slot) ?? []; arr.push(m); bySlot.set(m.slot, arr); }
-  const downCount = models.filter((m) => !m.ok).length;
+  const down = models.filter((m) => !m.ok);
+  const downCount = down.length;
+  const clientCount = new Set(d.clients.map((c) => c.name.trim().toLowerCase())).size;
   const used = d.limits.global_used; const total = d.limits.global_limit;
   const pct = total > 0 ? Math.min(100, Math.round((used / total) * 100)) : 0;
   return <>
     <div className="page-head"><div><div className="eyebrow">Панель владельца</div><h2>Состояние штата</h2><p>Ключевые показатели и последние действия.</p></div><span className={downCount ? "status-badge warn" : "status-badge"}><span className={downCount ? "dot down" : "dot"} />{downCount ? `Недоступно моделей: ${downCount}` : "Работает"}</span></div>
     <div className="hero">
-      <div><b>{num(d.usage_today.total)}</b><span>токенов сегодня</span></div>
-      <div><b>{num(d.usage_today.calls)}</b><span>вызовов моделей</span></div>
-      <div><b>{num(d.clients.length)}</b><span>досье клиентов</span></div>
-      <div><b>{num(d.bots.length)}</b><span>сотрудников онлайн</span></div>
+      <div><b>{num(clientCount)}</b><span>клиентов</span></div>
+      <div><b>{models.length ? `${models.length - downCount}/${models.length}` : "—"}</b><span>моделей отвечают</span></div>
     </div>
     <Section title="Общий бюджет" note={`${pct}% использовано`} />
     <div className="budget-card"><div className="budget-top"><span>Запросы штата за сегодня</span><b>{num(used)} <small>/ {num(total)}</small></b></div><div className="budget-track"><span style={{ width: `${pct}%` }} /></div><div className="budget-bottom"><span>Лимит обновится в начале суток</span><span>{Math.max(0, total - used)} осталось</span></div></div>
-    <Section title="Сотрудники" note={`${d.bots.length} в штате`} />
-    <div className="card-list">{d.bots.map((bot) => { const info = botInfo(bot.username, bot.role); return <div className="row" key={bot.id}><span><b className="row-title">{info.title}</b><span className="row-subtitle">@{bot.username} · {bot.commands.map((c) => `/${c}`).join(" · ")}</span></span><span className="status-badge"><span className="dot" />Активен</span></div>; })}</div>
-    <Section title="Модели штата" note="только владелец" />
-    {models.length ? <div className="card-list">{[...bySlot.entries()].map(([slot, arr]) => <div className="model-group" key={slot}><div className="model-group-head"><b>{SLOT_LABELS[slot] ?? slot}</b><span>{arr.filter((x) => x.ok).length}/{arr.length} отвечают</span></div><div className="model-chips">{arr.map((m, i) => <span className="model-chip" key={`${m.model}-${i}`}><span className={m.ok ? "dot" : "dot down"} />{m.model}</span>)}</div></div>)}</div> : <div className="empty">В реестре пока нет моделей.</div>}
+    {downCount > 0 && <><Section title="Требует внимания" note="модели не отвечают" /><div className="card-list">{down.map((m, i) => <div className="row" key={`${m.slot}-${m.model}-${i}`}><span><b className="row-title">{m.model}</b><span className="row-subtitle">{SLOT_LABELS[m.slot] ?? m.slot}</span></span><span className="status-badge bad"><span className="dot down" />Недоступна</span></div>)}</div></>}
+    <div className="quick-grid" style={{ marginTop: 18 }}>
+      <button className="quick-btn" onClick={() => onGo?.("usage")}><Icon name="chart" /><span>Расход</span><small>токены и модели</small></button>
+      <button className="quick-btn" onClick={() => onGo?.("admin")}><Icon name="sliders" /><span>Управление</span><small>лимиты, доступ, модели</small></button>
+    </div>
     <Section title="Последние задачи" note={`${d.recent_tasks.length} последних`} />
     {d.recent_tasks.length ? <div className="card-list">{d.recent_tasks.map((t, i) => <div className="row" key={`${t.thread_id}-${i}`}><span><b className="row-title">{t.client ?? `Тема ${t.thread_id}`}</b><span className="row-subtitle">{t.text.length > 100 ? `${t.text.slice(0, 100)}…` : t.text}</span></span><span className="row-trailing">›</span></div>)}</div> : <div className="empty">Пока нет задач. Первый результат можно получить командой /goal в теме клиента.</div>}
-    <details className="system-details"><summary>Система и версия</summary><div className="card-list"><div className="row"><span className="k">Версия</span><span className="v">{d.version} · {d.commit}</span></div><div className="row"><span className="k">Запущен</span><span className="v">{new Date(d.started_at).toLocaleString("ru-RU")}</span></div><div className="row"><span className="k">Лимит на человека</span><span className="v">{d.limits.free_user_daily ? `${d.limits.free_user_daily} / сутки` : "без лимита"}</span></div></div></details>
+    <details className="system-details"><summary>Система и версия</summary><div className="card-list"><div className="row"><span className="k">Версия</span><span className="v">{d.version} · {d.commit}</span></div><div className="row"><span className="k">Запущен</span><span className="v">{new Date(d.started_at).toLocaleString("ru-RU")}</span></div></div></details>
   </>;
 }
 

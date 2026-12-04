@@ -47,8 +47,8 @@ describe("Mini App UI access split", () => {
     expect(screen.queryByText(/токенов сегодня/)).toBeNull();
     userView.unmount();
     render(<Overview d={{ ...dashboard, scope: "owner", models: ["p1 → owner-model @ provider [ok]"] }} />);
-    expect(screen.getByText("Модели штата")).toBeTruthy();
-    expect(screen.getByText(/owner-model/)).toBeTruthy();
+    expect(screen.getByText("Состояние штата")).toBeTruthy();
+    expect(screen.queryByText(/owner-model/)).toBeNull();
     cleanup();
   });
 

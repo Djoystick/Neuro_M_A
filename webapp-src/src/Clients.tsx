@@ -23,11 +23,6 @@ export function ClientsScreen({ clients, isOwner, onChanged, onToast }: Props) {
   const updated = open ? new Date(open.updated_at) : null;
   return <>
     <div className="page-head"><div><div className="eyebrow">Клиенты и темы</div><h2>Клиенты</h2><p>Каждый клиент — отдельная тема в группе. Досье помогает штату помнить бизнес и не спрашивать одно и то же.</p></div><span className="status-badge">{groups.length} клиентов</span></div>
-    <div className="steps compact">
-      <div className="step"><span className="step-num">1</span><span><b>Создайте тему</b><small>В группе штата, по одной на клиента.</small></span></div>
-      <div className="step"><span className="step-num">2</span><span><b>Напишите /client</b><small>Тимлид соберёт досье из 5 вопросов.</small></span></div>
-      <div className="step"><span className="step-num">3</span><span><b>Ставьте цели</b><small>Штат использует досье в каждой задаче темы.</small></span></div>
-    </div>
     {clients.length > 3 && <label className="searchbox"><span aria-hidden="true">⌕</span><input aria-label="Поиск клиентов" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Поиск по клиентам…" />{query && <button aria-label="Очистить поиск" onClick={() => setQuery("")}>×</button>}</label>}
     {groups.length ? <div className="card-list">{groups.map((g) => { const businesses = [...new Set(g.clients.map((c) => c.business).filter(Boolean))]; const isOpen = expanded === g.key; return <div className="client-group" key={g.key}>
       <button className="client-head" onClick={() => { if (g.clients.length === 1) openClient(g.clients[0]); else { haptic("tap"); setExpanded(isOpen ? null : g.key); } }}>
