@@ -62,6 +62,22 @@
 → (прикрепить avatars/<стиль>-cluster.png)
 ```
 
+## 3.5. @NeuroMarketLeadBot — Тимлид
+
+```
+/setname NeuroMarketLeadBot
+→ Тимлид · Нейро-штат
+
+/setdescription NeuroMarketLeadBot
+→ Руководит ИИ-штатом: принимает цели, ведёт досье клиента и раздаёт задачи сотрудникам. Команды: /goal <цель>, /client
+
+/setabouttext NeuroMarketLeadBot
+→ Тимлид агентства — единственная точка входа. /goal — делегировать цель команде, /client — досье клиента темы, /help — все команды, /status — состояние штата и моделей.
+
+/setuserpic NeuroMarketLeadBot
+→ (прикрепить avatars/<стиль>-lead.png)
+```
+
 ## 4. Группа
 
 - Название: **SlepaLife · ИИ-штат агентства**
@@ -85,6 +101,7 @@
 /status — какие модели сейчас живы
 
 Кто есть кто:
+👔 Тимлид · Нейро-штат — @NeuroMarketLeadBot (цели, досье, статус)
 🖋 Брифёр · Нейро-штат — @Briefsz_Bot
 🔍 SEO-аналитик · Нейро-штат — @SeoAna1ystBot
 🗂 Кластеризатор · Нейро-штат — @C1usterBot
