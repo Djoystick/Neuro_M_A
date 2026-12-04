@@ -3,7 +3,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
-import { validateInitData, validateUnsafePayload, resolveUser, issueSession } from "../src/miniapp.ts";
+import { rmSync } from "node:fs";
+
+// Отдельная БД: иначе параллельные тестовые процессы ловят «database is locked».
+// env читается в db.ts при импорте, поэтому импорт модуля — динамический, после установки пути.
+const TEST_DB = "data/test-miniapp-auth.db";
+for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(TEST_DB + suffix, { force: true });
+process.env.APP_DB_PATH = TEST_DB;
+const { validateInitData, validateUnsafePayload, resolveUser, issueSession, issueLoginLink, redeemLoginCode } = await import("../src/miniapp.ts");
 
 const BOT_TOKEN = "123456:TEST-TOKEN-NOT-REAL";
 const USER = { id: 6208918931, first_name: "Тест", username: "tri_chasa_nazad" };
@@ -79,4 +86,16 @@ test("resolveUser: session-токен работает, когда initData пу
 test("resolveUser: без заголовков доступа нет", () => {
   assert.equal(resolveUser({}, BOT_TOKEN), null);
   assert.equal(resolveUser({ "x-pult-token": "неверный" }, BOT_TOKEN), null);
+});
+
+test("redeemLoginCode: код из /pult срабатывает один раз", () => {
+  const link = issueLoginLink(USER);
+  const code = new URL(link).searchParams.get("token");
+  assert.ok(code, "ссылка должна содержать token");
+  assert.equal(redeemLoginCode(code as string)?.id, USER.id);
+  assert.equal(redeemLoginCode(code as string), null, "повторное использование кода запрещено");
+});
+
+test("redeemLoginCode: выдуманный код не проходит", () => {
+  assert.equal(redeemLoginCode("0000000000000000"), null);
 });

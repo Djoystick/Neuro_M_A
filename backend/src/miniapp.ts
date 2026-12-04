@@ -16,16 +16,32 @@ interface TgUser { id: number; first_name?: string; last_name?: string; username
 
 const sessions = new Map<string, { user: TgUser; exp: number }>();
 const SESSION_TTL = 12 * 60 * 60 * 1000;
-// Одноразовые коды входа из ссылки бота (/pult): живут 10 минут, гасятся при использовании.
-const loginTokens = new Map<string, { user: TgUser; exp: number }>();
+// Одноразовые коды входа из ссылки бота (/pult): живут 10 минут, хранятся в SQLite,
+// чтобы ссылка переживала рестарт и обмен шёл между процессами/проверками.
 const LOGIN_TTL = 10 * 60 * 1000;
 
 /** Ссылка входа в пульт: работает даже там, где клиент не отдаёт initData. */
 export function issueLoginLink(user: TgUser): string {
   const code = randomBytes(16).toString("hex");
-  loginTokens.set(code, { user, exp: Date.now() + LOGIN_TTL });
+  const db = getDb();
+  db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
+  db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
   const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff.чекгорит.рф";
   return `${base.replace(/\/$/, "")}/?token=${code}`;
+}
+
+/** Гасит одноразовый код и возвращает пользователя, если код валиден и не истёк. */
+export function redeemLoginCode(code: string): TgUser | null {
+  const db = getDb();
+  const row = db.prepare(`SELECT user_json, expires_at FROM login_tokens WHERE code = ?`).get(code) as { user_json: string; expires_at: number } | undefined;
+  if (!row) return null;
+  db.prepare(`DELETE FROM login_tokens WHERE code = ?`).run(code);
+  if (row.expires_at < Date.now()) return null;
+  try {
+    return JSON.parse(row.user_json) as TgUser;
+  } catch {
+    return null;
+  }
 }
 
 function issueSession(user: TgUser): string {
@@ -177,10 +193,9 @@ export function startMiniAppServer(): void {
         let body = "";
         for await (const chunk of req) body += chunk;
         const { token: code } = JSON.parse(body || "{}") as { token?: string };
-        const rec = code ? loginTokens.get(code) : undefined;
-        if (!rec || rec.exp < Date.now()) return sendJson(res, 401, { error: "unauthorized", detail: "Ссылка входа истекла — пришли /pult Тимлиду ещё раз." });
-        loginTokens.delete(code as string);
-        return sendJson(res, 200, { token: issueSession(rec.user), user: rec.user });
+        const rec = code ? redeemLoginCode(code) : null;
+        if (!rec) return sendJson(res, 401, { error: "unauthorized", detail: "Ссылка входа истекла — пришли /pult Тимлиду ещё раз." });
+        return sendJson(res, 200, { token: issueSession(rec), user: rec });
       }
 
       // POST /api/auth/telegram-callback: десктоп-клиент (hash из initDataUnsafe) и widget-вход

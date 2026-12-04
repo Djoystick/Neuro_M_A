@@ -42,6 +42,11 @@ export function getDb(): any {
       data TEXT NOT NULL DEFAULT '{}',
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS login_tokens (
+      code TEXT PRIMARY KEY,
+      user_json TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS thread_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       thread_id INTEGER NOT NULL,
