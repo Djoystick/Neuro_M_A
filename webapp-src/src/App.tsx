@@ -4,16 +4,17 @@ import type { Dashboard, Employee, SettingsResponse, UserSettingsResponse, Usage
 import { Overview, Staff, UsageScreen } from "./screens";
 import { ClientsScreen } from "./Clients";
 import { SettingsScreen, PersonalSettingsScreen } from "./Settings";
+import { Icon, type IconName } from "./icons";
 
 type Tab = "overview" | "staff" | "clients" | "usage" | "settings" | "admin";
 
-const TABS: Array<{ id: Tab; label: string; ownerOnly?: boolean }> = [
-  { id: "overview", label: "Обзор" },
-  { id: "staff", label: "Штат" },
-  { id: "clients", label: "Клиенты" },
-  { id: "usage", label: "Расход" },
-  { id: "settings", label: "Мои" },
-  { id: "admin", label: "Управление", ownerOnly: true },
+// Профиль открывается кнопкой-аватаром в шапке, поэтому в нижней панели его нет.
+const TABS: Array<{ id: Tab; label: string; icon: IconName; ownerOnly?: boolean }> = [
+  { id: "overview", label: "Главная", icon: "home" },
+  { id: "staff", label: "Штат", icon: "team" },
+  { id: "clients", label: "Клиенты", icon: "folder" },
+  { id: "usage", label: "Расход", icon: "chart", ownerOnly: true },
+  { id: "admin", label: "Управление", icon: "sliders", ownerOnly: true },
 ];
 
 interface Loaded {
@@ -38,109 +39,81 @@ export function App({ authed }: { authed: boolean }) {
     setTimeout(() => setToast(null), 2600);
   }, []);
 
-  const load = useCallback(
-    async (d: number) => {
-      setLoading(true);
-      setError(null);
-      try {
-        const [dashboard, staff, usage, personal] = await Promise.all([
-          getJson<Dashboard>("/api/dashboard"),
-          getJson<{ employees: Employee[] }>("/api/employees"),
-          getJson<Usage>(`/api/usage?days=${d}`),
-          getJson<UserSettingsResponse>("/api/me/settings"),
-        ]);
-        const settings = dashboard.scope === "owner" ? await getJson<SettingsResponse>("/api/admin/settings") : undefined;
-        setData({ dashboard, employees: staff.employees, usage, settings, personal });
-        setAuthOk(true);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 401) {
-          clearSession();
-          setAuthOk(false);
-        } else {
-          setError((e as Error).message);
-        }
-      } finally {
-        setLoading(false);
+  const load = useCallback(async (d: number) => {
+    setLoading(true);
+    setError(null);
+    try {
+      const [dashboard, staff, personal] = await Promise.all([
+        getJson<Dashboard>("/api/dashboard"),
+        getJson<{ employees: Employee[] }>("/api/employees"),
+        getJson<UserSettingsResponse>("/api/me/settings"),
+      ]);
+      const isOwner = dashboard.scope === "owner";
+      // Расход и настройки проекта запрашиваем только для владельца.
+      const [usage, settings] = isOwner
+        ? await Promise.all([getJson<Usage>(`/api/usage?days=${d}`), getJson<SettingsResponse>("/api/admin/settings")])
+        : [undefined, undefined];
+      setData({ dashboard, employees: staff.employees, usage, settings, personal });
+      setAuthOk(true);
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) {
+        clearSession();
+        setAuthOk(false);
+      } else {
+        setError((e as Error).message);
       }
-    },
-    [],
-  );
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     if (authOk) void load(days);
   }, [authOk, days, load]);
 
   if (!authOk) {
-    return (
-      <LoginScreen
-        onDone={() => {
-          setAuthOk(true);
-          void load(days);
-        }}
-      />
-    );
+    return <LoginScreen onDone={() => { setAuthOk(true); void load(days); }} />;
   }
 
   const d = data.dashboard;
+  const isOwner = d?.scope === "owner";
+  const tabs = TABS.filter((t) => !t.ownerOnly || isOwner);
+  const name = data.personal?.settings.display_name?.trim() ?? "";
+  const initial = (name || "Я").slice(0, 1).toUpperCase();
+  const go = (t: Tab) => { haptic("tap"); setTab(t); };
 
   return (
     <div className={`app theme-${data.personal?.settings.appearance ?? "system"}`} lang={data.personal?.settings.language ?? "ru"}>
-      <div className="topbar">
-        <div>
-          <div className="eyebrow">Пульт управления</div>
-          <h1>{data.personal?.settings.display_name ? `Нейро-штат · ${data.personal.settings.display_name}` : "Нейро-штат"}</h1>
+      <header className="topbar">
+        <button className={tab === "settings" ? "avatar-btn active" : "avatar-btn"} aria-label="Профиль" onClick={() => go("settings")}>{initial}</button>
+        <div className="topbar-title">
+          <h1>Нейро-штат</h1>
           <div className="meta">
-            {d ? `v${d.version} · ${d.commit}` : "загрузка…"} {loading ? "· обновляю" : ""}
+            {isOwner && d ? `Владелец · v${d.version}` : name ? `Привет, ${name}` : "Ваш AI-штат в Telegram"}
+            {loading ? " · обновляю" : ""}
           </div>
         </div>
-        <button
-          className="iconbtn"
-          onClick={() => {
-            haptic("tap");
-            void load(days);
-          }}
-        >
-          {loading ? "…" : "Обновить"}
+        <button className="iconbtn round" aria-label="Обновить" disabled={loading} onClick={() => { haptic("tap"); void load(days); }}>
+          <span className={loading ? "spin" : ""}><Icon name="refresh" size={18} /></span>
         </button>
-      </div>
+      </header>
 
       <main className="content" data-compact={data.personal?.settings.compact_mode ? "true" : "false"}>
-        {error && <div className="errorbox">Не удалось загрузить: {error}</div>}
-        {loading && !d && (
-          <div className="spinner-wrap">
-            <span className="pulse" /> загружаю данные
-          </div>
-        )}
-        {d && tab === "overview" && <Overview d={d} />}
+        {error && <div className="errorbox">Не удалось загрузить данные. Попробуйте обновить.</div>}
+        {loading && !d && <div className="spinner-wrap"><span className="pulse" /> загружаю</div>}
+        {d && tab === "overview" && <Overview d={d} onGo={go} />}
         {d && tab === "staff" && <Staff employees={data.employees ?? []} />}
-        {d && tab === "clients" && (
-          <ClientsScreen
-            clients={d.clients}
-            isOwner={d.scope === "owner"}
-            onChanged={() => void load(days)}
-            onToast={showToast}
-          />
-        )}
-        {data.usage && tab === "usage" && <UsageScreen usage={data.usage} days={days} onDays={setDays} personal={d?.personal} isOwner={d?.scope === "owner"} />}
-        {tab === "settings" && data.personal && (
-          <PersonalSettingsScreen data={data.personal} onToast={showToast} onSaved={() => void load(days)} />
-        )}
-        {tab === "admin" && d.scope === "owner" && data.settings && (
-          <SettingsScreen data={data.settings} onToast={showToast} onSaved={() => void load(days)} />
-        )}
+        {d && tab === "clients" && <ClientsScreen clients={d.clients} isOwner={isOwner} onChanged={() => void load(days)} onToast={showToast} />}
+        {isOwner && data.usage && tab === "usage" && <UsageScreen usage={data.usage} days={days} onDays={setDays} />}
+        {tab === "settings" && data.personal && <PersonalSettingsScreen data={data.personal} onToast={showToast} onSaved={() => void load(days)} />}
+        {isOwner && tab === "admin" && data.settings && <SettingsScreen data={data.settings} onToast={showToast} onSaved={() => void load(days)} />}
       </main>
 
-      <nav className="tabbar" style={{ ["--tab-count" as string]: TABS.filter((t) => !t.ownerOnly || d?.scope === "owner").length }}>
-        {TABS.filter((t) => !t.ownerOnly || d?.scope === "owner").map((t) => (
-          <button
-            key={t.label}
-            aria-selected={tab === t.id}
-            onClick={() => {
-              haptic("tap");
-              setTab(t.id);
-            }}
-          >
-            {t.label}
+      <nav className="tabbar" style={{ ["--tab-count" as string]: tabs.length }}>
+        {tabs.map((t) => (
+          <button key={t.id} aria-label={t.label} aria-selected={tab === t.id} onClick={() => go(t.id)}>
+            <span className="tab-icon"><Icon name={t.icon} /></span>
+            <span className="tab-label">{t.label}</span>
           </button>
         ))}
       </nav>
@@ -162,11 +135,7 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
     setErr(null);
     const problem = await loginWithCode(code);
     setBusy(false);
-    if (problem) {
-      setErr(problem);
-      haptic("error");
-      return;
-    }
+    if (problem) { setErr(problem); haptic("error"); return; }
     haptic("ok");
     onDone();
   };
@@ -175,26 +144,12 @@ function LoginScreen({ onDone }: { onDone: () => void }) {
     <div className="app">
       <div className="login">
         <h1>Пульт</h1>
-        <p>
-          Отправь Тимлиду команду <b>/pult</b> — он пришлёт код входа. Код живёт 10 минут и срабатывает один раз.
-        </p>
+        <p>Отправь Тимлиду команду <b>/pult</b> — он пришлёт код входа. Код живёт 10 минут и срабатывает один раз.</p>
         <label className="field">
-          <input
-            value={code}
-            onChange={(e) => setCode(e.target.value)}
-            placeholder="ABCD-2345"
-            autoComplete="off"
-            autoCapitalize="characters"
-            spellCheck={false}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") void submit();
-            }}
-          />
+          <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="ABCD-2345" autoComplete="off" autoCapitalize="characters" spellCheck={false} onKeyDown={(e) => { if (e.key === "Enter") void submit(); }} />
         </label>
         {err && <div className="errorbox">{err}</div>}
-        <button className="btn" disabled={busy || code.trim().length < 4} onClick={() => void submit()}>
-          {busy ? "Проверяю…" : "Войти"}
-        </button>
+        <button className="btn" disabled={busy || code.trim().length < 4} onClick={() => void submit()}>{busy ? "Проверяю…" : "Войти"}</button>
         <div className="diag">{diag}</div>
       </div>
     </div>

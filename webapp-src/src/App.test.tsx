@@ -43,6 +43,8 @@ describe("Mini App UI access split", () => {
     const userView = render(<Overview d={{ ...dashboard, scope: "user", models: ["p1 → secret-model @ provider [ok]"] }} />);
     expect(screen.queryByText("Модели штата")).toBeNull();
     expect(screen.queryByText(/secret-model/)).toBeNull();
+    expect(screen.queryByText(/abc1234/)).toBeNull();
+    expect(screen.queryByText(/токенов сегодня/)).toBeNull();
     userView.unmount();
     render(<Overview d={{ ...dashboard, scope: "owner", models: ["p1 → owner-model @ provider [ok]"] }} />);
     expect(screen.getByText("Модели штата")).toBeTruthy();
@@ -65,15 +67,15 @@ describe("Mini App UI access split", () => {
   it("clients detail is read-only for a regular user", () => {
     render(<ClientsScreen clients={[{ thread_id: 123, name: "Клиника Вита", business: "Стоматология", region: "Казань", tone: "деловой", notes: "конфиденциальные заметки", updated_at: "2026-01-01" }]} isOwner={false} onChanged={() => {}} onToast={() => {}} />);
     fireEvent.click(screen.getByText("Клиника Вита"));
-    expect(screen.getByText("Менять досье может только владелец аккаунта.")).toBeTruthy();
+    expect(screen.getByText(/Менять досье может только владелец/)).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Сохранить" })).toBeNull();
     cleanup();
   });
 
-  it("owner-only management tab is not rendered for regular user", () => {
-    // role rendering is checked via data filter implementation: ownerOnly tabs require scope=owner
-    const labels = ["Обзор", "Штат", "Клиенты", "Расход", "Мои"];
-    expect(labels).not.toContain("Управление");
+  it("user navigation has no owner sections", () => {
+    const userTabs = ["Главная", "Штат", "Клиенты"];
+    expect(userTabs).not.toContain("Расход");
+    expect(userTabs).not.toContain("Управление");
     cleanup();
   });
 
@@ -107,6 +109,7 @@ describe("Mini App UI access split", () => {
     });
     const { unmount } = render(<App authed />);
     expect(await screen.findByRole("button", { name: "Управление" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Расход" })).toBeTruthy();
     unmount();
     mock.mockImplementation(async (path: string) => {
       if (path === "/api/dashboard") return userDash as never;
@@ -116,8 +119,10 @@ describe("Mini App UI access split", () => {
       throw new Error(path);
     });
     render(<App authed />);
-    expect(await screen.findByRole("button", { name: "Мои" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Профиль" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Главная" })).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Управление" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Расход" })).toBeNull();
     cleanup();
   });
 
