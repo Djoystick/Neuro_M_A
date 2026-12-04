@@ -186,6 +186,14 @@ export function startMiniAppServer(): void {
         res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" });
         return void res.end(readFileSync(webappPath, "utf8"));
       }
+      // Официальный telegram-web-app.js отдаём со своего домена: telegram.org недоступен без VPN
+      // (на ПК без VPN window.Telegram не появлялся вообще — пульт показывал «нужен вход»).
+      if (url.pathname === "/telegram-web-app.js") {
+        const jsPath = "webapp/telegram-web-app.js";
+        if (!existsSync(jsPath)) { res.writeHead(404, { "Content-Type": "text/plain; charset=utf-8" }); return void res.end("нет локальной копии telegram-web-app.js"); }
+        res.writeHead(200, { "Content-Type": "application/javascript; charset=utf-8", "Cache-Control": "public, max-age=86400" });
+        return void res.end(readFileSync(jsPath));
+      }
       if (!url.pathname.startsWith("/api/")) return sendJson(res, 404, { error: "not_found" });
 
       // POST /api/auth/token: обмен одноразового кода из ссылки бота (/pult) на session-токен

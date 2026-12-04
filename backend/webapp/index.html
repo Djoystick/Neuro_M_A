@@ -4,7 +4,7 @@
 <meta charset='utf-8'>
 <meta name='viewport' content='width=device-width, initial-scale=1'>
 <title>Нейро-штат — пульт</title>
-<script src='https://telegram.org/js/telegram-web-app.js'></script>
+<script src='/telegram-web-app.js'></script>
 <style>
 :root{--page:var(--tg-theme-bg-color,#fff);--text:var(--tg-theme-text-color,#0a0a0a);--secondary:var(--tg-theme-hint-color,#525252);--hairline:#e5e5e5;--accent:var(--tg-theme-button-color,#0a0a0a);--on-accent:var(--tg-theme-button-text-color,#fff);--destructive:var(--tg-theme-destructive-text-color,#b91c1c)}
 @media (prefers-color-scheme:dark){:root{--hairline:#262626}}
@@ -19,8 +19,7 @@ section[hidden]{display:none}
 <body>
 <header><h1>Нейро-штат</h1><div class='sub' id='meta'>Загрузка…</div></header>
 <div id='login' hidden style='padding:40px 24px;text-align:center'>
-<div style='font-size:15px;margin-bottom:12px'>Открой пульт из Telegram через кнопку «Пульт» у @NeuroMarketLeadBot, или войди через Telegram для доступа с ПК:</div>
-<script async src='https://telegram.org/js/telegram-widget.js?22' data-telegram-login='NeuroMarketLeadBot' data-size='large' data-radius='8' data-onauth='onTelegramAuth(user)' data-request-access='write'></script>
+<div style='font-size:15px;margin-bottom:12px'>Открой пульт из Telegram через кнопку «Пульт» у @NeuroMarketLeadBot.<br>Если данных нет — отправь Тимлиду команду <b>/pult</b>: он пришлёт кнопку входа (ссылка живёт 10 минут).</div>
 </div>
 <nav><button id='tab-dashboard' aria-selected='true' data-tab='dashboard'>Дашборд</button><button id='tab-employees' aria-selected='false' data-tab='employees'>Сотрудники</button><button id='tab-usage' aria-selected='false' data-tab='usage'>Расходы</button></nav>
 <main>
