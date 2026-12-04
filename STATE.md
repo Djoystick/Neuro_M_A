@@ -22,6 +22,7 @@ Docker PostgreSQL) — не трогать. Системный Node v22 не и�
 | Боты | 4 шт. в группе `-1006060760534` | long-polling active |
 
 **Боты и роли:**
+- Владелец Mini App: `@Tri_chasa_nazad`, Telegram ID `6208918931` (подтверждено пользователем; совпадает с `OWNER_TG_ID` fallback и `config/access.json`).
 - `@NeuroMarketLeadBot` — Тимлид (orchestration): `/goal`, `/client`, онбординг, сервисные команды, кнопка «Пульт».
 - `@Briefsz_Bot` — Брифёр (writing): `/brief`.
 - `@SeoAna1ystBot` — SEO-аналитик (research): `/analyze`.
