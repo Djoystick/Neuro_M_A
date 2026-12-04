@@ -87,9 +87,10 @@ export function App({ authed }: { authed: boolean }) {
     <div className={`app theme-${data.personal?.settings.appearance ?? "system"}`} lang={data.personal?.settings.language ?? "ru"}>
       <div className="topbar">
         <div>
+          <div className="eyebrow">Пульт управления</div>
           <h1>{data.personal?.settings.display_name ? `Нейро-штат · ${data.personal.settings.display_name}` : "Нейро-штат"}</h1>
           <div className="meta">
-            {d ? `версия ${d.version} · ${d.commit}` : "загрузка…"} {loading ? "· обновляю" : ""}
+            {d ? `v${d.version} · ${d.commit}` : "загрузка…"} {loading ? "· обновляю" : ""}
           </div>
         </div>
         <button
@@ -129,7 +130,7 @@ export function App({ authed }: { authed: boolean }) {
         )}
       </main>
 
-      <nav className="tabbar">
+      <nav className="tabbar" style={{ ["--tab-count" as string]: TABS.filter((t) => !t.ownerOnly || d?.scope === "owner").length }}>
         {TABS.filter((t) => !t.ownerOnly || d?.scope === "owner").map((t) => (
           <button
             key={t.label}

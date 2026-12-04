@@ -5,7 +5,8 @@ import { App } from "./App";
 import { getJson } from "./api";
 import type { Dashboard, Employee, Usage, UserSettingsResponse, SettingsResponse } from "./types";
 import { PersonalSettingsScreen } from "./Settings";
-import { Overview } from "./screens";
+import { Overview, Staff } from "./screens";
+import { ClientsScreen } from "./Clients";
 
 vi.mock("./api", () => ({
   ApiError: class ApiError extends Error { status = 401; },
@@ -46,6 +47,26 @@ describe("Mini App UI access split", () => {
     render(<Overview d={{ ...dashboard, scope: "owner", models: ["p1 → owner-model @ provider [ok]"] }} />);
     expect(screen.getByText("Модели штата")).toBeTruthy();
     expect(screen.getByText(/owner-model/)).toBeTruthy();
+    cleanup();
+  });
+
+  it("staff search filters cards by role and description", () => {
+    render(<Staff employees={[
+      { id: "lead", username: "LeadBot", title: "Тимлид", does: "Принимает цели", command: "/goal", slot: "orchestration", tier: "free", price_usd: 0, available: true },
+      { id: "seo", username: "SeoBot", title: "SEO-аналитик", does: "Анализирует конкурентов", command: "/analyze", slot: "research", tier: "free", price_usd: 0, available: true },
+    ]} />);
+    const search = screen.getByRole("textbox", { name: "Поиск сотрудников" });
+    fireEvent.change(search, { target: { value: "конкурентов" } });
+    expect(screen.getByText("SEO-аналитик")).toBeTruthy();
+    expect(screen.queryByText("Тимлид")).toBeNull();
+    cleanup();
+  });
+
+  it("clients detail is read-only for a regular user", () => {
+    render(<ClientsScreen clients={[{ thread_id: 123, name: "Клиника Вита", business: "Стоматология", region: "Казань", tone: "деловой", notes: "конфиденциальные заметки", updated_at: "2026-01-01" }]} isOwner={false} onChanged={() => {}} onToast={() => {}} />);
+    fireEvent.click(screen.getByText("Клиника Вита"));
+    expect(screen.getByText("Менять досье может только владелец аккаунта.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Сохранить" })).toBeNull();
     cleanup();
   });
 
