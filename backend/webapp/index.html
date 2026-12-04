@@ -18,6 +18,10 @@ section[hidden]{display:none}
 </head>
 <body>
 <header><h1>Нейро-штат</h1><div class='sub' id='meta'>Загрузка…</div></header>
+<div id='login' hidden style='padding:40px 24px;text-align:center'>
+<div style='font-size:15px;margin-bottom:12px'>Открой пульт из Telegram через кнопку «Пульт» у @NeuroMarketLeadBot, или войди через Telegram для доступа с ПК:</div>
+<script async src='https://telegram.org/js/telegram-widget.js?22' data-telegram-login='NeuroMarketLeadBot' data-size='large' data-radius='8' data-onauth='onTelegramAuth(user)' data-request-access='write'></script>
+</div>
 <nav><button id='tab-dashboard' aria-selected='true' data-tab='dashboard'>Дашборд</button><button id='tab-employees' aria-selected='false' data-tab='employees'>Сотрудники</button><button id='tab-usage' aria-selected='false' data-tab='usage'>Расходы</button></nav>
 <main>
 <section id='dashboard'></section>
@@ -32,7 +36,23 @@ function show(id){for(const s of ['dashboard','employees','usage']){document.get
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function row(k,v,cls){return '<div class=row><span>'+esc(k)+'</span><span class='+(cls||'')+'>'+esc(v)+'</span></div>';}
-async function getJson(url){const r=await fetch(url,{headers}); if(!r.ok) throw new Error(String(r.status)); return r.json();}
+window.onTelegramAuth = async function(user) {
+  try {
+    const r = await fetch('/api/auth/telegram-callback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user) });
+    const j = await r.json();
+    if (!r.ok || !j.token) throw new Error(j.detail || 'ошибка входа');
+    sessionStorage.setItem('pult-token', j.token);
+    window.onTelegramAuth = null;
+    document.getElementById('login').hidden = true;
+    load();
+  } catch (e) { document.getElementById('login').innerHTML = '<div class="error">Вход не удался: ' + esc(e.message) + '</div>'; }
+};
+async function getJson(url){
+  const tk = sessionStorage.getItem('pult-token');
+  const h = {...headers};
+  if (tk) h['X-Pult-Token'] = tk;
+  const r=await fetch(url,{headers:h}); if(!r.ok) throw new Error(String(r.status)); return r.json();
+}
 async function load(){try{const [d,e,u]=await Promise.all([getJson('/api/dashboard'),getJson('/api/employees'),getJson('/api/usage?days=7')]);
 document.getElementById('meta').textContent='Версия '+d.version+' · коммит '+d.commit+' · старт '+d.started_at;
 let h='<h2>Состояние</h2>'; h+=row('Ботов в конфиге', d.bots.length); h+=row('Клиентов с досье', d.clients.length); h+=row('Токенов сегодня', d.usage_today.total); h+=row('Вызовов сегодня', d.usage_today.calls); h+=row('Глобальный лимит сегодня', d.limits.global_used+' из '+d.limits.global_limit);

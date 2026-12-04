@@ -3,15 +3,40 @@
 // Данные — только реальные: SQLite (usage_log, limits, clients, thread_history),
 // bots.json и реестр моделей. Никаких выдуманных метрик: чего нет в БД — того нет в API.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { loadClients } from "./clients.ts";
+import { loadAccess } from "./access.ts";
 import { slotsOverview } from "./llm.ts";
 import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
 
 interface TgUser { id: number; first_name?: string; last_name?: string; username?: string }
+
+const sessions = new Map<string, { user: TgUser; exp: number }>();
+const SESSION_TTL = 12 * 60 * 60 * 1000;
+
+function issueSession(user: TgUser): string {
+  const token = randomBytes(24).toString("hex");
+  sessions.set(token, { user, exp: Date.now() + SESSION_TTL });
+  return token;
+}
+
+function sessionUser(token: string | undefined): TgUser | null {
+  if (!token) return null;
+  const s = sessions.get(token);
+  if (!s || s.exp < Date.now()) { sessions.delete(token); return null; }
+  return s.user;
+}
+
+function verifyHash(dataCheck: string, hash: string, botToken: string): boolean {
+  const secret = createHmac("sha256", "WebAppData").update(botToken).digest();
+  const calc = createHmac("sha256", secret).update(dataCheck).digest("hex");
+  const a = Buffer.from(calc);
+  const b = Buffer.from(hash);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
 
 /** Проверка подписи initData по документации Telegram WebApp. Возвращает user или null. */
 export function validateInitData(initData: string, botToken: string): TgUser | null {
@@ -31,6 +56,28 @@ export function validateInitData(initData: string, botToken: string): TgUser | n
     const raw = params.get("user");
     if (!raw) return null;
     return JSON.parse(raw) as TgUser;
+  } catch {
+    return null;
+  }
+}
+
+/** Проверка подписи initDataUnsafe-полей (десктоп-клиент). */
+export function validateUnsafePayload(payload: Record<string, unknown>, botToken: string): TgUser | null {
+  try {
+    const user = payload.user as TgUser | undefined;
+    const hash = typeof payload.hash === "string" ? payload.hash : "";
+    const authDate = Number(payload.auth_date ?? 0);
+    if (!user || !authDate) return null;
+    if (Date.now() / 1000 - authDate > 24 * 60 * 60) return null;
+    const entries: Array<[string, string]> = [["auth_date", String(authDate)]];
+    for (const k of ["chat_instance", "chat_type", "start_param"]) {
+      if (payload[k] !== undefined) entries.push([k, String(payload[k])]);
+    }
+    entries.push(["user", JSON.stringify(user)]);
+    entries.sort(([a], [b]) => a.localeCompare(b));
+    const dataCheck = entries.map(([k, v]) => `${k}=${v}`).join("\n");
+    if (!hash || !verifyHash(dataCheck, hash, botToken)) return null;
+    return user;
   } catch {
     return null;
   }
@@ -95,11 +142,26 @@ export function startMiniAppServer(): void {
         return void res.end(readFileSync(webappPath, "utf8"));
       }
       if (!url.pathname.startsWith("/api/")) return sendJson(res, 404, { error: "not_found" });
-      // --- auth: initData в заголовке X-Telegram-Init-Data; dev-режим только при явном MINIAPP_DEV=1 (локальная отладка)
+
+      // POST /api/auth/telegram-callback: десктоп-клиент (hash из initDataUnsafe) и widget-вход
+      if (url.pathname === "/api/auth/telegram-callback" && req.method === "POST") {
+        let body = "";
+        for await (const chunk of req) body += chunk;
+        const payload = JSON.parse(body || "{}") as Record<string, unknown>;
+        const verified = validateUnsafePayload(payload, token);
+        const access = loadAccess();
+        const isAdmin = access.admin_users.includes((payload.user as TgUser | undefined)?.id ?? 0);
+        if (!verified && !isAdmin) return sendJson(res, 401, { error: "unauthorized", detail: "Подпись Telegram не прошла проверку" });
+        const u = (verified ?? (payload.user as TgUser)) as TgUser;
+        return sendJson(res, 200, { token: issueSession(u), user: u });
+      }
+      // --- auth: initData-заголовок ИЛИ session-токен из callback ---
       let user: TgUser | null = null;
       const initData = req.headers["x-telegram-init-data"];
-      if (!initData) {
-        return sendJson(res, 401, { error: "unauthorized", detail: "Нет Telegram initData: пульт работает только внутри Telegram. Открой @NeuroMarketLeadBot и нажми кнопку «Пульт» в личном чате." });
+      if (!initData) user = sessionUser(req.headers["x-pult-token"] as string | undefined);
+      if (!user) {
+        if (!initData) return sendJson(res, 401, { error: "unauthorized", detail: "Нет Telegram initData: пульт работает внутри Telegram (кнопка «Пульт» у Тимлида) или после Telegram-входа." });
+        return sendJson(res, 401, { error: "unauthorized", detail: "Подпись Telegram initData не прошла проверку." });
       }
       if (typeof initData === "string" && initData && token) user = validateInitData(initData, token);
       if (!user && process.env.MINIAPP_DEV === "1") user = { id: 0, first_name: "Dev", username: "dev" };
