@@ -110,6 +110,6 @@ export function startMiniAppServer(): void {
       return sendJson(res, 500, { error: "internal", detail: (e as Error).message });
     }
   });
-  server.listen(port, () => console.log(`[miniapp] Пульт слушает :${port} (WebApp у Тимлида)`));
+  server.listen(port, process.env.MINIAPP_HOST ?? "127.0.0.1", () => console.log(`[miniapp] Пульт слушает 127.0.0.1:${port} (WebApp у Тимлида)`));
   server.on("error", (e) => console.error(`[miniapp] ${(e as Error).message}`));
 }
