@@ -19,10 +19,23 @@ const SESSION_TTL = 12 * 60 * 60 * 1000;
 // Одноразовые коды входа из ссылки бота (/pult): живут 10 минут, хранятся в SQLite,
 // чтобы ссылка переживала рестарт и обмен шёл между процессами/проверками.
 const LOGIN_TTL = 10 * 60 * 1000;
+// Алфавит без похожих символов (0/O, 1/I/L): код диктуют и вводят руками.
+const CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
-/** Ссылка входа в пульт: работает даже там, где клиент не отдаёт initData. */
+function shortCode(len = 8): string {
+  const bytes = randomBytes(len);
+  let out = "";
+  for (let i = 0; i < len; i++) out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  return `${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
+function normCode(code: string): string {
+  return code.toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+/** Выдаёт одноразовый код входа и ссылку с ним. */
 export function issueLoginLink(user: TgUser): string {
-  const code = randomBytes(16).toString("hex");
+  const code = normCode(shortCode());
   const db = getDb();
   db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
   db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
@@ -30,12 +43,19 @@ export function issueLoginLink(user: TgUser): string {
   return `${base.replace(/\/$/, "")}/?token=${code}`;
 }
 
+/** Код для ручного ввода (его же принимает ссылка). */
+export function issueLoginCode(user: TgUser): { code: string; url: string } {
+  const url = issueLoginLink(user);
+  return { code: new URL(url).searchParams.get("token") as string, url };
+}
+
 /** Гасит одноразовый код и возвращает пользователя, если код валиден и не истёк. */
 export function redeemLoginCode(code: string): TgUser | null {
   const db = getDb();
-  const row = db.prepare(`SELECT user_json, expires_at FROM login_tokens WHERE code = ?`).get(code) as { user_json: string; expires_at: number } | undefined;
+  const key = normCode(code);
+  const row = db.prepare(`SELECT user_json, expires_at FROM login_tokens WHERE code = ?`).get(key) as { user_json: string; expires_at: number } | undefined;
   if (!row) return null;
-  db.prepare(`DELETE FROM login_tokens WHERE code = ?`).run(code);
+  db.prepare(`DELETE FROM login_tokens WHERE code = ?`).run(key);
   if (row.expires_at < Date.now()) return null;
   try {
     return JSON.parse(row.user_json) as TgUser;

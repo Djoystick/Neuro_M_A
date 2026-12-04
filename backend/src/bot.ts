@@ -13,7 +13,7 @@ import { canUse } from "./access.ts";
 import { continueOnboarding } from "./tools/client.ts";
 import { getOnboarding } from "./clients.ts";
 import { allowUser, allowGlobalBudget } from "./rate.ts";
-import { issueLoginLink } from "./miniapp.ts";
+import { issueLoginCode } from "./miniapp.ts";
 import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
@@ -166,16 +166,17 @@ export function createBot(def: BotDef, token: string): Bot {
     // не отдаёт initData (десктоп): ссылка авторизует без подписи, живёт 10 минут.
     if (cmd === "pult" && def.id === "lead") {
       const uid = ctx.from?.id ?? 0;
-      const link = issueLoginLink({ id: uid, first_name: ctx.from?.first_name, username: ctx.from?.username });
+      const { code, url: link } = issueLoginCode({ id: uid, first_name: ctx.from?.first_name, username: ctx.from?.username });
+      const text = `🖥 Вход в пульт\n\nКод: ${code}\nВведи его на странице пульта — или нажми кнопку ниже.\nКод действует 10 минут и срабатывает один раз.`;
       if (isPrivate) {
         try {
-          await ctx.reply("🖥 Пульт: кнопка ниже открывает панель и сразу авторизует.\nСсылка одноразовая и живёт 10 минут — постоянного пароля нет.", { reply_markup: new InlineKeyboard().webApp("Открыть пульт", link) });
+          await ctx.reply(text, { reply_markup: new InlineKeyboard().webApp("Открыть пульт", link) });
           return;
         } catch (e) {
           console.error(`[pult] webApp-кнопка не прошла: ${(e as Error).message}`);
         }
       }
-      return void replyInThread(ctx, `🖥 Пульт: ${link}\nСсылка одноразовая, живёт 10 минут.`);
+      return void replyInThread(ctx, `${text}\n\nСсылка: ${link}`);
     }
 
     // Тимлид: /goal без аргумента — не сухой формат-текст, а шаблоны кнопками.

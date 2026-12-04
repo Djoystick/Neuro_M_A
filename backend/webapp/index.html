@@ -18,8 +18,14 @@ section[hidden]{display:none}
 </head>
 <body>
 <header><h1>Нейро-штат</h1><div class='sub' id='meta'>Загрузка…</div></header>
-<div id='login' hidden style='padding:40px 24px;text-align:center'>
-<div style='font-size:15px;margin-bottom:12px'>Открой пульт из Telegram через кнопку «Пульт» у @NeuroMarketLeadBot.<br>Если данных нет — отправь Тимлиду команду <b>/pult</b>: он пришлёт кнопку входа (ссылка живёт 10 минут).</div>
+<div id='login' hidden style='padding:32px 24px;text-align:center'>
+<div style='font-size:15px;margin-bottom:14px'>Пульт не получил данные Telegram.<br>Отправь Тимлиду команду <b>/pult</b> — он пришлёт код и кнопку входа.</div>
+<div style='display:flex;gap:8px;justify-content:center;margin-bottom:10px'>
+<input id='code' placeholder='КОД ИЗ БОТА' autocomplete='off' autocapitalize='characters' spellcheck='false' style='flex:1;max-width:200px;padding:10px 12px;border:1px solid var(--hairline);border-radius:8px;background:transparent;color:var(--text);font:inherit;text-align:center;letter-spacing:1px'>
+<button id='code-go' style='padding:10px 16px;border:0;border-radius:8px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer'>Войти</button>
+</div>
+<div id='login-err' class='error' hidden></div>
+<div class='detail' id='diag' style='border:0'></div>
 </div>
 <nav><button id='tab-dashboard' aria-selected='true' data-tab='dashboard'>Дашборд</button><button id='tab-employees' aria-selected='false' data-tab='employees'>Сотрудники</button><button id='tab-usage' aria-selected='false' data-tab='usage'>Расходы</button></nav>
 <main>
@@ -64,17 +70,31 @@ function show(id){for(const s of ['dashboard','employees','usage']){document.get
 document.querySelectorAll('[data-tab]').forEach(b=>b.addEventListener('click',()=>show(b.dataset.tab)));
 function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
 function row(k,v,cls){return '<div class=row><span>'+esc(k)+'</span><span class='+(cls||'')+'>'+esc(v)+'</span></div>';}
-window.onTelegramAuth = async function(user) {
+// Вход по коду из /pult: не зависит ни от SDK Telegram, ни от ссылок.
+async function submitCode(raw) {
+  const err = document.getElementById('login-err');
+  err.hidden = true;
   try {
-    const r = await fetch('/api/auth/telegram-callback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(user) });
+    const r = await fetch('/api/auth/token', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ token: raw }) });
     const j = await r.json();
-    if (!r.ok || !j.token) throw new Error(j.detail || 'ошибка входа');
+    if (!r.ok || !j.token) throw new Error(j.detail || 'код не принят');
     sessionStorage.setItem('pult-token', j.token);
-    window.onTelegramAuth = null;
     document.getElementById('login').hidden = true;
     load();
-  } catch (e) { document.getElementById('login').innerHTML = '<div class="error">Вход не удался: ' + esc(e.message) + '</div>'; }
-};
+  } catch (e) {
+    err.textContent = 'Не вошло: ' + e.message;
+    err.hidden = false;
+  }
+}
+document.getElementById('code-go').addEventListener('click', () => submitCode(document.getElementById('code').value));
+document.getElementById('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') submitCode(document.getElementById('code').value); });
+function fillDiag() {
+  const hasSdk = !!(window.Telegram && window.Telegram.WebApp);
+  const initLen = hasSdk && window.Telegram.WebApp.initData ? window.Telegram.WebApp.initData.length : 0;
+  const un = hasSdk && window.Telegram.WebApp.initDataUnsafe;
+  const parts = ['SDK: ' + (hasSdk ? 'загружен' : 'нет'), 'initData: ' + initLen, 'hash: ' + (un && un.hash ? 'есть' : 'нет')];
+  document.getElementById('diag').textContent = parts.join(' · ');
+}
 async function getJson(url){
   const tk = sessionStorage.getItem('pult-token');
   const h = {...headers};
@@ -85,7 +105,7 @@ async function getJson(url){
 }
 async function load(){
   const authed = await ensureAuth();
-  if (!authed) { document.getElementById('meta').textContent='Нужен вход: напиши /pult Тимлиду — он даст ссылку.'; document.getElementById('login').hidden = false; return; }
+  if (!authed) { document.getElementById('meta').textContent='Нужен вход: /pult у Тимлида.'; document.getElementById('login').hidden = false; fillDiag(); return; }
   try{const [d,e,u]=await Promise.all([getJson('/api/dashboard'),getJson('/api/employees'),getJson('/api/usage?days=7')]);
 document.getElementById('meta').textContent='Версия '+d.version+' · коммит '+d.commit+' · старт '+d.started_at;
 let h='<h2>Состояние</h2>'; h+=row('Ботов в конфиге', d.bots.length); h+=row('Клиентов с досье', d.clients.length); h+=row('Токенов сегодня', d.usage_today.total); h+=row('Вызовов сегодня', d.usage_today.calls); h+=row('Глобальный лимит сегодня', d.limits.global_used+' из '+d.limits.global_limit);
