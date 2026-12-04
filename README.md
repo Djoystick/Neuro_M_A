@@ -60,6 +60,24 @@ npm run model:health
 npm run usage -- --days 7
 ```
 
+## Прод: FirstVDS
+
+Боевой инстанс живёт на root@153.76.166.249 (Ubuntu 24.04, nginx + HTTPS от Certbot, Docker: PostgreSQL и PostgREST от проекта Slepa4ok).
+
+- Код: /opt/neuro-army, Node 24: /opt/node24, БД: /opt/neuro-army/backend/data/app.db
+- Сервис: systemd neuro-army.service (Restart=always), Mini App на 127.0.0.1:8787
+- Пульт: https://staff.чекгорит.рф/ (nginx → 8787)
+- Логи: sudo journalctl -u neuro-army -f
+
+Деплой с ПК:
+
+```bash
+tar -czf update.tar.gz --exclude=backend/node_modules --exclude=*.log --exclude=*.bak --exclude=.git backend
+tar -czf /tmp/update.tar.gz --exclude=backend/node_modules --exclude=*.log --exclude=*.bak --exclude=.git -C .. backend
+scp -i ~/.ssh/id_rsa update.tar.gz root@153.76.166.249:/tmp/
+ssh -i ~/.ssh/id_rsa root@153.76.166.249 "tar -xzf /tmp/update.tar.gz -C /opt/neuro-army && systemctl restart neuro-army"
+```
+
 ## Если боты молчат (диагностика)
 
 При старте приложение само проверяет доступ к api.telegram.org и пишет строку `[net]`.
@@ -73,12 +91,14 @@ npm run usage -- --days 7
 - `HTTPS_PROXY=http://127.0.0.1:PORT` — приоритет над DC4 (весь трафик через прокси).
 
 Если `[net] ✅ Bot API доступен`, но бот молчит в группе — отправь команду ПОСЛЕ запуска
-`npm run dev` (старые апдейты отбрасываются) и проверь, что `/setprivacy Disable` сделан.
+сервиса (старые апдейты отбрасываются) и проверь, что `/setprivacy Disable` сделан.
+
+На VDS смотреть логи: `sudo journalctl -u neuro-army -f`, состояние: `systemctl status neuro-army`.
+⚠️ Не запускай `npm run updates` по живому инстансу — вызов getUpdates прерывает
+текущий long-polling и создаёт конфликт 409. Стабильность проверяй только по логам.
 
 ## Ближайшие шаги по плану
 
-1. ✅ LLM-провайдер подключён (positionapi основной, reformboss резерв, проверены end-to-end).
-2. У каждого бота в @BotFather: `/setprivacy` → **Disable** (иначе бот не увидит диалог темы).
-3. В группе включить Темы; боты уже в админах.
-4. `npm run dev` → протестировать `/brief` в тестовой теме.
-5. Дальше по аудиту: A2 (кнопки), A4 (callback), затем валидация спроса (Этап 0 задним числом) — до Stars и хаба.
+1. ✅ Прод на FirstVDS: сервис active, пульт https://staff.чекгорит.рф, деплой через scp + systemctl
+2. ✅ Онбординг досье диалогом (0.5.0), Тимлид отдельный бот (0.5.2), шаблоны целей кнопками (0.5.3), Mini App v1 (0.5.4)
+3. Дальше по аудиту: контрольный прогон эталона B1–B4 на 0.5.x, затем Mini App v2 (задачи, аппрувы, клиенты) и Stars после валидации спроса
