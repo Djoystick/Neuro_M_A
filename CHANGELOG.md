@@ -8,6 +8,23 @@
 ### Дальше по аудиту — валидация
 - Этап 0 задним числом: 5 разговоров с агентствами по /goal-отчёту
 
+## [0.5.11] - 2026-12-04 — Десктоп-клиент: initDataUnsafe → session-токен
+### Причина
+- На десктопном клиенте Telegram пульт открывался, но показывал «Не удалось загрузить данные»: строка `initData` пуста, данные приходят полями `initDataUnsafe` (user, auth_date, hash). Фронтенд ждал только initData-заголовок и не авторизовался
+### Исправлено
+- `webapp/index.html`: `ensureAuth()` до загрузки данных — если initData есть, идём напрямую (мобильный клиент); если нет, но есть `initDataUnsafe.user` + `hash` — отправляем поля на `POST /api/auth/telegram-callback`, получаем session-токен (`X-Pult-Token`, 12 ч) и грузим данные с ним; если нет ни того ни другого — показываем инструкцию
+### Проверено
+- typecheck чистый, тесты 33/33; деплой на FirstVDS, сервис active, 4 бота в поллинге
+- Открыто: повторное открытие пульта из десктопного клиента
+
+## [0.5.10] - 2026-12-04 — Вход с ПК: три способа авторизации пульта
+### Добавлено
+- `miniapp.ts`: `validateUnsafePayload()` — проверка подписи по полям initDataUnsafe (data-check из auth_date/chat_instance/chat_type/start_param/user, HMAC с secret «WebAppData»)
+- `POST /api/auth/telegram-callback` — обмен валидного payload на session-токен; allowlist админов как резерв
+- In-memory сессии `X-Pult-Token` на 12 часов, `randomBytes(24)`, timing-safe сравнение подписи
+### Проверено
+- typecheck чистый, тесты 33/33; деплой на FirstVDS, сервис active
+
 ## [0.5.9] - 2026-12-04 — Диагноз 401 пульта вне Telegram
 ### Причина
 - Пульт открыли из веб-версии Telegram на ПК: WebView без initData (window.Telegram.WebApp.initData пустой) — бэкенд честно вернул 401, а фронтенд показал «Не удалось загрузить данные» без причины
