@@ -4,3 +4,4 @@ backend/.env
 *.log
 backend/config/clients.json
 config/clients.json
+VERSION
