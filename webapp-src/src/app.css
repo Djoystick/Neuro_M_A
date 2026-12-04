@@ -1,0 +1,442 @@
+:root {
+  --hairline: var(--tg-theme-section-separator-color, rgba(128, 128, 128, 0.24));
+  --secondary: var(--tg-theme-hint-color, #707579);
+  --accent: var(--tg-theme-button-color, #2481cc);
+  --on-accent: var(--tg-theme-button-text-color, #fff);
+  --destructive: var(--tg-theme-destructive-text-color, #d14b4b);
+}
+
+body {
+  margin: 0;
+  font-family: var(--tg-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif);
+  font-size: 15px;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.app {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  background: var(--tg-theme-secondary-bg-color, #f2f2f2);
+  color: var(--tg-theme-text-color, #000);
+}
+
+.topbar {
+  padding: 14px 16px 8px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.topbar h1 {
+  font-size: 22px;
+  margin: 0;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.meta {
+  color: var(--secondary);
+  font-size: 12px;
+  margin-top: 3px;
+}
+
+.iconbtn {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  font-size: 13px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+
+main.content {
+  flex: 1;
+  padding: 0 0 84px;
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1px;
+  background: var(--hairline);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: 12px;
+}
+
+.hero div {
+  background: var(--tg-theme-bg-color, #fff);
+  padding: 14px 16px;
+}
+
+.hero b {
+  display: block;
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+
+.hero span {
+  color: var(--secondary);
+  font-size: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 16px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--tg-theme-bg-color, #fff);
+}
+
+.row:first-child {
+  border-top: 1px solid var(--hairline);
+}
+
+.row .k {
+  color: var(--secondary);
+}
+
+.row .v {
+  text-align: right;
+}
+
+.dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+  margin-right: 7px;
+  background: #34c759;
+  vertical-align: middle;
+}
+
+.dot.down {
+  background: var(--destructive);
+}
+
+h2.sec {
+  font-size: 13px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--secondary);
+  margin: 18px 16px 6px;
+  font-weight: 500;
+}
+
+.empty {
+  padding: 14px 16px;
+  color: var(--secondary);
+  background: var(--tg-theme-bg-color, #fff);
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.errorbox {
+  margin: 12px 16px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--tg-theme-bg-color, #fff);
+  border: 1px solid var(--hairline);
+  color: var(--destructive);
+  font-size: 13px;
+}
+
+.tabbar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  background: var(--tg-theme-bg-color, #fff);
+  border-top: 1px solid var(--hairline);
+  padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+  z-index: 20;
+}
+
+.tabbar button {
+  background: none;
+  border: 0;
+  padding: 6px 2px;
+  font: inherit;
+  font-size: 10.5px;
+  letter-spacing: 0.01em;
+  color: var(--secondary);
+  cursor: pointer;
+}
+
+.tabbar button[aria-selected="true"] {
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: flex-end;
+  z-index: 40;
+}
+
+.sheet {
+  width: 100%;
+  max-height: 88vh;
+  overflow-y: auto;
+  background: var(--tg-theme-bg-color, #fff);
+  border-radius: 16px 16px 0 0;
+  padding: 16px 16px calc(20px + env(safe-area-inset-bottom));
+  animation: sheet-up 0.18s ease-out;
+}
+
+@keyframes sheet-up {
+  from {
+    transform: translateY(14px);
+    opacity: 0.6;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+
+.sheet h3 {
+  margin: 0 0 4px;
+  font-size: 17px;
+}
+
+.sheet .hint {
+  color: var(--secondary);
+  font-size: 13px;
+  margin-bottom: 12px;
+}
+
+.field {
+  display: block;
+  margin-bottom: 10px;
+}
+
+.field > span {
+  display: block;
+  color: var(--secondary);
+  font-size: 12px;
+  margin-bottom: 4px;
+}
+
+.field input,
+.field textarea,
+.field select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--hairline);
+  background: var(--tg-theme-secondary-bg-color, #f2f2f2);
+  color: var(--tg-theme-text-color, #000);
+  font: inherit;
+}
+
+.field textarea {
+  min-height: 68px;
+  resize: vertical;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 10px;
+  padding: 11px 16px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.btn.ghost {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 500;
+  padding-left: 0;
+  padding-right: 0;
+}
+
+.btn.danger {
+  background: transparent;
+  color: var(--destructive);
+  border: 1px solid var(--destructive);
+}
+
+.btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.btnrow {
+  display: flex;
+  gap: 10px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 4px 0 10px;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  padding: 5px 10px;
+  font-size: 12px;
+  background: var(--tg-theme-bg-color, #fff);
+}
+
+.chip button {
+  border: 0;
+  background: none;
+  color: var(--destructive);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.login {
+  padding: 40px 20px;
+  text-align: center;
+}
+
+.login p {
+  color: var(--secondary);
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+
+.login .field {
+  max-width: 240px;
+  margin: 0 auto 10px;
+}
+
+.login input {
+  text-align: center;
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+
+.diag {
+  color: var(--secondary);
+  font-size: 11.5px;
+  margin-top: 18px;
+}
+
+.toast {
+  position: fixed;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  background: rgba(28, 28, 30, 0.94);
+  color: #fff;
+  padding: 9px 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  z-index: 60;
+  max-width: 88vw;
+  text-align: center;
+}
+
+.toast.bad {
+  background: var(--destructive);
+}
+
+.spinner-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 60vh;
+  color: var(--secondary);
+  gap: 10px;
+}
+
+.pulse {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--hairline);
+  border-top-color: var(--accent);
+  animation: spin 0.8s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.switchrow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 16px;
+  border-top: 1px solid var(--hairline);
+  border-bottom: 1px solid var(--hairline);
+  background: var(--tg-theme-bg-color, #fff);
+}
+
+.switchrow small {
+  display: block;
+  color: var(--secondary);
+  font-size: 12px;
+  margin-top: 2px;
+}
+
+.seg {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px;
+}
+
+.seg button {
+  flex: 1;
+  border: 1px solid var(--hairline);
+  background: var(--tg-theme-bg-color, #fff);
+  color: var(--tg-theme-text-color, #000);
+  border-radius: 9px;
+  padding: 7px 0;
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+.seg button[aria-pressed="true"] {
+  border-color: var(--accent);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+/* Персональные предпочтения применяются только к интерфейсу Mini App. */
+.theme-light { color-scheme: light; }
+.theme-dark { color-scheme: dark; }
+@media (prefers-color-scheme: dark) {
+  .theme-system { color-scheme: dark; }
+}
+.content[data-compact="true"] .row { padding-top: 7px; padding-bottom: 7px; }
+.content[data-compact="true"] h2.sec { margin-top: 13px; }

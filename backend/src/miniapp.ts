@@ -9,6 +9,9 @@ import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { loadClients } from "./clients.ts";
 import { loadAccess } from "./access.ts";
+import { setClient, deleteClient } from "./clients.ts";
+import { getSettings, getStoredSection, updateSettings, resetSettings, getUserSettings, updateUserSettings } from "./settings.ts";
+import { loadModels, sortedEntries } from "./models/resolver.ts";
 import { slotsOverview } from "./llm.ts";
 import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
 
@@ -156,11 +159,28 @@ function usageSummary(days: number) {
   return { days, rows, totals };
 }
 
+/** Личный расход и остатки: только свои данные, без инфраструктуры проекта. */
+function personalUsage(userId: number) {
+  const db = getDb();
+  const day = todayStr();
+  const row = db.prepare(`SELECT used FROM limits WHERE day = ? AND key = ?`).get(day, `user:${userId}`) as { used: number } | undefined;
+  const s = getSettings();
+  const limit = s.limits.free_user_daily;
+  const used = row?.used ?? 0;
+  return {
+    used_today: used,
+    limit,
+    left: limit <= 0 ? -1 : Math.max(0, limit - used),
+    goal_limit: s.limits.goal_per_day,
+    brief_limit: s.limits.brief_per_day,
+  };
+}
+
 function dashboardData() {
   const db = getDb();
   const army = loadArmy();
   const clients = loadClients();
-  const clientList = Object.entries(clients).map(([thread_id, c]) => ({ thread_id: Number(thread_id), name: c.name, business: c.business, region: c.region, updated_at: c.updated_at }));
+  const clientList = Object.entries(clients).map(([thread_id, c]) => ({ thread_id: Number(thread_id), name: c.name, business: c.business, region: c.region, tone: c.tone, notes: c.notes ?? "", updated_at: c.updated_at }));
   const recent = db.prepare(`SELECT thread_id, text, created_at FROM thread_history WHERE role = 'user' ORDER BY id DESC LIMIT 10`).all() as Array<{ thread_id: number; text: string; created_at: number }>;
   const day = todayStr();
   const globalRow = db.prepare(`SELECT used FROM limits WHERE day = ? AND key = 'global'`).get(day) as { used: number } | undefined;
@@ -194,7 +214,42 @@ function sendJson(res: ServerResponse, code: number, data: unknown): void {
   res.end(JSON.stringify(data));
 }
 
-export function startMiniAppServer(): void {
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  if (!body) return {};
+  try {
+    const parsed = JSON.parse(body) as unknown;
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function ownerId(): number {
+  return process.env.OWNER_TG_ID ? Number(process.env.OWNER_TG_ID) : 6208918931;
+}
+
+function isOwner(user: TgUser): boolean {
+  // Только владелец проекта. Админы Telegram-группы и allowlist не получают права пульта.
+  return user.id === ownerId();
+}
+
+/** Слоты и модели из models.yaml + что выбрано в пульте. */
+function modelsMeta() {
+  const cfg = loadModels();
+  const settings = getSettings();
+  return Object.keys(cfg.slots).map((slot) => {
+    const entries = sortedEntries(cfg, slot);
+    return {
+      slot,
+      current: settings.models.overrides[slot] ?? entries[0]?.model ?? null,
+      models: entries.map((e) => ({ model: e.model, provider: e.provider ?? e.base_url }) ),
+    };
+  });
+}
+
+export function startMiniAppServer(): ReturnType<typeof createServer> {
   const token = process.env.LEAD_BOT_TOKEN ?? "";
   const port = Number(process.env.MINIAPP_PORT ?? 8787);
   const webappPath = "webapp/index.html";
@@ -226,17 +281,17 @@ export function startMiniAppServer(): void {
         return sendJson(res, 200, { token: issueSession(rec), user: rec });
       }
 
-      // POST /api/auth/telegram-callback: десктоп-клиент (hash из initDataUnsafe) и widget-вход
+      // POST /api/auth/telegram-callback: десктоп-клиент (hash из initDataUnsafe).
+      // Только подписанный payload: без валидного hash входа нет, админство тут не помогает —
+      // иначе любой, знающий id админа, получил бы его сессию.
       if (url.pathname === "/api/auth/telegram-callback" && req.method === "POST") {
-        let body = "";
-        for await (const chunk of req) body += chunk;
-        const payload = JSON.parse(body || "{}") as Record<string, unknown>;
+        const payload = await readJsonBody(req);
         const verified = validateUnsafePayload(payload, token);
-        const access = loadAccess();
-        const isAdmin = access.admin_users.includes((payload.user as TgUser | undefined)?.id ?? 0);
-        if (!verified && !isAdmin) return sendJson(res, 401, { error: "unauthorized", detail: "Подпись Telegram не прошла проверку" });
-        const u = (verified ?? (payload.user as TgUser)) as TgUser;
-        return sendJson(res, 200, { token: issueSession(u), user: u });
+        if (!verified) {
+          console.log(`[miniapp] callback: подпись не прошла (user=${(payload.user as TgUser | undefined)?.id ?? "?"})`);
+          return sendJson(res, 401, { error: "unauthorized", detail: "Подпись Telegram не прошла проверку" });
+        }
+        return sendJson(res, 200, { token: issueSession(verified), user: verified });
       }
       // --- auth: СНАЧАЛА подпись initData (мобильный), затем session-токен (десктоп, ссылка /pult) ---
       // Регрессия 0.5.10: проверка «нет initData → 401» стояла до validateInitData и роняла все запросы.
@@ -251,10 +306,141 @@ export function startMiniAppServer(): void {
         if (noInit) return sendJson(res, 401, { error: "unauthorized", detail: "Нет Telegram initData. Пришли /pult Тимлиду — он даст ссылку входа на 10 минут." });
         return sendJson(res, 401, { error: "unauthorized", detail: "Подпись initData не прошла проверку. Пришли /pult Тимлиду — он даст ссылку входа." });
       }
-      if (url.pathname === "/api/me") return sendJson(res, 200, { user, is_owner: (process.env.OWNER_TG_ID ? Number(process.env.OWNER_TG_ID) : 6208918931) === user.id });
-      if (url.pathname === "/api/dashboard") { const d = dashboardData(); const models = await slotsOverview().catch(() => [] as string[]); return sendJson(res, 200, { ...d, models }); }
+      if (url.pathname === "/api/me") return sendJson(res, 200, { user, is_owner: isOwner(user), scope: isOwner(user) ? "owner" : "user" });
+      if (url.pathname === "/api/dashboard") {
+        const d = dashboardData();
+        if (isOwner(user)) {
+          const models = await slotsOverview().catch(() => [] as string[]);
+          return sendJson(res, 200, { ...d, models, scope: "owner", personal: null });
+        }
+        // Обычный пользователь: только своё. Никаких моделей, каналов и глобального бюджета.
+        const personal = personalUsage(user.id);
+        return sendJson(res, 200, {
+          version: d.version,
+          commit: d.commit,
+          started_at: d.started_at,
+          bots: d.bots.map(({ id, username, role, commands }) => ({ id, username, role, commands })),
+          clients: [],
+          recent_tasks: [],
+          models: [],
+          scope: "user",
+          personal,
+          limits: { global_used: 0, global_limit: 0, free_user_daily: personal.limit, goal_per_day: personal.goal_limit },
+          usage_today: { calls: 0, total: 0, cache_hits: 0 },
+        });
+      }
       if (url.pathname === "/api/employees") return sendJson(res, 200, { employees: employeesData() });
-      if (url.pathname === "/api/usage") { const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days") ?? 7) || 7)); return sendJson(res, 200, usageSummary(days)); }
+      if (url.pathname === "/api/usage") {
+        if (!isOwner(user)) return sendJson(res, 200, { days: 0, rows: [], totals: { calls: 0, total: 0, cache_hits: 0 }, scope: "user", detail: "Общая аналитика доступна владельцу проекта." });
+        const days = Math.min(30, Math.max(1, Number(url.searchParams.get("days") ?? 7) || 7));
+        return sendJson(res, 200, usageSummary(days));
+      }
+
+      // ---------- личные настройки: доступны любому авторизованному ----------
+      if (url.pathname === "/api/me/settings" && req.method === "GET") {
+        return sendJson(res, 200, { settings: getUserSettings(user.id, user.first_name), is_owner: isOwner(user) });
+      }
+      if (url.pathname === "/api/me/settings" && req.method === "PUT") {
+        try {
+          return sendJson(res, 200, { ok: true, settings: updateUserSettings(user.id, await readJsonBody(req), user.first_name) });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
+      }
+
+      // ---------- глобальные настройки: только владелец/админ ----------
+      if (url.pathname.startsWith("/api/admin/") && !isOwner(user)) {
+        return sendJson(res, 403, { error: "forbidden", detail: "Это настройки владельца проекта" });
+      }
+      if (url.pathname === "/api/settings" || url.pathname === "/api/cache/clear" || url.pathname === "/api/limits/reset" || url.pathname === "/api/models/probe") {
+        return sendJson(res, 403, { error: "forbidden", detail: "Этот адрес устарел или доступен только владельцу" });
+      }
+      if (url.pathname === "/api/admin/settings" && req.method === "GET") {
+        const s = getSettings();
+        const storedAccess = getStoredSection("access");
+        const a = loadAccess();
+        const db = getDb();
+        const cacheRow = db.prepare("SELECT COUNT(*) AS n FROM cache WHERE expires_at > ?").get(Date.now()) as { n: number };
+        return sendJson(res, 200, {
+          settings: {
+            limits: s.limits,
+            access: {
+              mode: storedAccess?.mode ?? a.mode,
+              allowed_chats: storedAccess?.allowed_chats ?? a.allowed_chats,
+              admin_count: a.admin_users.length,
+              beta_message: storedAccess?.beta_message ?? a.beta_message ?? "",
+            },
+            cache: s.cache,
+            notify: s.notify,
+            models: s.models,
+          },
+          meta: { models: modelsMeta(), cache_entries: cacheRow.n, owner_id: ownerId(), is_owner: isOwner(user) },
+        });
+      }
+      if (url.pathname === "/api/admin/settings" && req.method === "PUT") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Настройки меняет только владелец" });
+        const body = await readJsonBody(req);
+        try {
+          return sendJson(res, 200, { ok: true, settings: updateSettings(body) });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
+      }
+      if (url.pathname === "/api/admin/settings/reset" && req.method === "POST") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Сброс настроек — только владельцу" });
+        return sendJson(res, 200, { ok: true, settings: resetSettings() });
+      }
+      if (url.pathname === "/api/admin/cache/clear" && req.method === "POST") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Очистка кэша — только владельцу" });
+        const r = getDb().prepare("DELETE FROM cache").run();
+        return sendJson(res, 200, { ok: true, cleared: Number(r.changes ?? 0) });
+      }
+      if (url.pathname === "/api/admin/limits/reset" && req.method === "POST") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Сброс счётчиков — только владельцу" });
+        const r = getDb().prepare("DELETE FROM limits WHERE day = ?").run(todayStr());
+        return sendJson(res, 200, { ok: true, reset: Number(r.changes ?? 0) });
+      }
+      if (url.pathname === "/api/admin/models/probe" && req.method === "POST") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Проверка моделей — только владельцу" });
+        const overview = await slotsOverview().catch((e) => [`ошибка: ${(e as Error).message}`]);
+        return sendJson(res, 200, { ok: true, overview });
+      }
+
+      // ---------- досье клиентов ----------
+      if (url.pathname === "/api/clients" && req.method === "GET") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье клиентов — рабочая область владельца проекта" });
+        return sendJson(res, 200, { clients: dashboardData().clients });
+      }
+      const clientMatch = url.pathname.match(/^\/api\/clients\/(\d+)$/);
+      if (clientMatch) {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье клиентов — только владельцу проекта" });
+        const threadId = Number(clientMatch[1]);
+        if (req.method === "PUT") {
+          if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье меняет только владелец" });
+          const b = await readJsonBody(req);
+          const field = (name: string, max: number): string => {
+            const v = String(b[name] ?? "").trim();
+            if (!v) throw new Error(`Поле «${name}» обязательно`);
+            return v.slice(0, max);
+          };
+          try {
+            setClient(threadId, {
+              name: field("name", 120),
+              business: field("business", 200),
+              region: field("region", 120),
+              tone: field("tone", 120),
+              notes: String(b.notes ?? "").trim().slice(0, 2000) || undefined,
+            });
+            return sendJson(res, 200, { ok: true });
+          } catch (e) {
+            return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+          }
+        }
+        if (req.method === "DELETE") {
+          if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье удаляет только владелец" });
+          return sendJson(res, 200, { ok: deleteClient(threadId) });
+        }
+      }
       return sendJson(res, 404, { error: "not_found" });
     } catch (e) {
       return sendJson(res, 500, { error: "internal", detail: (e as Error).message });
@@ -262,4 +448,5 @@ export function startMiniAppServer(): void {
   });
   server.listen(port, process.env.MINIAPP_HOST ?? "127.0.0.1", () => console.log(`[miniapp] Пульт слушает 127.0.0.1:${port} (WebApp у Тимлида)`));
   server.on("error", (e) => console.error(`[miniapp] ${(e as Error).message}`));
+  return server;
 }

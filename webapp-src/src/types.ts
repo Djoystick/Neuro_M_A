@@ -1,0 +1,96 @@
+// Формы ответов API пульта. Держим их в одном месте: экраны не выдумывают поля.
+export interface PersonalUsage {
+  used_today: number;
+  limit: number;
+  left: number;
+  goal_limit: number;
+  brief_limit: number;
+}
+
+export interface Dashboard {
+  scope: "owner" | "user";
+  personal: PersonalUsage | null;
+  version: string;
+  commit: string;
+  started_at: string;
+  bots: Array<{ id: string; username: string; role: string; commands: string[] }>;
+  clients: ClientRow[];
+  recent_tasks: Array<{ thread_id: number; client: string | null; text: string; at: string }>;
+  limits: { global_used: number; global_limit: number; free_user_daily: number; goal_per_day: number };
+  usage_today: { calls: number; total: number; cache_hits: number };
+  models: string[];
+}
+
+export interface ClientRow {
+  thread_id: number;
+  name: string;
+  business: string;
+  region: string;
+  updated_at: string;
+  tone?: string;
+  notes?: string;
+}
+
+export interface Employee {
+  id: string;
+  username: string;
+  title: string;
+  does: string;
+  command: string;
+  slot: string;
+  tier: "free" | "paid";
+  price_usd: number;
+  available: boolean;
+}
+
+export interface UsageRow {
+  slot: string;
+  model: string;
+  calls: number;
+  total: number;
+  cache_hits: number;
+}
+
+export interface Usage {
+  days: number;
+  rows: UsageRow[];
+  totals: { calls: number; total: number; cache_hits: number };
+}
+
+export interface Limits {
+  free_user_daily: number;
+  global_daily_limit: number;
+  goal_per_day: number;
+  brief_per_day: number;
+}
+
+export interface SettingsState {
+  limits: Limits;
+  access: { mode: "open" | "allowlist"; allowed_chats: number[]; admin_count?: number; admin_users?: number[]; beta_message: string };
+  cache: { ttl_hours: number };
+  notify: { daily_report: boolean; time: string };
+  models: { overrides: Record<string, string> };
+}
+
+export interface SlotMeta {
+  slot: string;
+  current: string | null;
+  models: Array<{ model: string; provider: string }>;
+}
+
+export interface UserSettings {
+  display_name: string;
+  appearance: "system" | "light" | "dark";
+  language: "ru" | "en";
+  compact_mode: boolean;
+}
+
+export interface UserSettingsResponse {
+  settings: UserSettings;
+  is_owner: boolean;
+}
+
+export interface SettingsResponse {
+  settings: SettingsState;
+  meta: { models: SlotMeta[]; cache_entries: number; owner_id: number; is_owner: boolean };
+}

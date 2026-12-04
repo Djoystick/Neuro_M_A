@@ -4,14 +4,18 @@ import { chat } from "../llm.ts";
 import { COMMANDS } from "../router.ts";
 import type { CommandResult } from "../router.ts";
 import { allow } from "../rate.ts";
+import { getSettings, limitOrInfinity } from "../settings.ts";
+
+/** Дневной лимит делегирований: из настроек пульта, 0 — без ограничения. */
+function goalLimitPerDay(): number {
+  return limitOrInfinity(getSettings().limits.goal_per_day);
+}
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import type { WidgetData } from "../widget.ts";
-
-const GOAL_LIMIT_PER_DAY = 3; // free-гейт: делегирование — «взрослая» функция
 
 const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-штата маркетингового агентства.
 Разбей цель клиента на 1–3 подзадачи для сотрудников. Доступные исполнители:
@@ -65,9 +69,10 @@ export async function runGoal(threadId: number, goal: string): Promise<CommandRe
   if (!goal.trim()) {
     return { text: "Формат: /goal <цель>\nПример: /goal запустить блог для магазина кроссовок, вот конкурент https://example.com" };
   }
-  const gate = allow(`goal:${threadId}`, GOAL_LIMIT_PER_DAY);
+  const goalLimit = goalLimitPerDay();
+  const gate = allow(`goal:${threadId}`, goalLimit);
   if (!gate.ok) {
-    return { text: `Лимит бесплатного режима: ${GOAL_LIMIT_PER_DAY} делегирования цели в день.\nПолный штат без жёстких лимитов — тариф «Команда» ($49/мес).` };
+    return { text: `Лимит бесплатного режима: ${goalLimit} делегирования цели в день.\nПолный штат без жёстких лимитов — тариф «Команда» ($49/мес).` };
   }
 
   // 1. Декомпозиция (с ретраем и страховочным планом — менеджер не имеет права «молчать»)

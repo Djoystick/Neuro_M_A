@@ -2,6 +2,12 @@
 // Провайдер под маской невидим; fallback перебирает список слота.
 import { apiKeyFor, probeRanked } from "./models/resolver.ts";
 import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
+import { getSettings } from "./settings.ts";
+
+/** TTL кэша ответов из настроек пульта (часы). */
+function cacheTtlMs(): number {
+  return Math.max(0, getSettings().cache.ttl_hours) * 60 * 60 * 1000;
+}
 import { loadModels, sortedEntries, isHealthy } from "./models/resolver.ts";
 import type { ModelEntry } from "./types.ts";
 
@@ -37,7 +43,7 @@ export async function chat(
     }
     try {
       const out = await callOnce(entry, key, slot, system, user, opts);
-      if (cKey) cacheSet(cKey, out);
+      if (cKey) cacheSet(cKey, out, cacheTtlMs());
       return out;
     } catch (err) {
       errors.push(`${entry.model}: ${(err as Error).message}`);

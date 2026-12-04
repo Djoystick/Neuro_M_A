@@ -1,5 +1,6 @@
 // Лимиты на SQLite (A3): переживают рестарт процесса. API сохранён 1:1.
 import { getDb, todayStr } from './db.ts';
+import { getSettings, limitOrInfinity } from './settings.ts';
 
 export function allow(key: string, limit: number): { ok: boolean; used: number } {
   const db = getDb();
@@ -13,14 +14,16 @@ export function allow(key: string, limit: number): { ok: boolean; used: number }
 
 /** Лимит команд на человека в сутки (по user_id, суммарно по всем ботам и чатам). */
 export function allowUser(userId: number): { ok: boolean; used: number; limit: number } {
-  const limit = Number(process.env.FREE_USER_DAILY ?? 15);
+  const setting = getSettings().limits.free_user_daily;
+  const limit = setting <= 0 ? Number.MAX_SAFE_INTEGER : setting;
   const r = allow('user:' + String(userId), limit);
-  return { ...r, limit };
+  return { ...r, limit: setting <= 0 ? 0 : limit };
 }
 
 /** Глобальный дневной бюджет исполнений на всю армию (защита токенов). */
 export function allowGlobalBudget(): { ok: boolean; used: number; limit: number } {
-  const limit = Number(process.env.GLOBAL_DAILY_LIMIT ?? 300);
+  const setting = getSettings().limits.global_daily_limit;
+  const limit = limitOrInfinity(setting);
   const r = allow('global', limit);
-  return { ...r, limit };
+  return { ...r, limit: setting <= 0 ? 0 : limit };
 }

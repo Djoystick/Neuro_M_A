@@ -2,6 +2,7 @@
 // Заменяется платной подпиской на Этапе 4 — интерфейс тот же: canUse() -> причина отказа.
 import { existsSync } from "node:fs";
 import { cachedParse } from "./file-cache.ts";
+import { getStoredSection } from "./settings.ts";
 
 export interface AccessConfig {
   mode: "allowlist" | "open";
@@ -11,8 +12,17 @@ export interface AccessConfig {
 }
 
 export function loadAccess(path = "config/access.json"): AccessConfig {
-  if (!existsSync(path)) return { mode: "open", allowed_chats: [], admin_users: [] };
-  return cachedParse(path, (raw) => JSON.parse(raw) as AccessConfig);
+  const fromFile: AccessConfig = existsSync(path) ? cachedParse(path, (raw) => JSON.parse(raw) as AccessConfig) : { mode: "open", allowed_chats: [], admin_users: [] };
+  // Перекрывает только секция, реально сохранённая из пульта: иначе файл (и тесты) остаются главными.
+  const stored = getStoredSection("access");
+  if (!stored) return fromFile;
+  return {
+    ...fromFile,
+    mode: stored.mode,
+    allowed_chats: stored.allowed_chats,
+    admin_users: stored.admin_users.length ? stored.admin_users : fromFile.admin_users,
+    beta_message: stored.beta_message ?? fromFile.beta_message,
+  };
 }
 
 export type AccessDecision = { ok: true } | { ok: false; reason: string };

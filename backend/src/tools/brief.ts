@@ -2,6 +2,12 @@
 import { chat } from "../llm.ts";
 import { addMsg, getThread } from "../context.ts";
 import { allow } from "../rate.ts";
+import { getSettings, limitOrInfinity } from "../settings.ts";
+
+/** Дневной лимит брифов: из настроек пульта, 0 — без ограничения. */
+function briefLimitPerDay(): number {
+  return limitOrInfinity(getSettings().limits.brief_per_day);
+}
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
@@ -9,8 +15,6 @@ import { factcheckPass } from "../factcheck.ts";
 import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
-
-const FREE_LIMIT_PER_DAY = 10;
 
 // Скилл читаем при КАЖДОМ вызове: правка skills/copywriting-brief.md применяется без рестарта (кэш в skills.ts — по mtime)
 const briefSystem = (): string => loadSkill("copywriting-brief") || `Ты — брифёр. ТЗ копирайтеру: цель+ЦА, структура, LSI, тон, заголовки, объём и CTA.`;
@@ -27,9 +31,10 @@ export async function runBrief(threadId: number, topic: string, opts: { skipPass
   if (!topic.trim()) {
     return "Формат: /brief <товар или тема>\nПример: /brief беговые кроссовки";
   }
-  const gate = allow(`brief:${threadId}`, FREE_LIMIT_PER_DAY);
+  const briefLimit = briefLimitPerDay();
+  const gate = allow(`brief:${threadId}`, briefLimit);
   if (!gate.ok) {
-    return `Достигнут бесплатный лимит: ${FREE_LIMIT_PER_DAY} брифов в день на эту тему.\nПолный штат и повышенные лимиты — на тарифе «Команда» ($49/мес).`;
+    return `Достигнут бесплатный лимит: ${briefLimit} брифов в день на эту тему.\nПолный штат и повышенные лимиты — на тарифе «Команда» ($49/мес).`;
   }
   const history = getThread(threadId)
     .slice(-8)

@@ -57,3 +57,9 @@ export function getClientContext(threadId: number): string {
     '',
   ].filter(Boolean).join(String.fromCharCode(10));
 }
+
+/** Удаление досье темы (из пульта). */
+export function deleteClient(threadId: number): boolean {
+  const res = getDb().prepare('DELETE FROM clients WHERE thread_id = ?').run(threadId);
+  return Number(res.changes ?? 0) > 0;
+}
