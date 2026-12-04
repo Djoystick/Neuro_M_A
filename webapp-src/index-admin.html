@@ -9,6 +9,22 @@
   </head>
   <body>
     <div id="root"></div>
+    <script>
+      // Сторож запуска: если бандл не отрисовался за 4 секунды, показываем причину на экране.
+      window.__bootErrors = [];
+      window.addEventListener('error', function (e) { window.__bootErrors.push(String((e && (e.message || e.error)) || 'unknown')); });
+      setTimeout(function () {
+        var root = document.getElementById('root');
+        if (!root || root.children.length > 0) return;
+        var tg = window.Telegram && window.Telegram.WebApp;
+        root.innerHTML = '<div style="padding:24px;font:16px/1.5 system-ui,sans-serif">'
+          + '<b>Пульт не запустился</b><br>'
+          + 'Причина: ' + (window.__bootErrors.join('; ') || 'скрипт не выполнился') + '<br>'
+          + 'Telegram SDK: ' + (tg ? 'есть' : 'нет') + '<br>'
+          + 'initData: ' + (tg && tg.initData ? tg.initData.length : 0) + ' символов'
+          + '</div>';
+      }, 4000);
+    </script>
     <script type="module" src="/src/admin/main.tsx"></script>
   </body>
 </html>
