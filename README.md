@@ -72,9 +72,10 @@ npm run usage -- --days 7
 Деплой с ПК:
 
 ```bash
-tar -czf update.tar.gz --exclude=backend/node_modules --exclude=*.log --exclude=*.bak --exclude=.git backend
-tar -czf /tmp/update.tar.gz --exclude=backend/node_modules --exclude=*.log --exclude=*.bak --exclude=.git -C .. backend
+tar -czf /tmp/update.tar.gz --exclude=backend/node_modules --exclude=*.log --exclude=*.bak --exclude=.git -C .. backend deploy
+git rev-parse --short HEAD > VERSION
 scp -i ~/.ssh/id_rsa update.tar.gz root@153.76.166.249:/tmp/
+scp -i ~/.ssh/id_rsa VERSION root@153.76.166.249:/opt/neuro-army/
 ssh -i ~/.ssh/id_rsa root@153.76.166.249 "tar -xzf /tmp/update.tar.gz -C /opt/neuro-army && systemctl restart neuro-army"
 ```
 
