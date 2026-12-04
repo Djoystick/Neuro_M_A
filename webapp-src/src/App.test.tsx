@@ -5,6 +5,7 @@ import { App } from "./App";
 import { getJson } from "./api";
 import type { Dashboard, Employee, Usage, UserSettingsResponse, SettingsResponse } from "./types";
 import { PersonalSettingsScreen } from "./Settings";
+import { Overview } from "./screens";
 
 vi.mock("./api", () => ({
   ApiError: class ApiError extends Error { status = 401; },
@@ -34,6 +35,17 @@ describe("Mini App UI access split", () => {
     renderShell();
     expect(screen.getByText(/команду/i)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Войти" })).toBeTruthy();
+    cleanup();
+  });
+
+  it("ordinary-user overview contains no model list; owner overview keeps it", () => {
+    const userView = render(<Overview d={{ ...dashboard, scope: "user", models: ["p1 → secret-model @ provider [ok]"] }} />);
+    expect(screen.queryByText("Модели штата")).toBeNull();
+    expect(screen.queryByText(/secret-model/)).toBeNull();
+    userView.unmount();
+    render(<Overview d={{ ...dashboard, scope: "owner", models: ["p1 → owner-model @ provider [ok]"] }} />);
+    expect(screen.getByText("Модели штата")).toBeTruthy();
+    expect(screen.getByText(/owner-model/)).toBeTruthy();
     cleanup();
   });
 

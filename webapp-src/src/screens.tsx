@@ -7,6 +7,32 @@ function num(n: number): string {
 }
 
 export function Overview({ d }: { d: Dashboard }) {
+  if (d.scope === "user") {
+    return (
+      <>
+        <div className="hero">
+          <div>
+            <b>{d.personal?.used_today ?? 0}</b>
+            <span>моих запросов сегодня</span>
+          </div>
+          <div>
+            <b>{d.personal?.left === -1 ? "∞" : d.personal?.left ?? 0}</b>
+            <span>доступно на сегодня</span>
+          </div>
+          <div>
+            <b>{num(d.bots.length)}</b>
+            <span>сотрудников в штате</span>
+          </div>
+          <div>
+            <b>{d.personal?.goal_limit === 0 ? "∞" : d.personal?.goal_limit ?? 0}</b>
+            <span>целей /goal в сутки</span>
+          </div>
+        </div>
+        <h2 className="sec">Быстрый старт</h2>
+        <div className="empty">Открой тему своего клиента и напиши Тимлиду цель или команду /goal. Список моделей и техническая статистика доступны только владельцу.</div>
+      </>
+    );
+  }
   const models = d.models.map((line) => {
     const m = line.match(/^(.+?)\s*→\s*(.+?)\s*@.*\[(ok|down)\]$/);
     return m ? { slot: m[1], model: m[2], ok: m[3] === "ok" } : { slot: "", model: line, ok: false };
@@ -40,13 +66,8 @@ export function Overview({ d }: { d: Dashboard }) {
       {models.length ? (
         models.map((m, i) => (
           <div className="row" key={`${m.slot}-${m.model}-${i}`}>
-            <span className="k">
-              <span className={m.ok ? "dot" : "dot down"} />
-              {m.slot || "слот"}
-            </span>
-            <span className="v">
-              {m.model} <span style={{ color: "var(--secondary)" }}>· {m.ok ? "работает" : "недоступна"}</span>
-            </span>
+            <span className="k"><span className={m.ok ? "dot" : "dot down"} />{m.slot || "слот"}</span>
+            <span className="v">{m.model} <span style={{ color: "var(--secondary)" }}>· {m.ok ? "работает" : "недоступна"}</span></span>
           </div>
         ))
       ) : (
