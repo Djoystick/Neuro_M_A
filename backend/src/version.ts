@@ -2,34 +2,28 @@
 // Единственный источник — файл VERSION в корне /opt/neuro-army.
 // Его пишет деплой с ПК: одна строка "<версия>:<коммит>".
 // Инстанс стартует уже с готовыми значениями — расхождение невозможно.
+//
+// ВАЖНО про путь: WorkingDirectory сервиса = /opt/neuro-army/backend,
+// а VERSION лежит на уровень выше → '../VERSION'. Раньше искали 'VERSION'
+// в backend/ — файла там нет, отсюда «unknown» при верной записи.
+// APP_VERSION тоже из файла: константа в коде всегда отставала на версию.
 import { readFileSync } from "node:fs";
 
-export const APP_VERSION = "0.5.6";
-export const BUILD_COMMIT = "deploy";
-
-function parseVersion(): string {
+function parseMarker(): { version: string; commit: string } {
+  const fallback = { version: "0.5.6", commit: "unknown" };
   try {
-    const raw = readFileSync("VERSION", "utf8").trim();
+    const raw = readFileSync("../VERSION", "utf8").trim();
     const [version, commit] = raw.split(":");
-    if (!version) return APP_VERSION;
-    return version;
+    if (!version) return fallback;
+    return { version, commit: commit || "unknown" };
   } catch {
-    return APP_VERSION;
+    return fallback;
   }
 }
 
-function parseCommit(): string {
-  try {
-    const raw = readFileSync("VERSION", "utf8").trim();
-    const [, commit] = raw.split(":");
-    return commit || "unknown";
-  } catch {
-    return "unknown";
-  }
-}
-
-const MARKER_VERSION = parseVersion();
-const MARKER_COMMIT = parseCommit();
+const { version: MARKER_VERSION, commit: MARKER_COMMIT } = parseMarker();
+export const APP_VERSION = MARKER_VERSION;
+export const BUILD_COMMIT = MARKER_COMMIT;
 export const STARTED_AT = new Date().toLocaleString("ru-RU");
 
 export function versionLine(): string {
