@@ -445,6 +445,16 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         // (что бесплатно, что платно и сколько стоит). Invoice, Stars и entitlement не выдаются — это 1.0.
         return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command, tier, price_usd, available }) => ({ id, username, title, does, command, tier, price_usd, available })) });
       }
+      if (url.pathname === "/api/me/shop" && req.method === "GET") {
+        // 0.9.8: витрина магазина отдельной вкладкой (Durger King: каталог → карточка → набор).
+        // Оплата Stars и выдача entitlement — в 0.9.9, здесь только каталог, цены и бесплатные альтернативы.
+        const all = employeesData();
+        return sendJson(res, 200, {
+          team: { id: "team", title: "Команда", does: "Все платные сотрудники и повышенные лимиты", price_usd: 49, kind: "team" },
+          products: all.filter((e) => e.tier === "paid").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command, price_usd: e.price_usd, kind: "employee" })),
+          free: all.filter((e) => e.tier === "free").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command })),
+        });
+      }
       if (url.pathname === "/api/me/staff" && req.method === "GET") {
         return sendJson(res, 200, { catalog: STAFF_CATALOG, presets: STAFF_PRESETS, limits: STAFF_LIMITS, settings: getAccountStaff(acct.account.id) });
       }

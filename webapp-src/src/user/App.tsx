@@ -10,13 +10,15 @@ interface Member { tg_user_id: number; role: string; status: string; first_name?
 interface OnboardingStep { id: string; title: string; done: boolean; hint: string; }
 interface UserDash { name: string; personal: Personal | null; employees_count: number; account?: AccountInfo; accounts?: AccountInfo[]; clients_count?: number; groups?: Array<{ chat_id: number }>; onboarding?: { done: number; total: number; steps: OnboardingStep[] }; }
 interface Emp { id: string; username: string; title: string; does: string; command: string; tier?: 'free' | 'paid'; price_usd?: number; available?: boolean; }
+interface ShopProduct { id: string; title: string; does: string; command: string; price_usd: number; kind: 'employee' | 'team'; }
+interface ShopData { team: ShopProduct; products: ShopProduct[]; free: Array<{ id: string; title: string; does: string; command: string }>; }
 interface StaffRole { id: string; title: string; does: string; command: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: string; }
 interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 const DOSSIER_LABELS: Record<string, string> = { site: 'сайт', business: 'услуги', region: 'география', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов' };
 interface StaffData { catalog: StaffRole[]; presets: StaffPreset[]; limits: { maxActive: number; maxChain: number }; settings: { preset_id: string; enabled: string[] }; }
 interface Client { id?: number; account_id?: number; chat_id?: number; thread_id?: number; name: string; business: string; region: string; site?: string; contacts?: string; smm_platforms?: string; smm_topics?: string; smm_frequency?: string; tone?: string; notes?: string; completeness?: { filled: number; total: number; missing: string[] }; }
 interface UserSettings { display_name: string; appearance: 'system' | 'light' | 'dark'; language: 'ru' | 'en'; compact_mode: boolean; }
-type Tab = 'home' | 'staff' | 'clients' | 'learn' | 'profile';
+type Tab = 'home' | 'staff' | 'shop' | 'clients' | 'learn' | 'profile';
 const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, smm_platforms: 120, smm_topics: 240, smm_frequency: 80, tone: 80, notes: 1000 } as const;
 const EMPTY_CLIENT: Client = { name: '', business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '' };
 const roleLabel = (r?: string) => r === 'owner' ? 'Владелец аккаунта' : r === 'viewer' ? 'Наблюдатель' : 'Участник команды';
@@ -73,6 +75,10 @@ export function App(props: { authed: boolean }) {
   const [tab, setTab] = useState<Tab>('home');
   const [dash, setDash] = useState<UserDash | null>(null);
   const [employees, setEmployees] = useState<Emp[]>([]);
+  const [shop, setShop] = useState<ShopData | null>(null);
+  const [shopFilter, setShopFilter] = useState<'all' | 'team' | 'paid' | 'free'>('all');
+  const [cart, setCart] = useState<string[]>([]);
+  const [openShop, setOpenShop] = useState('');
   const [clients, setClients] = useState<Client[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [query, setQuery] = useState('');
@@ -101,6 +107,7 @@ export function App(props: { authed: boolean }) {
       setEmployees(e.employees);
       setClients(c.clients);
       setSettings(s.settings);
+      try { setShop(await getJson('/api/me/shop') as ShopData); } catch { setShop(null); }
       try { setAccountInfo(await getJson('/api/me/account') as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }); } catch { setAccountInfo(null); }
       try { const st = await getJson('/api/me/staff') as StaffData; setStaff(st); setStaffEnabled(st.settings.enabled); setStaffPreset(st.settings.preset_id); } catch { setStaff(null); }
       try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
@@ -159,6 +166,10 @@ export function App(props: { authed: boolean }) {
   const dossierField = (label: string, key: keyof typeof DOSSIER_LIMITS, placeholder: string, area = false) => clientForm ? (
     <label className='field' key={key}><span>{label} <em className='counter'>{(clientForm[key] ?? '').length}/{DOSSIER_LIMITS[key]}</em></span>{area ? <textarea value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} /> : <input value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} />}</label>
   ) : null;
+  const shopItems: ShopProduct[] = shop ? [...shop.products, shop.team] : [];
+  const cartTotal = cart.includes('team') ? 49 : shopItems.filter((p) => cart.includes(p.id)).reduce((a, p) => a + p.price_usd, 0);
+  const toggleCart = (id: string) => { haptic('tap'); setCart((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]); };
+  const shopFreeAlt = (id: string) => id === 'copywriter' ? 'Брифёр (/brief) — готовый текст пишешь сам.' : id === 'cluster' ? 'Брифёр (/brief) — ТЗ по теме без семантики.' : 'Брифёр (/brief) — ТЗ на статью, посты по нему пишешь сам.';
   return (
     <div className='app'>
       <header className='topbar'>
@@ -244,6 +255,51 @@ export function App(props: { authed: boolean }) {
             {filtered.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : null}
           </div>
         ) : null}
+        {tab === 'shop' ? (
+          <div>
+            <h2>Магазин</h2>
+            <p className='hint'>Сотрудники по подписке, на месяц. После оплаты они сами появятся во вкладке «Штат».</p>
+            <div className='chip-row'>
+              <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
+              <button className={'chip' + (shopFilter === 'team' ? ' active' : '')} onClick={() => setShopFilter('team')}>Команда $49</button>
+              <button className={'chip' + (shopFilter === 'paid' ? ' active' : '')} onClick={() => setShopFilter('paid')}>Поштучно $19</button>
+              <button className={'chip' + (shopFilter === 'free' ? ' active' : '')} onClick={() => setShopFilter('free')}>Бесплатные</button>
+            </div>
+            {shop ? (
+              <div className='shop-grid'>
+                {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const open = openShop === p.id; const inCart = cart.includes(p.id); return (
+                  <div className='shop-card' key={p.id}>
+                    <button className='emp-row' onClick={() => { haptic('tap'); setOpenShop(open ? '' : p.id); }}>
+                      <span className={'staff-avatar ' + m.grad}><Icon name='star' size={22} /></span>
+                      <span className='emp-copy'><b>{p.title}</b><small>{p.does}</small></span>
+                      <span className='meta-chip warn'>{'$' + p.price_usd + '/мес'}</span>
+                    </button>
+                    {open ? <div className='emp-detail'><p className='result-line'><Icon name='check' size={16} /><span><b>Что входит:</b> все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.</span></p></div> : null}
+                    <button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор — $49/мес'}</button>
+                  </div>
+                ); })}
+                {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const open = openShop === p.id; const inCart = cart.includes(p.id); return (
+                  <div className='shop-card' key={p.id}>
+                    <button className='emp-row' onClick={() => { haptic('tap'); setOpenShop(open ? '' : p.id); }}>
+                      <span className={'staff-avatar ' + m.grad}><Icon name={m.icon} size={22} /></span>
+                      <span className='emp-copy'><b>{p.title}</b><small>{p.does}</small></span>
+                      <span className='meta-chip warn'>{'$' + p.price_usd + '/мес'}</span>
+                    </button>
+                    {open ? <div className='emp-detail'><p className='result-line'><Icon name='check' size={16} /><span><b>Что получишь:</b> {m.result}</span></p><p className='hint'>Бесплатная альтернатива: {shopFreeAlt(p.id)}</p></div> : null}
+                    <button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор — $19/мес'}</button>
+                  </div>
+                ); })}
+                {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => (
+                  <div className='shop-card' key={f.id}>
+                    <span className='emp-copy'><b>{f.title}</b><small>{f.does}</small></span>
+                    <span className='meta-chip'>бесплатно</span>
+                  </div>
+                ))}
+              </div>
+            ) : <div className='empty'>Загружаю каталог…</div>}
+            {cart.length ? <div className='cart-bar'><span><b>{'Мой набор: ' + cart.length}</b><small>{' · $' + cartTotal + '/мес'}</small></span><button className='btn' onClick={() => { setToast('Оплата Stars — в 0.9.9. Набор сохранён: ' + cart.join(', ')); haptic('ok'); }}>{'Оформить подписку · $' + cartTotal + '/мес'}</button></div> : null}
+          </div>
+        ) : null}
         {tab === 'clients' ? (
           <div>
             <h2>Мои клиенты</h2>
@@ -325,6 +381,7 @@ export function App(props: { authed: boolean }) {
       <nav className='tabbar'>
         <button aria-selected={tab === 'home'} onClick={() => { haptic('tap'); setTab('home'); }}><span className='tab-icon'><Icon name='home' /></span><span className='tab-label'>Главная</span></button>
         <button aria-selected={tab === 'staff'} onClick={() => { haptic('tap'); setTab('staff'); }}><span className='tab-icon'><Icon name='team' /></span><span className='tab-label'>Штат</span></button>
+        <button aria-selected={tab === 'shop'} onClick={() => { haptic('tap'); setTab('shop'); }}><span className='tab-icon'><Icon name='star' /></span><span className='tab-label'>Магазин</span></button>
         <button aria-selected={tab === 'clients'} onClick={() => { haptic('tap'); setTab('clients'); }}><span className='tab-icon'><Icon name='folder' /></span><span className='tab-label'>Клиенты</span></button>
         <button aria-selected={tab === 'learn'} onClick={() => { haptic('tap'); setTab('learn'); }}><span className='tab-icon'><Icon name='spark' /></span><span className='tab-label'>Обучение</span></button>
         <button aria-selected={tab === 'profile'} onClick={() => { haptic('tap'); setTab('profile'); }}><span className='tab-icon'><Icon name='user' /></span><span className='tab-label'>Профиль</span></button>

@@ -25,6 +25,7 @@ const mockUser = () => {
     if (path === '/api/me/staff') return { catalog: [{ id: 'analyze', title: 'SEO-аналитик', does: 'Разбор конкурента', command: '/analyze', requires: [], conflicts: [], chain_cost: { seconds: 60, tokens: 8000 }, available: true, tier: 'free' }, { id: 'cluster', title: 'Кластеризатор', does: 'Кластеры ключей', command: '/cluster', requires: [], conflicts: [], chain_cost: { seconds: 70, tokens: 9000 }, available: true, tier: 'free' }, { id: 'brief', title: 'Брифёр', does: 'ТЗ копирайтеру', command: '/brief', requires: [], conflicts: [], chain_cost: { seconds: 90, tokens: 12000 }, available: true, tier: 'free' }, { id: 'smm', title: 'SMM-контент', does: 'Контент-план и посты', command: '/smm', requires: [], conflicts: [], chain_cost: { seconds: 80, tokens: 10000 }, available: true, tier: 'free' }, { id: 'copywriter', title: 'Копирайтер', does: 'Готовый текст по брифу', command: '/write', requires: ['brief'], conflicts: [], chain_cost: { seconds: 120, tokens: 16000 }, available: true, tier: 'paid' }], presets: [{ id: 'seo', title: 'SEO-продвижение', hint: '', enabled: ['analyze', 'cluster', 'brief'], chain: ['analyze', 'cluster', 'brief'], deliverable: 'Разбор сайта, кластеры ключей и ТЗ на главную страницу', requires_dossier: ['site', 'business', 'region'], manager_hint: 'Цель про сайт и поисковый трафик.', goal_example: 'Увеличить звонки с сайта в 2 раза за 2 месяца' }, { id: 'social', title: 'Соцсети', hint: '', enabled: ['smm'], chain: ['smm'], deliverable: 'Контент-план на 2 недели и 3 готовых поста под площадки клиента', requires_dossier: ['smm_platforms', 'smm_topics', 'smm_frequency', 'contacts'], manager_hint: 'Цель — только соцсети.', goal_example: 'Вести Telegram и ВК: план и посты на 2 недели' }], limits: { maxActive: 8, maxChain: 4 }, settings: { preset_id: 'seo', enabled: ['analyze', 'cluster', 'brief'] } } as never;
     if (path === '/api/me/clients/7/staff') return { settings: { preset_id: 'seo', enabled: ['analyze', 'cluster', 'brief'] } } as never;
     if (path === '/api/me/employees') return { employees: [{ id: 'lead', username: 'LeadBot', title: 'Тимлид', does: 'Принимает цели', command: '/goal увеличить заявки' }, { id: 'seo', username: 'SeoBot', title: 'SEO-аналитик', does: 'Анализирует конкурентов', command: '/analyze https://конкурент.ru', tier: 'free', price_usd: 0, available: true }, { id: 'copywriter', username: 'LeadBot', title: 'Копирайтер', does: 'Готовый текст по брифу', command: '/write', tier: 'paid', price_usd: 19, available: true }] } as never;
+    if (path === '/api/me/shop') return { team: { id: 'team', title: 'Команда', does: 'Все платные сотрудники', command: '', price_usd: 49, kind: 'team' }, products: [{ id: 'copywriter', title: 'Копирайтер', does: 'Готовый текст по брифу', command: '/write', price_usd: 19, kind: 'employee' }, { id: 'cluster', title: 'Кластеризатор', does: 'Кластеры ключей', command: '/cluster', price_usd: 19, kind: 'employee' }, { id: 'smm', title: 'SMM-контент', does: 'Контент-план и посты', command: '/smm', price_usd: 19, kind: 'employee' }], free: [{ id: 'brief', title: 'Брифёр', does: 'ТЗ копирайтеру', command: '/brief' }, { id: 'seo', title: 'SEO-аналитик', does: 'Разбор конкурента', command: '/analyze' }] } as never;
     if (path === '/api/me/clients') return { clients: [{ id: 7, account_id: 1, chat_id: -1001, thread_id: 123, name: 'Клиника Вита', business: 'Стоматология', region: 'Казань', site: 'vita.ru', contacts: '+7 900', smm_platforms: 'Telegram, ВК', smm_topics: 'Советы, кейсы', smm_frequency: '3 раза в неделю', tone: 'деловой', notes: 'моя заметка', completeness: { filled: 7, total: 7, missing: [] } }] } as never;
     if (path === '/api/me/settings') return { settings: { display_name: 'Иван', appearance: 'system', language: 'ru', compact_mode: false } } as never;
     if (path.startsWith('/api/me/activity')) return { days: 7, series: [{ day: '2026-12-01', clients: 0, messages: 0 }, { day: '2026-12-02', clients: 1, messages: 2 }, { day: '2026-12-03', clients: 1, messages: 1 }, { day: '2026-12-04', clients: 0, messages: 0 }, { day: '2026-12-05', clients: 1, messages: 3 }, { day: '2026-12-06', clients: 0, messages: 0 }, { day: '2026-12-07', clients: 1, messages: 1 }], total_messages: 7, active_days: 4 } as never;
@@ -66,6 +67,18 @@ describe('Пульт пользователя', () => {
     fireEvent.click(screen.getByRole('button', { name: /Копирайтер/ }));
     expect(screen.getByText(/тарифе «Команда»/)).toBeTruthy();
     expect(screen.getByText(/Бесплатная альтернатива/)).toBeTruthy();
+  });
+
+  it('магазин: отдельная вкладка, витрина и набор по Durger King', async () => {
+    mockUser();
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Магазин' }));
+    expect(await screen.findByText('Команда')).toBeTruthy();
+    expect(screen.getAllByText('$19/мес').length).toBeGreaterThan(0);
+    expect(screen.getByText('Бесплатные')).toBeTruthy();
+    fireEvent.click(screen.getAllByRole('button', { name: /В набор — \$19\/мес/ })[0]);
+    expect(await screen.findByText(/Мой набор: 1/)).toBeTruthy();
+    expect(screen.getByText(/Оформить подписку · \$19\/мес/)).toBeTruthy();
   });
 
   it('клиент открывается формой досье со своими полями', async () => {
