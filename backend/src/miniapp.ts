@@ -8,7 +8,8 @@ import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
 import { loadArmy, loadEmployees } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, type ClientDossier } from "./clients.ts";
-import { loadAccess } from "./access.ts";
+import { loadAccess, listEntitlements } from "./access.ts";
+import { createShopInvoiceLink, SHOP_STARS } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
 import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
 import { accountTokenUsage } from "./rate.ts";
@@ -446,14 +447,25 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command, tier, price_usd, available }) => ({ id, username, title, does, command, tier, price_usd, available })) });
       }
       if (url.pathname === "/api/me/shop" && req.method === "GET") {
-        // 0.9.8: витрина магазина отдельной вкладкой (Durger King: каталог → карточка → набор).
-        // Оплата Stars и выдача entitlement — в 0.9.9, здесь только каталог, цены и бесплатные альтернативы.
+        // 0.9.9: витрина + мои подписки. Оплата — POST /api/me/shop/invoice, подтверждение — из бота.
         const all = employeesData();
         return sendJson(res, 200, {
-          team: { id: "team", title: "Команда", does: "Все платные сотрудники и повышенные лимиты", price_usd: 49, kind: "team" },
-          products: all.filter((e) => e.tier === "paid").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command, price_usd: e.price_usd, kind: "employee" })),
+          team: { id: "team", title: "Команда", does: "Все платные сотрудники и повышенные лимиты", price_usd: 49, stars: SHOP_STARS.team, kind: "team" },
+          products: all.filter((e) => e.tier === "paid").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command, price_usd: e.price_usd, stars: SHOP_STARS.employee, kind: "employee" })),
           free: all.filter((e) => e.tier === "free").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command })),
+          entitlements: listEntitlements(acct.account.id).map((en) => ({ kind: en.kind, employee_id: en.employee_id, expires_at: en.expires_at, status: en.status })),
         });
+      }
+      if (url.pathname === "/api/me/shop/invoice" && req.method === "POST") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не покупает подписки" });
+        try {
+          const body = await readJsonBody(req);
+          const productId = String(body.product_id ?? body.id ?? "");
+          const invoice = await createShopInvoiceLink(acct.account.id, user.id, productId);
+          return sendJson(res, 200, { invoice_link: invoice.invoice_link, stars: invoice.stars, price_usd: invoice.price_usd, kind: invoice.kind, employee_id: invoice.employee_id, title: invoice.title });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
       }
       if (url.pathname === "/api/me/staff" && req.method === "GET") {
         return sendJson(res, 200, { catalog: STAFF_CATALOG, presets: STAFF_PRESETS, limits: STAFF_LIMITS, settings: getAccountStaff(acct.account.id) });

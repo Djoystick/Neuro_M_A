@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson } from '../shared/api';
+import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson, openInvoiceLink } from '../shared/api';
 import { Icon, type IconName } from '../shared/icons';
 import { ActivityChart, UsageRing } from './ActivityChart';
 import type { PersonalActivity } from '../shared/types';
@@ -10,8 +10,8 @@ interface Member { tg_user_id: number; role: string; status: string; first_name?
 interface OnboardingStep { id: string; title: string; done: boolean; hint: string; }
 interface UserDash { name: string; personal: Personal | null; employees_count: number; account?: AccountInfo; accounts?: AccountInfo[]; clients_count?: number; groups?: Array<{ chat_id: number }>; onboarding?: { done: number; total: number; steps: OnboardingStep[] }; }
 interface Emp { id: string; username: string; title: string; does: string; command: string; tier?: 'free' | 'paid'; price_usd?: number; available?: boolean; }
-interface ShopProduct { id: string; title: string; does: string; command: string; price_usd: number; kind: 'employee' | 'team'; }
-interface ShopData { team: ShopProduct; products: ShopProduct[]; free: Array<{ id: string; title: string; does: string; command: string }>; }
+interface ShopProduct { id: string; title: string; does: string; command: string; price_usd: number; stars?: number; kind: 'employee' | 'team'; }
+interface ShopData { team: ShopProduct; products: ShopProduct[]; free: Array<{ id: string; title: string; does: string; command: string }>; entitlements?: Array<{ kind: string; employee_id: string | null; expires_at: number; status: string }>; }
 interface StaffRole { id: string; title: string; does: string; command: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: string; }
 interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 const DOSSIER_LABELS: Record<string, string> = { site: 'сайт', business: 'услуги', region: 'география', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов' };
@@ -79,6 +79,7 @@ export function App(props: { authed: boolean }) {
   const [shopFilter, setShopFilter] = useState<'all' | 'team' | 'paid' | 'free'>('all');
   const [cart, setCart] = useState<string[]>([]);
   const [openShop, setOpenShop] = useState('');
+  const [paying, setPaying] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [query, setQuery] = useState('');
@@ -169,6 +170,19 @@ export function App(props: { authed: boolean }) {
   const shopItems: ShopProduct[] = shop ? [...shop.products, shop.team] : [];
   const cartTotal = cart.includes('team') ? 49 : shopItems.filter((p) => cart.includes(p.id)).reduce((a, p) => a + p.price_usd, 0);
   const toggleCart = (id: string) => { haptic('tap'); setCart((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]); };
+  const checkout = async () => {
+    if (!cart.length || paying) return;
+    if (cart.length > 1 && !cart.includes('team')) { setToast('Оплата — по одному сотруднику: убери лишнее из набора или возьми «Команду» за $49/мес'); haptic('error'); return; }
+    const productId = cart.includes('team') ? 'team' : cart[0];
+    setPaying(true);
+    try {
+      const inv = await postJson('/api/me/shop/invoice', { product_id: productId }) as { invoice_link: string; stars: number };
+      const status = await openInvoiceLink(inv.invoice_link);
+      if (status === 'paid') { setToast('Оплачено: сотрудник уже в Штате'); haptic('ok'); setCart([]); await load(); }
+      else if (status === 'cancelled') { setToast('Оплата отменена — набор сохранён'); }
+      else { setToast('Счёт открыт в Telegram: оплати Stars, сотрудник появится в Штате'); setCart([]); }
+    } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setPaying(false); }
+  };
   const shopFreeAlt = (id: string) => id === 'copywriter' ? 'Брифёр (/brief) — готовый текст пишешь сам.' : id === 'cluster' ? 'Брифёр (/brief) — ТЗ по теме без семантики.' : 'Брифёр (/brief) — ТЗ на статью, посты по нему пишешь сам.';
   return (
     <div className='app'>
@@ -259,6 +273,7 @@ export function App(props: { authed: boolean }) {
           <div>
             <h2>Магазин</h2>
             <p className='hint'>Сотрудники по подписке, на месяц. После оплаты они сами появятся во вкладке «Штат».</p>
+            {shop?.entitlements?.length ? <div className='intro-card'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
             <div className='chip-row'>
               <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
               <button className={'chip' + (shopFilter === 'team' ? ' active' : '')} onClick={() => setShopFilter('team')}>Команда $49</button>
@@ -297,7 +312,7 @@ export function App(props: { authed: boolean }) {
                 ))}
               </div>
             ) : <div className='empty'>Загружаю каталог…</div>}
-            {cart.length ? <div className='cart-bar'><span><b>{'Мой набор: ' + cart.length}</b><small>{' · $' + cartTotal + '/мес'}</small></span><button className='btn' onClick={() => { setToast('Оплата Stars — в 0.9.9. Набор сохранён: ' + cart.join(', ')); haptic('ok'); }}>{'Оформить подписку · $' + cartTotal + '/мес'}</button></div> : null}
+            {cart.length ? <div className='cart-bar'><span><b>{'Мой набор: ' + cart.length}</b><small>{' · $' + cartTotal + '/мес'}</small></span><button className='btn' disabled={paying} onClick={() => void checkout()}>{paying ? 'Открываю счёт…' : 'Оформить подписку · $' + cartTotal + '/мес'}</button></div> : null}
           </div>
         ) : null}
         {tab === 'clients' ? (

@@ -12,6 +12,8 @@ type TgWebApp = {
   HapticFeedback?: { impactOccurred?: (s: string) => void; notificationOccurred?: (t: string) => void };
   BackButton?: { hide?: () => void; show?: () => void };
   setHeaderColor?: (c: string) => void;
+  openInvoice?: (url: string, callback?: (status: string) => void) => void;
+  openTelegramLink?: (url: string) => void;
 };
 
 export function tg(): TgWebApp | undefined {
@@ -27,6 +29,16 @@ export function haptic(kind: "tap" | "ok" | "error" = "tap"): void {
   } catch {
     // гептика не критична
   }
+}
+
+export function openInvoiceLink(url: string): Promise<string> {
+  return new Promise((resolve) => {
+    const w = tg();
+    if (w?.openInvoice) { w.openInvoice(url, (status: string) => resolve(status)); return; }
+    if (w?.openTelegramLink) { w.openTelegramLink(url); resolve('opened'); return; }
+    window.open(url, '_blank');
+    resolve('opened');
+  });
 }
 
 export function sessionToken(): string | null {

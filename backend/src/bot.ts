@@ -11,6 +11,7 @@ import { slotsOverview } from "./llm.ts";
 import { mdToTelegramHtml } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse } from "./access.ts";
+import { activateShopPayment } from "./payments.ts";
 import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { resolveBotAccount, type TgUserLike } from "./accounts.ts";
@@ -135,6 +136,31 @@ async function sendPult(ctx: Context, isPrivate: boolean): Promise<void> {
 
 export function createBot(def: BotDef, token: string): Bot {
   const bot = new Bot(token);
+
+  // 0.9.9: оплата Stars — только Тимлид. pre_checkout подтверждаем всегда: цена фиксирована на сервере.
+  bot.on("pre_checkout_query", async (ctx) => {
+    if (def.id !== "lead") return;
+    try { await ctx.answerPreCheckoutQuery(true); } catch (e) { console.error(`[pay] pre_checkout: ${(e as Error).message}`); }
+  });
+
+  bot.on("message:successful_payment", async (ctx) => {
+    if (def.id !== "lead") return;
+    const pay = ctx.message.successful_payment;
+    if (!pay) return;
+    try {
+      const res = await activateShopPayment(pay.invoice_payload, pay.telegram_payment_charge_id);
+      await ctx.reply(`✅ Оплата получена: ${res.title} — на месяц, до ${new Date(res.expires_at).toLocaleDateString("ru-RU")}. Сотрудник уже в Штате: открой пульт → Штат.`);
+    } catch (e) {
+      console.error(`[pay] successful_payment: ${(e as Error).message}`);
+      await ctx.reply("⚠️ Оплата прошла, но доступ не открылся автоматически. Напиши владельцу — проверим по чеку.");
+    }
+  });
+
+  bot.on("message:refunded_payment", async (ctx) => {
+    if (def.id !== "lead") return;
+    console.warn(`[pay] refund: ${ctx.message.refunded_payment?.telegram_payment_charge_id ?? "?"}`);
+    await ctx.reply("↩️ Возврат Stars получен. Подписка будет отозвана, сотрудник вернётся в Магазин.");
+  });
 
   bot.on("message", async (ctx) => {
     const text = ctx.message.text ?? "";
