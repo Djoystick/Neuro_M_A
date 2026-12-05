@@ -66,10 +66,15 @@ test("пользователь: dashboard без версии, моделей и
   assert.ok(r.json.personal);
 });
 
-test("пользователь: сотрудники без слотов и тарифов", async () => {
+test("пользователь: сотрудники без слотов, но с tier и ценой (preview-магазин)", async () => {
   const r = await call("/api/me/employees", userToken);
   assert.equal(r.status, 200);
-  for (const e of r.json.employees) for (const k of ["slot", "tier", "price_usd"]) assert.equal(k in e, false, k);
+  for (const e of r.json.employees) {
+    assert.equal("slot" in e, false, "slot");
+    assert.equal("tier" in e, true, "tier");
+    assert.equal("price_usd" in e, true, "price_usd");
+    assert.equal("available" in e, true, "available");
+  }
 });
 
 test("пользователь: чужие клиенты не видны", async () => {

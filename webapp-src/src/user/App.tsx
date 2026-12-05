@@ -9,7 +9,7 @@ interface AccountInfo { id: number; name: string; plan: string; role: string; }
 interface Member { tg_user_id: number; role: string; status: string; first_name?: string | null; username?: string | null; }
 interface OnboardingStep { id: string; title: string; done: boolean; hint: string; }
 interface UserDash { name: string; personal: Personal | null; employees_count: number; account?: AccountInfo; accounts?: AccountInfo[]; clients_count?: number; groups?: Array<{ chat_id: number }>; onboarding?: { done: number; total: number; steps: OnboardingStep[] }; }
-interface Emp { id: string; username: string; title: string; does: string; command: string; }
+interface Emp { id: string; username: string; title: string; does: string; command: string; tier?: 'free' | 'paid'; price_usd?: number; available?: boolean; }
 interface StaffRole { id: string; title: string; does: string; command: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: string; }
 interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 const DOSSIER_LABELS: Record<string, string> = { site: 'сайт', business: 'услуги', region: 'география', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов' };
@@ -23,6 +23,7 @@ const roleLabel = (r?: string) => r === 'owner' ? 'Владелец аккаун
 
 const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: string }> = [
   { match: /тимлид|lead|goal/i, icon: 'target', grad: 'g1', result: 'План работ по цели и собранный отчёт штата' },
+  { match: /копирайт|copywriter|write/i, icon: 'pen', grad: 'g3', result: 'Готовый текст страницы по ТЗ Брифёра: заголовки, блоки услуг, FAQ и призыв к действию' },
   { match: /бриф|brief/i, icon: 'pen', grad: 'g2', result: 'Готовое ТЗ копирайтеру: структура, ключи и требования' },
   { match: /seo|аналит|analyze/i, icon: 'search', grad: 'g3', result: 'Разбор конкурента: мета, заголовки и точки роста' },
   { match: /кластер|cluster/i, icon: 'layers', grad: 'g4', result: 'Кластеры ключей по интенту и структура страниц' },
@@ -225,12 +226,14 @@ export function App(props: { authed: boolean }) {
                     <button className='emp-row' aria-expanded={open} onClick={() => { haptic('tap'); setOpenEmp(open ? '' : e.id); }}>
                       <span className={'staff-avatar ' + m.grad}><Icon name={m.icon} size={22} /></span>
                       <span className='emp-copy'><b>{e.title}</b><small>{e.does}</small></span>
+                      {e.tier ? <span className={'meta-chip' + (e.tier === 'paid' ? ' warn' : '')}>{e.tier === 'paid' ? '$' + (e.price_usd ?? 19) + '/мес' : 'бесплатно'}</span> : null}
                       <span className='cmd-chip'>{e.command.split(' ')[0]}</span>
                       <span className='chev'><Icon name='chevron' size={18} /></span>
                     </button>
                     {open ? (
                       <div className='emp-detail'>
                         <p className='result-line'><Icon name='check' size={16} /><span><b>Что получишь:</b> {m.result}</span></p>
+                        {e.tier === 'paid' ? <div className='intro-card'><b>Платный сотрудник: ${e.price_usd ?? 19}/мес</b><p className='hint'>Или весь платный штат в тарифе «Команда» — $49/мес. Оплата прямо в пульте появится в версии 1.0, сейчас доступ открывает владелец проекта.</p><p className='hint'>Бесплатная альтернатива: Брифёр (/brief) — готовое ТЗ, по которому текст можно написать самому.</p></div> : null}
                         <div className='cmd-box'><code>{e.command}</code><button className='copy-btn' onClick={() => void copy(e.command.split(',')[0].trim())}><Icon name='copy' size={15} /> Копировать</button></div>
                       </div>
                     ) : null}

@@ -441,8 +441,9 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         });
       }
       if (url.pathname === "/api/me/employees" && req.method === "GET") {
-        // Карточки без слотов, тарифов и технических статусов.
-        return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command }) => ({ id, username, title, does, command })) });
+        // Карточки без слотов и технических статусов. 0.9.5 preview-магазин: tier, цена и доступность нужны витрине
+        // (что бесплатно, что платно и сколько стоит). Invoice, Stars и entitlement не выдаются — это 1.0.
+        return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command, tier, price_usd, available }) => ({ id, username, title, does, command, tier, price_usd, available })) });
       }
       if (url.pathname === "/api/me/staff" && req.method === "GET") {
         return sendJson(res, 200, { catalog: STAFF_CATALOG, presets: STAFF_PRESETS, limits: STAFF_LIMITS, settings: getAccountStaff(acct.account.id) });
