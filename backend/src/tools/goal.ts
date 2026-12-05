@@ -5,6 +5,7 @@ import { COMMANDS } from "../router.ts";
 import type { CommandResult } from "../router.ts";
 import { allow } from "../rate.ts";
 import { getSettings, limitOrInfinity } from "../settings.ts";
+import { canUsePaidEmployee } from "../access.ts";
 
 /** Дневной лимит делегирований: из настроек пульта, 0 — без ограничения. */
 function goalLimitPerDay(): number {
@@ -12,7 +13,7 @@ function goalLimitPerDay(): number {
 }
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext, getClientSite, getClientByKey } from "../clients.ts";
-import { getAccountStaff, getClientStaff, validatePlan, staffPreset, applyPresetChain } from "../staff.ts";
+import { getAccountStaff, getClientStaff, validatePlan, staffPreset, staffRole, applyPresetChain } from "../staff.ts";
 import { getThread, type ThreadContext } from "../context.ts";
 import { stripInventedUrls } from "../cleanup.ts";
 import { loadSkill } from "../skills.ts";
@@ -122,7 +123,9 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   // Валидатор цепочки: только включённые в состав сотрудники, максимум 4 шага,
   // зависимости — кодом, а не надеждой на план менеджера.
   const _enabled = _staffSettings.enabled;
-  const _checked = validatePlan(applyPresetChain(plan, _staffSettings.preset_id), _enabled);
+  const _paidDropped: string[] = [];
+  const _accessibleEnabled = _enabled.filter((id) => { const role = staffRole(id); if (!role || role.tier !== "paid") return true; const ok = canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0, id); if (!ok) _paidDropped.push(role.title); return ok; });
+  const _checked = validatePlan(applyPresetChain(plan, _staffSettings.preset_id), _accessibleEnabled);
   if (!_checked.ok) console.warn(`[goal] план скорректирован: ${_checked.errors.join("; ")}`);
   plan = _checked.plan;
   console.log(`[goal] цепочка: ${plan.map((p) => p.employee).join(' -> ')} оценка ~${_checked.estimate.seconds} с, ${_checked.estimate.tokens} токенов`);
@@ -241,6 +244,7 @@ ${digest}`,
     ...(executive ? [`📌 Резюме менеджера\n${executive}`, ""] : []),
     ...chatSections.map((s) => s.split("\n").slice(0, 80).join("\n")),
     "",
+    ...(_paidDropped.length ? [`🛒 В Магазине подняли бы результат: ${_paidDropped.join(', ')} — $19/мес каждый или весь штат в тарифе «Команда» ($49/мес).`, ''] : []),
     `👤 Проверь и отредактируй перед отправкой клиенту (HITL 0–1).`,
     `📎 Полный визуальный отчёт прилагается (карточкой в личке, файлом в группе).`,
   ].join("\n");

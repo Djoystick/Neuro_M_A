@@ -303,9 +303,9 @@ const EMPLOYEE_CARDS: Record<string, { title: string; does: string; command: str
 
 function employeesData() {
   const army = loadArmy();
-  const cards = army.bots.map((b) => ({ id: b.id, username: b.username, title: EMPLOYEE_CARDS[b.id]?.title ?? b.id, does: EMPLOYEE_CARDS[b.id]?.does ?? "", command: EMPLOYEE_CARDS[b.id]?.command ?? b.commands.map((c) => "/" + c).join(", "), slot: b.role, tier: "free", price_usd: 0, available: true }));
+  const cards = army.bots.map((b) => ({ id: b.id, username: b.username, title: EMPLOYEE_CARDS[b.id]?.title ?? b.id, does: EMPLOYEE_CARDS[b.id]?.does ?? "", command: EMPLOYEE_CARDS[b.id]?.command ?? b.commands.map((c) => "/" + c).join(", "), slot: b.role, tier: b.id === "cluster" ? "paid" : "free", price_usd: b.id === "cluster" ? 19 : 0, available: true }));
   // SMM — виртуальный сотрудник каталога staff.ts: работает через Тимлида, отдельного Telegram-бота нет.
-  cards.push({ id: "smm", username: army.bots.find((b) => b.id === "lead")?.username ?? "NeuroMarketLeadBot", title: "SMM-контент", does: "Контент-план и готовые посты под площадки клиента", command: "/smm", slot: "writing", tier: "free", price_usd: 0, available: true });
+  cards.push({ id: "smm", username: army.bots.find((b) => b.id === "lead")?.username ?? "NeuroMarketLeadBot", title: "SMM-контент", does: "Контент-план и готовые посты под площадки клиента", command: "/smm", slot: "writing", tier: "paid", price_usd: 19, available: true });
   // Копирайтер — виртуальный платный сотрудник каталога staff.ts: работает через Тимлида, отдельного Telegram-бота нет.
   cards.push({ id: "copywriter", username: army.bots.find((b) => b.id === "lead")?.username ?? "NeuroMarketLeadBot", title: "Копирайтер", does: "Готовый текст по брифу: статья, лендинг, карточка товара", command: "/write", slot: "writing", tier: "paid", price_usd: 19, available: true });
   return cards;

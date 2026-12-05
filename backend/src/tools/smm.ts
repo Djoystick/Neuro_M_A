@@ -1,6 +1,7 @@
 // SMM-контент (/smm) — виртуальный сотрудник каталога staff.ts, а не отдельный Telegram-бот.
 // Контент-план и готовые посты под площадки клиента из досье; факты — только из досье и материалов цепочки.
 import { chat } from "../llm.ts";
+import { canUsePaidEmployee } from "../access.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
@@ -23,6 +24,9 @@ const smmSystem = (): string => loadSkill("smm-content") || `Ты — SMM-спе
 
 export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
   const arg = topic.trim();
+  if (!canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0, "smm")) {
+    return "📱 SMM-контент — платный сотрудник: $19/мес или весь штат в тарифе «Команда» ($49/мес). Откроется после оплаты в Магазине пульта. Бесплатная альтернатива: Брифёр (/brief) — ТЗ на статью, посты по нему можно написать самому.";
+  }
   const prompt = `${getClientContext(ctx)}${arg ? `Задача: ${arg}` : "Задача: контент-план и первые посты для этого клиента по его досье."}`;
   const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 1700, temperature: 0.6 });
   const cleaned = markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(raw)), prompt), prompt);

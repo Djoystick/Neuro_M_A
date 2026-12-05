@@ -133,6 +133,19 @@ export function getDb(): any {
       thread_id INTEGER,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS entitlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      employee_id TEXT,
+      starts_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
+      telegram_payment_charge_id TEXT,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_entitlements_account ON entitlements(account_id, employee_id, expires_at);
   `);
   migrateAccounts(db);
   migrateClientsJson();

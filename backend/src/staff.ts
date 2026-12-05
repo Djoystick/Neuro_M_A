@@ -26,9 +26,9 @@ export interface StaffRole {
 
 export const STAFF_CATALOG: StaffRole[] = [
   { id: "analyze", title: "SEO-аналитик", does: "Разбор страницы конкурента: мета, заголовки, рекомендации", command: "/analyze", slot: "research", requires: [], conflicts: [], chain_cost: { seconds: 60, tokens: 8000 }, available: true, tier: "free" },
-  { id: "cluster", title: "Кластеризатор", does: "Кластеры ключей по интенту и структура страниц", command: "/cluster", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 70, tokens: 9000 }, available: true, tier: "free" },
+  { id: "cluster", title: "Кластеризатор", does: "Кластеры ключей по интенту и структура страниц", command: "/cluster", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 70, tokens: 9000 }, available: true, tier: "paid" },
   { id: "brief", title: "Брифёр", does: "Готовое ТЗ копирайтеру по теме или товару", command: "/brief", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 90, tokens: 12000 }, available: true, tier: "free" },
-  { id: "smm", title: "SMM-контент", does: "Контент-план и посты под площадки клиента: рубрики, хуки, CTA", command: "/smm", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 80, tokens: 10000 }, available: true, tier: "free" },
+  { id: "smm", title: "SMM-контент", does: "Контент-план и посты под площадки клиента: рубрики, хуки, CTA", command: "/smm", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 80, tokens: 10000 }, available: true, tier: "paid" },
   { id: "copywriter", title: "Копирайтер", does: "Готовый текст по брифу: статья, лендинг, карточка товара", command: "/write", slot: "writing", requires: ["brief"], conflicts: [], chain_cost: { seconds: 120, tokens: 16000 }, available: true, tier: "paid" },
 ];
 
@@ -82,8 +82,8 @@ export function staffRole(id: string): StaffRole | undefined {
 }
 
 export function defaultEnabled(): string[] {
-  // Дефолт сохраняет текущее поведение прода: три проверенных исполнителя.
-  return ["analyze", "cluster", "brief"];
+  // 0.9.7: free-ядро — analyze + brief; cluster и smm ушли в paid.
+  return ["analyze", "brief"];
 }
 
 export interface SelectionCheck { ok: boolean; errors: string[]; warnings: string[]; enabled: string[]; }
@@ -155,7 +155,7 @@ function writeStaff(scope: "account" | "client", accountId: number, clientId: nu
 }
 
 export function getAccountStaff(accountId: number): StaffSettings {
-  return readStaff("account", accountId, 0) ?? { preset_id: "seo", enabled: defaultEnabled() };
+  return readStaff("account", accountId, 0) ?? { preset_id: "audit", enabled: defaultEnabled() };
 }
 
 export function setAccountStaff(accountId: number, presetId: string, enabled: string[]): StaffSettings {

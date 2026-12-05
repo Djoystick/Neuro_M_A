@@ -2,6 +2,7 @@
 // Качество проверяется кодом: потерянные и разрезанные ключи, неподтверждённые атрибуты
 // («круглосуточно» без досье) ловятся программно и чинятся одним ремонтным вызовом.
 import { chat } from "../llm.ts";
+import { canUsePaidEmployee } from "../access.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext } from "../clients.ts";
@@ -91,6 +92,9 @@ export function ensureClusterTableSeparator(text: string): string {
 export async function runCluster(ctx: ThreadContext, input: string): Promise<CommandResult> {
   if (!input.trim()) {
     return { text: "Формат: /cluster <тема> или /cluster ключ1, ключ2, ключ3\nПример: /cluster беговые кроссовки" };
+  }
+  if (!canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0, "cluster")) {
+    return { text: "🗂 Кластеризатор — платный сотрудник: $19/мес или весь штат в тарифе «Команда» ($49/мес). Откроется после оплаты в Магазине пульта. Бесплатная альтернатива: Брифёр (/brief) — готовое ТЗ по вашей теме без семантики." };
   }
   const clientContext = getClientContext(ctx);
   let raw = await chat("writing", clusterSystem(), clientContext + input.trim(), {

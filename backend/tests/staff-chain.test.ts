@@ -8,10 +8,10 @@ for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(TEST_DB + suffix, 
 process.env.APP_DB_PATH = TEST_DB;
 const { validateStaffSelection, validatePlan, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, STAFF_LIMITS, STAFF_PRESETS, applyPresetChain } = await import('../src/staff.ts');
 
-test('состав: дефолт — SEO-пресет, три проверенных исполнителя', () => {
+test('состав: дефолт — аудит-пресет, free-ядро из двух исполнителей', () => {
   const s = getAccountStaff(1);
-  assert.equal(s.preset_id, 'seo');
-  assert.deepEqual(s.enabled, ['analyze', 'cluster', 'brief']);
+  assert.equal(s.preset_id, 'audit');
+  assert.deepEqual(s.enabled, ['analyze', 'brief']);
 });
 
 test('состав: копирайтер доступен как платный сотрудник, неизвестные отклоняются', () => {
