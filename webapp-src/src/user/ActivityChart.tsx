@@ -18,9 +18,9 @@ export function UsageRing({ used, limit }: { used: number; limit: number }) {
       <svg width='92' height='92' viewBox='0 0 92 92' aria-hidden='true'>
         <defs>
           <linearGradient id='ringGrad' x1='0' y1='0' x2='1' y2='1'>
-            <stop offset='0%' stopColor='#ff5f8f' />
-            <stop offset='55%' stopColor='#ff7a59' />
-            <stop offset='100%' stopColor='#ffb25e' />
+            <stop offset='0%' stopColor='#7546f6' />
+            <stop offset='55%' stopColor='#9877e3' />
+            <stop offset='100%' stopColor='#c4afff' />
           </linearGradient>
         </defs>
         <circle className='ring-track' cx='46' cy='46' r={r} />
@@ -66,12 +66,12 @@ export function ActivityChart({ data }: { data: PersonalActivity | null }) {
       <svg className='activity-svg' viewBox={'0 0 ' + w + ' ' + h} preserveAspectRatio='none' role='img' aria-label={'График команд по дням, всего ' + data.total_messages}>
         <defs>
           <linearGradient id='areaGrad' x1='0' y1='0' x2='0' y2='1'>
-            <stop offset='0%' stopColor='#ff5f8f' stopOpacity='0.45' />
-            <stop offset='100%' stopColor='#ff5f8f' stopOpacity='0.02' />
+            <stop offset='0%' stopColor='#7546f6' stopOpacity='0.45' />
+            <stop offset='100%' stopColor='#7546f6' stopOpacity='0.02' />
           </linearGradient>
           <linearGradient id='lineGrad' x1='0' y1='0' x2='1' y2='0'>
-            <stop offset='0%' stopColor='#ff5f8f' />
-            <stop offset='100%' stopColor='#ffb25e' />
+            <stop offset='0%' stopColor='#7546f6' />
+            <stop offset='100%' stopColor='#c4afff' />
           </linearGradient>
         </defs>
         <polygon className='area-fill' points={area} fill='url(#areaGrad)' />

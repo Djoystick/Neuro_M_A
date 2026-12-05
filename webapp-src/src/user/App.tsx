@@ -122,13 +122,18 @@ export function App(props: { authed: boolean }) {
             <section className='hero'>
               <div className='hero-row'>
                 <div>
-                  <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
+                  <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}, <span className='serif-accent'>штат на связи</span></h2>
                   <p className='hint'>Что нужно сделать? Выбери действие — штат сделает остальное.</p>
                   <p className='hero-status'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
                 </div>
                 <UsageRing used={used} limit={limit} />
               </div>
             </section>
+            <div className='stats-row'>
+              <div className='stat-card'><span className='stat-num'>{activity ? activity.total_messages : '—'}</span><span className='stat-label'>команд за 7 дней</span></div>
+              <div className='stat-card'><span className='stat-num'>{activity ? activity.active_days : '—'}</span><span className='stat-label'>активных дней</span></div>
+              <div className='stat-card'><span className='stat-num'>{clientGroups.length}</span><span className='stat-label'>клиентов</span></div>
+            </div>
             <ActivityChart data={activity} />
             <div className='action-grid'>
               <button className='action-btn primary' onClick={() => { haptic('tap'); setShowGoal(!showGoal); }}><span className='action-icon'><Icon name='target' /></span><span className='action-copy'><b>Поставить цель</b><small>Например: больше заявок с сайта</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
