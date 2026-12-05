@@ -5,7 +5,16 @@ export interface PersonalUsage {
   left: number;
   goal_limit: number;
   brief_limit: number;
+  tokens_today?: number;
+  tokens_month?: number;
+  tokens_daily_limit?: number;
+  tokens_monthly_limit?: number;
 }
+
+export interface AccountInfo { id: number; name: string; plan: string; role: string; }
+export interface AccountMember { tg_user_id: number; role: string; status: string; first_name?: string | null; username?: string | null; }
+export interface OnboardingStep { id: string; title: string; done: boolean; hint: string; }
+export interface Onboarding { done: number; total: number; steps: OnboardingStep[]; }
 
 export interface Dashboard {
   scope: "owner" | "user";
@@ -22,13 +31,20 @@ export interface Dashboard {
 }
 
 export interface ClientRow {
+  id?: number;
+  account_id?: number;
+  account_name?: string;
+  chat_id?: number;
   thread_id: number;
   name: string;
   business: string;
   region: string;
+  site?: string;
+  contacts?: string;
   updated_at: string;
   tone?: string;
   notes?: string;
+  completeness?: { filled: number; total: number; missing: string[] };
 }
 
 export interface Employee {

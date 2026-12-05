@@ -1,15 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getJson, haptic, loginWithCode, putJson } from '../shared/api';
+import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson } from '../shared/api';
 import { Icon, type IconName } from '../shared/icons';
 import { ActivityChart, UsageRing } from './ActivityChart';
 import type { PersonalActivity } from '../shared/types';
 
-interface Personal { used_today: number; limit: number; left: number; goal_limit: number; brief_limit: number; }
-interface UserDash { name: string; personal: Personal | null; employees_count: number; }
+interface Personal { used_today: number; limit: number; left: number; goal_limit: number; brief_limit: number; tokens_today?: number; tokens_month?: number; tokens_daily_limit?: number; tokens_monthly_limit?: number; }
+interface AccountInfo { id: number; name: string; plan: string; role: string; }
+interface Member { tg_user_id: number; role: string; status: string; first_name?: string | null; username?: string | null; }
+interface OnboardingStep { id: string; title: string; done: boolean; hint: string; }
+interface UserDash { name: string; personal: Personal | null; employees_count: number; account?: AccountInfo; accounts?: AccountInfo[]; clients_count?: number; groups?: Array<{ chat_id: number }>; onboarding?: { done: number; total: number; steps: OnboardingStep[] }; }
 interface Emp { id: string; username: string; title: string; does: string; command: string; }
-interface Client { thread_id: number; name: string; business: string; region: string; tone?: string; }
+interface Client { id?: number; account_id?: number; chat_id?: number; thread_id?: number; name: string; business: string; region: string; site?: string; contacts?: string; tone?: string; notes?: string; completeness?: { filled: number; total: number; missing: string[] }; }
 interface UserSettings { display_name: string; appearance: 'system' | 'light' | 'dark'; language: 'ru' | 'en'; compact_mode: boolean; }
-type Tab = 'home' | 'staff' | 'clients' | 'profile';
+type Tab = 'home' | 'staff' | 'clients' | 'learn' | 'profile';
+const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, tone: 80, notes: 1000 } as const;
+const EMPTY_CLIENT: Client = { name: '', business: '', region: '', site: '', contacts: '', tone: 'деловой, на «вы»', notes: '' };
+const roleLabel = (r?: string) => r === 'owner' ? 'Владелец аккаунта' : r === 'viewer' ? 'Наблюдатель' : 'Участник команды';
 
 const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: string }> = [
   { match: /тимлид|lead|goal/i, icon: 'target', grad: 'g1', result: 'План работ по цели и собранный отчёт штата' },
@@ -68,6 +74,9 @@ export function App(props: { authed: boolean }) {
   const [saving, setSaving] = useState(false);
   const [openEmp, setOpenEmp] = useState('');
   const [openClient, setOpenClient] = useState<Client | null>(null);
+  const [clientForm, setClientForm] = useState<Client | null>(null);
+  const [savingClient, setSavingClient] = useState(false);
+  const [accountInfo, setAccountInfo] = useState<{ account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> } | null>(null);
   const [toast, setToast] = useState('');
   const [showGoal, setShowGoal] = useState(false);
   const [activity, setActivity] = useState<PersonalActivity | null>(null);
@@ -81,6 +90,7 @@ export function App(props: { authed: boolean }) {
       setEmployees(e.employees);
       setClients(c.clients);
       setSettings(s.settings);
+      try { setAccountInfo(await getJson('/api/me/account') as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }); } catch { setAccountInfo(null); }
       try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
     } catch (err) {
       setToast((err as Error).message);
@@ -110,6 +120,26 @@ export function App(props: { authed: boolean }) {
     setSaving(true);
     try { await putJson('/api/me/settings', settings); setToast('Настройки сохранены'); haptic('ok'); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSaving(false); }
   };
+  const saveClient = async () => {
+    if (!clientForm || savingClient) return;
+    setSavingClient(true);
+    const payload = { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site ?? '', contacts: clientForm.contacts ?? '', tone: clientForm.tone ?? '', notes: clientForm.notes ?? '' };
+    try {
+      if (clientForm.id) await putJson('/api/me/clients/' + clientForm.id, payload); else await postJson('/api/me/clients', payload);
+      setClientForm(null); setOpenClient(null); setToast('Досье сохранено'); haptic('ok'); await load();
+    } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingClient(false); }
+  };
+  const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', tone: 'деловой, на «вы»', notes: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
+  const removeClient = async () => {
+    if (!clientForm?.id) return;
+    if (!confirm('Удалить клиента «' + clientForm.name + '»? Досье будет удалено безвозвратно.')) return;
+    try { await deleteJson('/api/me/clients/' + clientForm.id); setClientForm(null); setOpenClient(null); setToast('Клиент удалён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); }
+  };
+  const switchAccount = async (id: number) => { try { await putJson('/api/me/account/active', { account_id: id }); setToast('Аккаунт переключён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
+  const toggleMember = async (m: Member) => { try { await putJson('/api/me/account/members/' + m.tg_user_id, { status: m.status === 'disabled' ? 'active' : 'disabled' }); setToast('Участник обновлён'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
+  const dossierField = (label: string, key: keyof typeof DOSSIER_LIMITS, placeholder: string, area = false) => clientForm ? (
+    <label className='field' key={key}><span>{label} <em className='counter'>{(clientForm[key] ?? '').length}/{DOSSIER_LIMITS[key]}</em></span>{area ? <textarea value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} /> : <input value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} />}</label>
+  ) : null;
   return (
     <div className='app'>
       <header className='topbar'>
@@ -195,46 +225,63 @@ export function App(props: { authed: boolean }) {
         {tab === 'clients' ? (
           <div>
             <h2>Мои клиенты</h2>
-            <p className='hint'>Клиент — это тема в группе. Досье помогает штату помнить, чем занимается клиент.</p>
+            <p className='hint'>Клиент — это тема в группе твоего аккаунта. Досье читают все сотрудники: чем точнее поля, тем точнее результат. Чужие аккаунты твоих клиентов не видят.</p>
+            <button className='btn add-client' onClick={() => { haptic('tap'); setClientForm({ ...EMPTY_CLIENT }); }}><Icon name='plus' size={17} /> Добавить клиента</button>
             {clients.length > 3 ? <input className='search' value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} placeholder='Поиск по клиентам…' /> : null}
-            {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе и напиши /client — Тимлид соберёт досье.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
+            {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе — черновик досье появится сам, или добавь клиента кнопкой выше. Группа привязывается командой /bind у Тимлида.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
               <div className='card-list'>
                 {visibleClients.map(({ client: c, count }, i) => (
-                  <button className='emp-row client-row' key={c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); setOpenClient(c); }}>
+                  <button className='emp-row client-row' key={c.id ?? c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); setOpenClient(c); setClientForm({ ...c }); }}>
                     <span className={'staff-avatar g' + ((i % 4) + 1)}>{c.name.slice(0, 1)}</span>
-                    <span className='emp-copy'><b>{c.name}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
+                    <span className='emp-copy'><b>{c.name}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{c.completeness ? <span className='meta-chip'>Досье {c.completeness.filled}/{c.completeness.total}</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
                     <span className='chev'><Icon name='chevron' size={18} /></span>
                   </button>
                 ))}
               </div>
             )}
-            {openClient ? (
-              <div className='sheet' onClick={() => setOpenClient(null)}>
+            {clientForm ? (
+              <div className='sheet' onClick={() => { setClientForm(null); setOpenClient(null); }}>
                 <div className='sheet-card' onClick={(e) => e.stopPropagation()}>
                   <div className='sheet-head'>
-                    <span className='staff-avatar g1'>{openClient.name.slice(0, 1)}</span>
-                    <span><h3>{openClient.name}</h3><small>{clientSubtitle(openClient)}</small></span>
-                    <button className='iconbtn' aria-label='Закрыть' onClick={() => setOpenClient(null)}><Icon name='close' size={18} /></button>
+                    <span className='staff-avatar g1'>{(clientForm.name || 'К').slice(0, 1)}</span>
+                    <span><h3>{clientForm.id ? 'Досье клиента' : 'Новый клиент'}</h3><small>{clientForm.completeness ? 'Заполнено ' + clientForm.completeness.filled + '/' + clientForm.completeness.total + (clientForm.completeness.missing.length ? ' · не хватает: ' + clientForm.completeness.missing.join(', ') : '') : 'Заполни название и услуги — остальное можно позже'}</small></span>
+                    <button className='iconbtn' aria-label='Закрыть' onClick={() => { setClientForm(null); setOpenClient(null); }}><Icon name='close' size={18} /></button>
                   </div>
-                  <dl className='dossier'>
-                    <div><dt>Чем занимается:</dt><dd>{openClient.business && openClient.business !== openClient.name ? openClient.business : 'не указано'}</dd></div>
-                    <div><dt>Регион:</dt><dd>{clientRegion(openClient) || 'не указан'}</dd></div>
-                    {openClient.tone ? <div><dt>Тон общения:</dt><dd>{openClient.tone}</dd></div> : null}
-                  </dl>
-                  <p className='hint'>Досье меняет владелец. Заметил неточность — напиши Тимлиду в теме клиента.</p>
+                  {dossierField('Название', 'name', 'Например: Чек-Горит')}
+                  {dossierField('Чем занимается', 'business', 'Услуги и продукты одной фразой', true)}
+                  {dossierField('География', 'region', 'Город и радиус, например: Алчевск +35 км')}
+                  {dossierField('Сайт', 'site', 'example.ru или https://example.ru')}
+                  {dossierField('Контакты', 'contacts', 'Телефон, почта, мессенджер')}
+                  {dossierField('Тон общения', 'tone', 'деловой, на «вы»')}
+                  {dossierField('Примечания', 'notes', 'Цены, сроки, ограничения — всё, что штат обязан учитывать', true)}
+                  <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
                   <div className='sheet-actions'>
-                    <button className='btn' onClick={() => void copy('/goal увеличить заявки с сайта')}><Icon name='target' size={17} /> Скопировать цель</button>
-                    <button className='btn ghost' onClick={() => setOpenClient(null)}>Закрыть</button>
+                    <button className='btn' disabled={savingClient || !clientForm.name.trim() || !clientForm.business.trim()} onClick={() => void saveClient()}>{savingClient ? 'Сохраняю…' : 'Сохранить'}</button>
+                    <button className='btn ghost' onClick={refillClient}>Заполнить заново</button>
+                    <button className='btn ghost' onClick={() => void copy('/goal увеличить заявки с сайта')}><Icon name='target' size={17} /> Цель</button>
+                    {clientForm.id && dash?.account?.role === 'owner' ? <button className='btn danger' onClick={() => void removeClient()}>Удалить</button> : null}
                   </div>
                 </div>
               </div>
             ) : null}
           </div>
         ) : null}
+        {tab === 'learn' ? (
+          <div>
+            <h2>Обучение</h2>
+            <p className='hint'>Всё обучение — здесь, в пульте. Боты в Telegram только выполняют маркетинговые команды.</p>
+            <div className='learn-card'><b>Твой прогресс: {dash?.onboarding?.done ?? 0}/{dash?.onboarding?.total ?? 5}</b>{(dash?.onboarding?.steps ?? []).map((s) => <div className='learn-step' key={s.id}><span className={s.done ? 'step-dot done' : 'step-dot'}>{s.done ? '✓' : '•'}</span><span><b>{s.title}</b><small>{s.hint}</small></span></div>)}</div>
+            <div className='learn-card'><b>Как устроен аккаунт</b><p className='hint'>Аккаунт создаётся сам по твоему Telegram ID при первом входе — регистрация не нужна. Одна группа = один аккаунт: владелец привязывает её командой /bind у Тимлида, остальные участники группы становятся командой этого аккаунта. Клиенты, досье, история и расход видны только внутри аккаунта.</p></div>
+            <div className='learn-card'><b>Как работать</b><p className='hint'>1. Создай супергруппу с темами и добавь ботов администраторами. 2. Напиши в группе /bind. 3. Создай тему под клиента — черновик досье появится сам. 4. Заполни досье во вкладке «Клиенты»: название и услуги обязательны, сайт поможет анализу. 5. В теме клиента ставь цели и команды штату.</p></div>
+            <div className='learn-card'><b>Команды штата</b>{['/goal увеличить заявки с сайта', '/brief тема статьи', '/analyze https://конкурент.ru', '/cluster ключ1, ключ2', '/client Название — услуги'].map((c) => <button className='cmd-row' key={c} onClick={() => void copy(c)}><code>{c}</code><Icon name='copy' size={15} /></button>)}</div>
+            <div className='learn-card'><b>Досье без боли</b><p className='hint'>Полная форма — во вкладке «Клиенты». Можно сохранить частично и дозаполнить позже. В боте остался быстрый вариант: /client Название — услуги. Опросов из вопросов в чате больше нет.</p></div>
+          </div>
+        ) : null}
         {tab === 'profile' ? (
           <div>
             <h2>Мои настройки</h2>
             <div className='profile-hero'><span className='staff-avatar g1'>{(settings?.display_name || dash?.name || 'П').slice(0, 1)}</span><span><b>{settings?.display_name || dash?.name || 'Пользователь'}</b><small>Пульт штата · {employees.length} сотрудника</small></span></div>
+            {accountInfo ? <div className='learn-card'><b>{accountInfo.account.name}</b><p className='hint'>{roleLabel(accountInfo.account.role)} · тариф {accountInfo.account.plan === 'free' ? 'бесплатный' : accountInfo.account.plan}</p>{accountInfo.accounts.length > 1 ? <label className='field'><span>Активный аккаунт</span><select value={accountInfo.account.id} onChange={(e) => void switchAccount(Number(e.target.value))}>{accountInfo.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} — {roleLabel(a.role)}</option>)}</select></label> : null}<p className='hint'>{accountInfo.groups.length ? 'Групп привязано: ' + accountInfo.groups.length : 'Группа ещё не привязана: напиши /bind Тимлиду в своей группе.'}</p>{personal ? <p className='hint'>Расход аккаунта: сегодня {personal.tokens_today ?? 0} из {personal.tokens_daily_limit || '∞'}, за месяц {personal.tokens_month ?? 0} из {personal.tokens_monthly_limit || '∞'}.</p> : null}<b>Участники</b>{accountInfo.members.map((m) => <div className='member-row' key={m.tg_user_id}><span><b>{m.first_name || m.username || m.tg_user_id}</b><small>{roleLabel(m.role)}{m.status === 'disabled' ? ' · отключён' : ''}</small></span>{accountInfo.account.role === 'owner' && m.role !== 'owner' ? <button className='btn ghost small' onClick={() => void toggleMember(m)}>{m.status === 'disabled' ? 'Включить' : 'Отключить'}</button> : null}</div>)}</div> : null}
             {settings ? (
               <div>
                 <label className='field'><span>Как к тебе обращаться</span><input value={settings.display_name} onChange={(e) => setSettings({ ...settings, display_name: e.target.value })} /></label>
@@ -253,6 +300,7 @@ export function App(props: { authed: boolean }) {
         <button aria-selected={tab === 'home'} onClick={() => { haptic('tap'); setTab('home'); }}><span className='tab-icon'><Icon name='home' /></span><span className='tab-label'>Главная</span></button>
         <button aria-selected={tab === 'staff'} onClick={() => { haptic('tap'); setTab('staff'); }}><span className='tab-icon'><Icon name='team' /></span><span className='tab-label'>Штат</span></button>
         <button aria-selected={tab === 'clients'} onClick={() => { haptic('tap'); setTab('clients'); }}><span className='tab-icon'><Icon name='folder' /></span><span className='tab-label'>Клиенты</span></button>
+        <button aria-selected={tab === 'learn'} onClick={() => { haptic('tap'); setTab('learn'); }}><span className='tab-icon'><Icon name='spark' /></span><span className='tab-label'>Обучение</span></button>
         <button aria-selected={tab === 'profile'} onClick={() => { haptic('tap'); setTab('profile'); }}><span className='tab-icon'><Icon name='user' /></span><span className='tab-label'>Профиль</span></button>
       </nav>
     </div>

@@ -20,9 +20,10 @@ afterEach(() => cleanup());
 
 const mockUser = () => {
   vi.mocked(getJson).mockImplementation(async (path: string) => {
-    if (path === '/api/me/dashboard') return { name: 'Иван', personal: { used_today: 1, limit: 15, left: 14, goal_limit: 3, brief_limit: 10 }, employees_count: 2 } as never;
+    if (path === '/api/me/dashboard') return { name: 'Иван', personal: { used_today: 1, limit: 15, left: 14, goal_limit: 3, brief_limit: 10, tokens_today: 100, tokens_month: 500, tokens_daily_limit: 60000, tokens_monthly_limit: 600000 }, employees_count: 2, account: { id: 1, name: 'Иван — агентство', plan: 'free', role: 'owner' }, accounts: [{ id: 1, name: 'Иван — агентство', plan: 'free', role: 'owner' }], clients_count: 1, groups: [{ chat_id: -1001 }], onboarding: { done: 4, total: 5, steps: [{ id: 'account', title: 'Аккаунт создан', done: true, hint: 'Сам по Telegram ID' }, { id: 'goal', title: 'Первая цель поставлена', done: false, hint: '/goal в теме клиента' }] } } as never;
+    if (path === '/api/me/account') return { account: { id: 1, name: 'Иван — агентство', plan: 'free', role: 'owner' }, accounts: [{ id: 1, name: 'Иван — агентство', plan: 'free', role: 'owner' }], members: [{ tg_user_id: 555, role: 'owner', status: 'active', first_name: 'Иван' }], groups: [{ chat_id: -1001 }] } as never;
     if (path === '/api/me/employees') return { employees: [{ id: 'lead', username: 'LeadBot', title: 'Тимлид', does: 'Принимает цели', command: '/goal увеличить заявки' }, { id: 'seo', username: 'SeoBot', title: 'SEO-аналитик', does: 'Анализирует конкурентов', command: '/analyze https://конкурент.ru' }] } as never;
-    if (path === '/api/me/clients') return { clients: [{ thread_id: 123, name: 'Клиника Вита', business: 'Стоматология', region: 'Казань', tone: 'деловой' }] } as never;
+    if (path === '/api/me/clients') return { clients: [{ id: 7, account_id: 1, chat_id: -1001, thread_id: 123, name: 'Клиника Вита', business: 'Стоматология', region: 'Казань', site: 'vita.ru', contacts: '+7 900', tone: 'деловой', notes: 'моя заметка', completeness: { filled: 7, total: 7, missing: [] } }] } as never;
     if (path === '/api/me/settings') return { settings: { display_name: 'Иван', appearance: 'system', language: 'ru', compact_mode: false } } as never;
     if (path.startsWith('/api/me/activity')) return { days: 7, series: [{ day: '2026-12-01', clients: 0, messages: 0 }, { day: '2026-12-02', clients: 1, messages: 2 }, { day: '2026-12-03', clients: 1, messages: 1 }, { day: '2026-12-04', clients: 0, messages: 0 }, { day: '2026-12-05', clients: 1, messages: 3 }, { day: '2026-12-06', clients: 0, messages: 0 }, { day: '2026-12-07', clients: 1, messages: 1 }], total_messages: 7, active_days: 4 } as never;
     throw new Error(path);
@@ -54,14 +55,28 @@ describe('Пульт пользователя', () => {
     expect(screen.queryByText('Тимлид')).toBeNull();
   });
 
-  it('клиенты без заметок владельца', async () => {
+  it('клиент открывается формой досье со своими полями', async () => {
     mockUser();
     render(<App authed />);
     fireEvent.click(await screen.findByRole('button', { name: 'Клиенты' }));
     expect(await screen.findByText('Клиника Вита')).toBeTruthy();
+    expect(screen.getByText('Досье 7/7')).toBeTruthy();
     fireEvent.click(screen.getByText('Клиника Вита'));
-    expect(await screen.findByText('Чем занимается:')).toBeTruthy();
-    expect(screen.queryByText(/заметк/)).toBeNull();
+    expect(await screen.findByText('Досье клиента')).toBeTruthy();
+    expect(screen.getByDisplayValue('Стоматология')).toBeTruthy();
+    expect(screen.getByDisplayValue('vita.ru')).toBeTruthy();
+    expect(screen.getByDisplayValue('моя заметка')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Заполнить заново' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Сохранить' })).toBeTruthy();
+  });
+
+  it('обучение живёт в пульте: шаги, аккаунт и команды', async () => {
+    mockUser();
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Обучение' }));
+    expect(await screen.findByText(/Твой прогресс: 4\/5/)).toBeTruthy();
+    expect(screen.getByText('Как устроен аккаунт')).toBeTruthy();
+    expect(screen.getAllByText(/\/bind/).length).toBeGreaterThan(0);
   });
 
   it('график активности показывает реальные данные', async () => {
@@ -77,8 +92,8 @@ describe('Пульт пользователя', () => {
       if (path === '/api/me/dashboard') return { name: 'Иван', personal: { used_today: 1, limit: 15, left: 14, goal_limit: 3, brief_limit: 10 }, employees_count: 2 } as never;
       if (path === '/api/me/employees') return { employees: [] } as never;
       if (path === '/api/me/clients') return { clients: [
-        { thread_id: 990501, name: 'Чек-Горит', business: 'выездной автоэлектрик', region: 'Алчевск', tone: 'деловой' },
-        { thread_id: 990502, name: 'Чек-Горит', business: 'выездной автоэлектрик', region: 'Алчевск', tone: 'деловой' },
+        { id: 1, thread_id: 990501, name: 'Чек-Горит', business: 'выездной автоэлектрик', region: 'Алчевск', tone: 'деловой' },
+        { id: 2, thread_id: 990502, name: 'Чек-Горит', business: 'выездной автоэлектрик', region: 'Алчевск', tone: 'деловой' },
       ] } as never;
       if (path === '/api/me/settings') return { settings: { display_name: 'Иван', appearance: 'system', language: 'ru', compact_mode: false } } as never;
       if (path.startsWith('/api/me/activity')) return { days: 7, series: [], total_messages: 0, active_days: 0 } as never;

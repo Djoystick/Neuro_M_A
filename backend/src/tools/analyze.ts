@@ -1,7 +1,7 @@
 // SEO-аналитик (/analyze) — разбор страницы конкурента без платных API.
 // MVP: парсим мета-теги сами, вывод синтезирует LLM (слот research).
 import { chat } from "../llm.ts";
-import { addMsg } from "../context.ts";
+import { addMsg, type ThreadContext } from "../context.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
@@ -100,7 +100,7 @@ async function fetchPage(url: string): Promise<{ html: string; via: string }> {
   throw new Error(`не удалось загрузить страницу (${errors.join("; ")}) — проверь, что адрес существует и доступен`);
 }
 
-export async function runAnalyze(threadId: number, rawArg: string, opts: { skipPasses?: boolean } = {}): Promise<string> {
+export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { skipPasses?: boolean } = {}): Promise<string> {
   // из аргумента (может быть цепочка с контекстом) берём первый http(s)-URL
   let url = (rawArg.match(/https?:\/\/[^\s,;"'<>\u0410-\u044F]+/i) ?? [""])[0].trim();
   if (!url) {
@@ -123,13 +123,13 @@ export async function runAnalyze(threadId: number, rawArg: string, opts: { skipP
     `Canonical: ${meta.canonical || "—"}`,
     `OG title: ${meta.og.title || "—"}`,
     `Текст страницы (фрагмент): ${meta.bodyText.slice(0, 2500)}`,
-    getClientContext(threadId),
+    getClientContext(ctx),
   ].join("\n");
 
   const raw = await chat("research", seoSystem(), facts, { maxTokens: 1100, temperature: 0.3 });
   // Q3: самостоятельный разбор сверяем с фактами страницы и досье; внутри /goal фактчек делает резюме менеджера.
   const summary = opts.skipPasses ? raw : await factcheckPass(raw, "SEO-разбор /analyze", facts);
   const header = `🔍 Разбор: ${url.trim()}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
-  addMsg(threadId, "bot", summary.slice(0, 500));
+  addMsg(ctx, "bot", summary.slice(0, 500));
   return `${header}\n${summary}`;
 }

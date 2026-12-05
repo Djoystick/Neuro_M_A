@@ -21,6 +21,7 @@ const USER = { id: 555000111, first_name: "Иван", username: "ivan" };
 
 const { startMiniAppServer, issueSession } = await import("../src/miniapp.ts");
 const { setClient } = await import("../src/clients.ts");
+const { ensureOwnedAccount } = await import("../src/accounts.ts");
 
 const server = startMiniAppServer();
 test.after(async () => {
@@ -42,7 +43,8 @@ async function call(path: string, method = "GET", token?: string, body?: unknown
   return { status: r.status, json };
 }
 
-setClient(201, { name: "Тест-клиент", business: "Пекарня", region: "Самара", tone: "тёплый", notes: "секретная заметка владельца" });
+const ownerAccount = ensureOwnedAccount(OWNER);
+const ownerClient = setClient({ accountId: ownerAccount.id, chatId: -1006060760534, threadId: 201 }, { name: "Тест-клиент", business: "Пекарня", region: "Самара", tone: "тёплый", notes: "секретная заметка владельца" }, OWNER.id);
 
 test("без токена API закрыт", async () => {
   const r = await call("/api/me/dashboard");
@@ -99,11 +101,22 @@ test("пользователь: глобальные настройки недо
   assert.equal(clear.status, 403);
 });
 
-test("пользователь: не может править досье", async () => {
-  const put = await call("/api/admin/clients/201", "PUT", userToken, { name: "Взлом", business: "x", region: "x", tone: "x" });
+test("пользователь: не может править чужое досье, своё создаёт и правит", async () => {
+  const put = await call(`/api/admin/clients/${ownerClient.id}`, "PUT", userToken, { name: "Взлом", business: "x", region: "x", tone: "x" });
   assert.equal(put.status, 403);
-  const del = await call("/api/admin/clients/201", "DELETE", userToken);
+  const del = await call(`/api/admin/clients/${ownerClient.id}`, "DELETE", userToken);
   assert.equal(del.status, 403);
+  const mine = await call("/api/me/clients", "GET", userToken);
+  assert.equal(mine.status, 200);
+  assert.deepEqual(mine.json.clients, []);
+  const putForeign = await call(`/api/me/clients/${ownerClient.id}`, "PUT", userToken, { name: "Взлом", business: "x" });
+  assert.equal(putForeign.status, 404);
+  const created = await call("/api/me/clients", "POST", userToken, { name: "Мой клиент", business: "Студия", region: "Москва", site: "example.ru", contacts: "+7 900", tone: "тёплый", notes: "моя заметка" });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.client.notes, "моя заметка");
+  assert.equal(created.json.client.completeness.filled, 7);
+  const ownerMine = await call("/api/me/clients", "GET", ownerToken);
+  assert.equal(ownerMine.json.clients.some((c: any) => c.name === "Мой клиент"), false);
 });
 
 test("пользователь: личные настройки читаются и пишутся", async () => {

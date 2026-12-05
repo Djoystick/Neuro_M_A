@@ -27,14 +27,52 @@ export function getDb(): any {
       created_at INTEGER NOT NULL,
       expires_at INTEGER NOT NULL
     );
-    CREATE TABLE IF NOT EXISTS clients (
-      thread_id INTEGER PRIMARY KEY,
+    CREATE TABLE IF NOT EXISTS accounts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      owner_tg_id INTEGER NOT NULL UNIQUE,
       name TEXT NOT NULL,
-      business TEXT NOT NULL,
-      region TEXT NOT NULL,
-      tone TEXT NOT NULL,
+      username TEXT,
+      plan TEXT NOT NULL DEFAULT 'free',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS account_members (
+      account_id INTEGER NOT NULL,
+      tg_user_id INTEGER NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member',
+      status TEXT NOT NULL DEFAULT 'active',
+      first_name TEXT,
+      username TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (account_id, tg_user_id)
+    );
+    CREATE TABLE IF NOT EXISTS group_bindings (
+      chat_id INTEGER PRIMARY KEY,
+      account_id INTEGER NOT NULL,
+      bound_by_tg_id INTEGER,
+      bound_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS user_active_account (
+      user_id INTEGER PRIMARY KEY,
+      account_id INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS clients (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL,
+      chat_id INTEGER NOT NULL,
+      thread_id INTEGER NOT NULL,
+      name TEXT NOT NULL DEFAULT '',
+      business TEXT NOT NULL DEFAULT '',
+      region TEXT NOT NULL DEFAULT '',
+      site TEXT,
+      contacts TEXT,
+      tone TEXT NOT NULL DEFAULT '',
       notes TEXT,
-      updated_at TEXT NOT NULL
+      updated_by INTEGER,
+      updated_at TEXT NOT NULL,
+      UNIQUE (chat_id, thread_id)
     );
     CREATE TABLE IF NOT EXISTS onboarding_sessions (
       thread_id INTEGER PRIMARY KEY,
@@ -58,7 +96,10 @@ export function getDb(): any {
     );
     CREATE TABLE IF NOT EXISTS thread_history (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER,
+      chat_id INTEGER,
       thread_id INTEGER NOT NULL,
+      user_id INTEGER,
       role TEXT NOT NULL,
       text TEXT NOT NULL,
       created_at INTEGER NOT NULL
@@ -74,14 +115,98 @@ export function getDb(): any {
       total_tokens INTEGER NOT NULL DEFAULT 0,
       cached INTEGER NOT NULL DEFAULT 0,
       user_id INTEGER,
+      account_id INTEGER,
+      chat_id INTEGER,
       thread_id INTEGER,
       created_at INTEGER NOT NULL
     );
   `);
-  try { db.exec('ALTER TABLE usage_log ADD COLUMN user_id INTEGER'); } catch {}
-  try { db.exec('ALTER TABLE usage_log ADD COLUMN thread_id INTEGER'); } catch {}
+  migrateAccounts(db);
   migrateClientsJson();
   return db;
+}
+
+function tableColumns(db: any, table: string): Set<string> {
+  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+  return new Set(rows.map((r) => r.name));
+}
+
+function addColumn(db: any, table: string, col: string, ddl: string): void {
+  if (!tableColumns(db, table).has(col)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+}
+
+function seedAccount(db: any): number {
+  const ownerId = Number(process.env.OWNER_TG_ID ?? 6208918931);
+  const now = Date.now();
+  let row = db.prepare('SELECT id FROM accounts WHERE owner_tg_id = ?').get(ownerId) as { id: number } | undefined;
+  if (!row) {
+    const info = db.prepare('INSERT INTO accounts (owner_tg_id, name, username, plan, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(ownerId, 'Нейро-штат владельца', null, 'free', now, now) as any;
+    row = { id: Number(info.lastInsertRowid) };
+  }
+  const accountId = Number(row.id);
+  db.prepare('INSERT OR IGNORE INTO account_members (account_id, tg_user_id, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(accountId, ownerId, 'owner', 'active', now, now);
+  let access: any = null;
+  try { if (existsSync('config/access.json')) access = JSON.parse(readFileSync('config/access.json', 'utf8')); } catch {}
+  const admins = Array.isArray(access?.admin_users) ? access.admin_users : [];
+  for (const uid of admins) {
+    const id = Number(uid);
+    if (id && id !== ownerId) db.prepare('INSERT OR IGNORE INTO account_members (account_id, tg_user_id, role, status, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(accountId, id, 'member', 'active', now, now);
+  }
+  const chats = Array.isArray(access?.allowed_chats) ? access.allowed_chats : [];
+  for (const chat of chats) {
+    const chatId = Number(chat);
+    if (chatId < 0) db.prepare('INSERT OR IGNORE INTO group_bindings (chat_id, account_id, bound_by_tg_id, bound_at) VALUES (?, ?, ?, ?)').run(chatId, accountId, ownerId, now);
+  }
+  const hasGroup = db.prepare('SELECT chat_id FROM group_bindings WHERE account_id = ? LIMIT 1').get(accountId);
+  if (!hasGroup) db.prepare('INSERT OR IGNORE INTO group_bindings (chat_id, account_id, bound_by_tg_id, bound_at) VALUES (?, ?, ?, ?)').run(-1006060760534, accountId, ownerId, now);
+  return accountId;
+}
+
+function migrateAccounts(db: any): void {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_tg_id INTEGER NOT NULL UNIQUE, name TEXT NOT NULL, username TEXT, plan TEXT NOT NULL DEFAULT 'free', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS account_members (account_id INTEGER NOT NULL, tg_user_id INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active', first_name TEXT, username TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (account_id, tg_user_id));
+    CREATE TABLE IF NOT EXISTS group_bindings (chat_id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, bound_by_tg_id INTEGER, bound_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS user_active_account (user_id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+  `);
+  addColumn(db, 'account_members', 'first_name', 'first_name TEXT');
+  addColumn(db, 'account_members', 'username', 'username TEXT');
+  addColumn(db, 'account_members', 'updated_at', 'updated_at INTEGER NOT NULL DEFAULT 0');
+  const seedId = seedAccount(db);
+  const ownerId = Number(process.env.OWNER_TG_ID ?? 6208918931);
+  const binding = db.prepare('SELECT chat_id FROM group_bindings WHERE account_id = ? ORDER BY bound_at LIMIT 1').get(seedId) as { chat_id: number } | undefined;
+  const seedChat = Number(binding?.chat_id ?? -1006060760534);
+  const cCols = tableColumns(db, 'clients');
+  if (!cCols.has('account_id') || !cCols.has('id')) {
+    db.exec('DROP TABLE IF EXISTS clients_new');
+    db.exec(`CREATE TABLE clients_new (id INTEGER PRIMARY KEY AUTOINCREMENT, account_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, thread_id INTEGER NOT NULL, name TEXT NOT NULL DEFAULT '', business TEXT NOT NULL DEFAULT '', region TEXT NOT NULL DEFAULT '', site TEXT, contacts TEXT, tone TEXT NOT NULL DEFAULT '', notes TEXT, updated_by INTEGER, updated_at TEXT NOT NULL, UNIQUE (chat_id, thread_id))`);
+    db.exec(`INSERT OR IGNORE INTO clients_new (account_id, chat_id, thread_id, name, business, region, site, contacts, tone, notes, updated_by, updated_at) SELECT ${seedId}, CASE WHEN thread_id < 0 THEN thread_id ELSE ${seedChat} END, CASE WHEN thread_id < 0 THEN 0 ELSE thread_id END, name, business, region, NULL, NULL, tone, notes, ${ownerId}, updated_at FROM clients`);
+    db.exec('DROP TABLE clients');
+    db.exec('ALTER TABLE clients_new RENAME TO clients');
+  } else {
+    addColumn(db, 'clients', 'site', 'site TEXT');
+    addColumn(db, 'clients', 'contacts', 'contacts TEXT');
+    addColumn(db, 'clients', 'updated_by', 'updated_by INTEGER');
+    addColumn(db, 'clients', 'account_id', 'account_id INTEGER');
+    addColumn(db, 'clients', 'chat_id', 'chat_id INTEGER');
+    db.exec(`UPDATE clients SET account_id = COALESCE(account_id, ${seedId}), chat_id = COALESCE(chat_id, ${seedChat}) WHERE account_id IS NULL OR chat_id IS NULL`);
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_chat_thread ON clients(chat_id, thread_id)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_clients_account ON clients(account_id, id)');
+  addColumn(db, 'thread_history', 'account_id', 'account_id INTEGER');
+  addColumn(db, 'thread_history', 'chat_id', 'chat_id INTEGER');
+  addColumn(db, 'thread_history', 'user_id', 'user_id INTEGER');
+  db.exec(`UPDATE thread_history SET account_id = COALESCE(account_id, ${seedId}), chat_id = COALESCE(chat_id, CASE WHEN thread_id < 0 THEN thread_id ELSE ${seedChat} END) WHERE account_id IS NULL OR chat_id IS NULL`);
+  db.exec('UPDATE thread_history SET thread_id = 0 WHERE thread_id < 0');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_thread_history_scope ON thread_history(account_id, chat_id, thread_id, id)');
+  addColumn(db, 'usage_log', 'user_id', 'user_id INTEGER');
+  addColumn(db, 'usage_log', 'thread_id', 'thread_id INTEGER');
+  addColumn(db, 'usage_log', 'account_id', 'account_id INTEGER');
+  addColumn(db, 'usage_log', 'chat_id', 'chat_id INTEGER');
+  db.exec(`UPDATE usage_log SET account_id = COALESCE(account_id, ${seedId}), chat_id = COALESCE(chat_id, CASE WHEN thread_id < 0 THEN thread_id ELSE ${seedChat} END) WHERE account_id IS NULL OR chat_id IS NULL`);
+  db.exec('UPDATE usage_log SET thread_id = 0 WHERE thread_id < 0');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_usage_account_time ON usage_log(account_id, created_at)');
+  db.exec('CREATE INDEX IF NOT EXISTS idx_usage_user_time ON usage_log(user_id, created_at)');
 }
 
 function migrateClientsJson(): void {
@@ -91,9 +216,13 @@ function migrateClientsJson(): void {
     const jsonPath = 'config/clients.json';
     if (!existsSync(jsonPath)) return;
     const raw = JSON.parse(readFileSync(jsonPath, 'utf8')) as Record<string, any>;
-    const stmt = getDb().prepare('INSERT OR IGNORE INTO clients (thread_id, name, business, region, tone, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
+    const seed = getDb().prepare('SELECT id FROM accounts ORDER BY id LIMIT 1').get() as { id: number } | undefined;
+    const binding = getDb().prepare('SELECT chat_id FROM group_bindings ORDER BY bound_at LIMIT 1').get() as { chat_id: number } | undefined;
+    const accountId = seed?.id ?? 1;
+    const chatId = binding?.chat_id ?? -1006060760534;
+    const stmt = getDb().prepare('INSERT OR IGNORE INTO clients (account_id, chat_id, thread_id, name, business, region, site, contacts, tone, notes, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
     for (const [k, v] of Object.entries(raw)) {
-      stmt.run(Number(k), v.name ?? '', v.business ?? '', v.region ?? '', v.tone ?? '', v.notes ?? null, v.updated_at ?? new Date().toISOString());
+      stmt.run(accountId, chatId, Number(k), v.name ?? '', v.business ?? '', v.region ?? '', v.site ?? null, v.contacts ?? null, v.tone ?? '', v.notes ?? null, null, v.updated_at ?? new Date().toISOString());
     }
   } catch {
     // миграция не критична
@@ -119,8 +248,10 @@ export function cacheSet(key: string, response: string, ttlMs = 24 * 60 * 60 * 1
   getDb().prepare('INSERT INTO cache (key, response, created_at, expires_at) VALUES (?, ?, ?, ?) ON CONFLICT(key) DO UPDATE SET response=excluded.response, created_at=excluded.created_at, expires_at=excluded.expires_at').run(key, response, now, now + ttlMs);
 }
 
-export function cacheKey(slot: string, system: string, user: string, maxTokens?: number, temperature?: number): string {
-  const s = slot + '|' + system + '|' + user + '|' + String(maxTokens ?? '') + '|' + String(temperature ?? '');
+export interface CacheScope { accountId?: number; model?: string; baseUrl?: string; }
+
+export function cacheKey(scope: CacheScope, slot: string, system: string, user: string, maxTokens?: number, temperature?: number): string {
+  const s = `account:${scope.accountId ?? 'none'}|model:${scope.model ?? ''}|base:${scope.baseUrl ?? ''}|` + slot + '|' + system + '|' + user + '|' + String(maxTokens ?? '') + '|' + String(temperature ?? '');
   let h1 = 0x811c9dc5;
   let h2 = 0x01000193;
   for (let i = 0; i < s.length; i++) {
@@ -128,12 +259,12 @@ export function cacheKey(slot: string, system: string, user: string, maxTokens?:
     h1 = Math.imul(h1 ^ c, 16777619);
     h2 = Math.imul(h2 ^ c, 16777619) >>> 0;
   }
-  return slot + ':' + (h1 >>> 0).toString(16) + '-' + h2.toString(16);
+  return `a${scope.accountId ?? 'none'}:` + slot + ':' + (h1 >>> 0).toString(16) + '-' + h2.toString(16);
 }
 
-export function logUsage(slot: string, model: string, provider: string | undefined, usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }, cached = false, ctx: { userId?: number; threadId?: number } = {}): void {
+export function logUsage(slot: string, model: string, provider: string | undefined, usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }, cached = false, ctx: { userId?: number; accountId?: number; chatId?: number; threadId?: number } = {}): void {
   try {
-    getDb().prepare('INSERT INTO usage_log (slot, model, provider, prompt_tokens, completion_tokens, total_tokens, cached, user_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(slot, model, provider ?? null, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, usage.total_tokens ?? 0, cached ? 1 : 0, ctx.userId ?? null, ctx.threadId ?? null, Date.now());
+    getDb().prepare('INSERT INTO usage_log (slot, model, provider, prompt_tokens, completion_tokens, total_tokens, cached, user_id, account_id, chat_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(slot, model, provider ?? null, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, usage.total_tokens ?? 0, cached ? 1 : 0, ctx.userId ?? null, ctx.accountId ?? null, ctx.chatId ?? null, ctx.threadId ?? null, Date.now());
   } catch {
     // учёт не должен ронять команду
   }

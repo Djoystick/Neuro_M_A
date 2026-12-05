@@ -19,6 +19,7 @@ const USER = { id: 555000222, first_name: "Иван" };
 
 const { startMiniAppServer, issueSession, issueLoginCode, isProjectOwner } = await import("../src/miniapp.ts");
 const { setClient } = await import("../src/clients.ts");
+const { ensureOwnedAccount, ensureMembership } = await import("../src/accounts.ts");
 
 const server = startMiniAppServer();
 test.after(async () => {
@@ -40,7 +41,9 @@ async function call(path: string, token?: string): Promise<{ status: number; jso
   return { status: r.status, json, text };
 }
 
-setClient(301, { name: "Клиент-тест", business: "Кофейня", region: "Казань", tone: "дружелюбный", notes: "заметка только владельца" });
+const ownerAccount = ensureOwnedAccount(OWNER);
+ensureMembership(ownerAccount.id, STAFF_ADMIN, "member");
+setClient({ accountId: ownerAccount.id, chatId: -1006060760534, threadId: 301 }, { name: "Клиент-тест", business: "Кофейня", region: "Казань", tone: "дружелюбный", notes: "заметка только владельца" }, OWNER.id);
 
 const ADMIN_ENDPOINTS = ["/api/admin/dashboard", "/api/admin/usage", "/api/admin/clients", "/api/admin/diagnostics", "/api/admin/settings"];
 
@@ -69,12 +72,17 @@ test("пользователь: сотрудники без слотов и та
   for (const e of r.json.employees) for (const k of ["slot", "tier", "price_usd"]) assert.equal(k in e, false, k);
 });
 
-test("пользователь: клиенты без заметок владельца", async () => {
+test("пользователь: чужие клиенты не видны", async () => {
   const r = await call("/api/me/clients", userToken);
   assert.equal(r.status, 200);
-  assert.ok(r.json.clients.length >= 1);
-  for (const c of r.json.clients) assert.equal("notes" in c, false);
+  assert.deepEqual(r.json.clients, []);
   assert.equal(r.text.includes("заметка только владельца"), false);
+});
+
+test("участник аккаунта: видит клиентов своего аккаунта", async () => {
+  const r = await call("/api/me/clients", adminToken);
+  assert.equal(r.status, 200);
+  assert.ok(r.json.clients.some((c: any) => c.name === "Клиент-тест"));
 });
 
 test("владелец: в админке видит заметки", async () => {

@@ -1,10 +1,13 @@
 // Роутер команд → инструменты. Бот отвечает только на свои команды.
+// Каждая команда получает ThreadContext: аккаунт + чат + тема + пользователь.
+// Голый thread_id больше не ключ: номера тем повторяются в разных группах.
 import { runBrief } from "./tools/brief.ts";
 import { runAnalyze } from "./tools/analyze.ts";
 import { runCluster } from "./tools/cluster.ts";
 import { runGoal } from "./tools/goal.ts";
 import { runClient } from "./tools/client.ts";
 import { withUsageContext } from "./llm.ts";
+import type { ThreadContext } from "./context.ts";
 
 import type { WidgetData } from "./widget.ts";
 
@@ -21,7 +24,7 @@ export interface CommandResult {
 
 export interface CommandDef {
   slot: string;
-  run: (threadId: number, arg: string, opts?: { skipPasses?: boolean }) => Promise<string | CommandResult>;
+  run: (ctx: ThreadContext, arg: string, opts?: { skipPasses?: boolean }) => Promise<string | CommandResult>;
   help: string;
   progress?: string; // если задано — бот сразу пишет «в работе», пока считает
 }
@@ -30,7 +33,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   brief: {
     slot: "writing",
     run: runBrief,
-    help: "/brief <товар/тема> — готовое ТЗ копирайтеру (бесплатно, 10/день на тему)",
+    help: "/brief <товар/тема> — готовое ТЗ копирайтеру",
     progress: "⏳ Брифёр работает: собираю ТЗ, редактор и фактчек… (обычно 1–2 мин)",
   },
   analyze: {
@@ -48,31 +51,34 @@ export const COMMANDS: Record<string, CommandDef> = {
   goal: {
     slot: "orchestration",
     run: runGoal,
-    help: "/goal <цель> — менеджер разложит цель на задачи штата и соберёт результат (3/день бесплатно)",
+    help: "/goal <цель> — менеджер разложит цель на задачи штата и соберёт результат",
     progress: "📋 Менеджер принял цель в работу: раскладываю на задачи, собираю материалы… (обычно 2–3 мин, с анализом сайта — до 4 мин)",
   },
   client: {
     slot: "orchestration",
     run: runClient,
-    help: "/client — досье клиента темы (память штата): его читают все команды", // показываем в /help, но не в меню
+    help: "/client Название — услуги — быстрый черновик досье; полное досье — в пульте",
   },
 };
 
-export async function execute(command: string, threadId: number, arg: string, userId?: number): Promise<CommandResult> {
+export async function execute(command: string, ctx: ThreadContext, arg: string): Promise<CommandResult> {
   const cmd = COMMANDS[command];
   if (!cmd) {
     return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /goal, /help, /status" };
   }
   try {
     const t0 = Date.now();
-    const out = await withUsageContext({ userId, threadId }, () => cmd.run(threadId, arg));
-    console.log(`[cmd] /${command}: ${Math.round((Date.now() - t0) / 1000)} с`);
+    const out = await withUsageContext(
+      { userId: ctx.userId, accountId: ctx.accountId, chatId: ctx.chatId, threadId: ctx.threadId },
+      () => cmd.run(ctx, arg),
+    );
+    console.log(`[cmd] /${command} a${ctx.accountId}: ${Math.round((Date.now() - t0) / 1000)} с`);
     return typeof out === "string" ? { text: out } : out;
   } catch (err) {
-    return { text: `⚠️ Ошибка: ${(err as Error).message}\nЕсли повторяется — проверь настройки LLM в .env и /status.` };
+    return { text: `⚠️ Ошибка: ${(err as Error).message}\nЕсли повторяется — проверь /status.` };
   }
 }
 
 export function helpText(): string {
-  return ["Команды агентства:", ...Object.values(COMMANDS).map((c) => c.help), "", "/status — состояние моделей"].join("\n");
+  return ["Команды агентства:", ...Object.values(COMMANDS).map((c) => c.help), "", "/status — состояние моделей", "Обучение, досье и настройки — в пульте."].join("\n");
 }

@@ -1,65 +1,180 @@
-// Память клиента: досье на тему (=клиент). Хранилище — SQLite (A3), раньше config/clients.json + execFile.
-// Синхронная запись, без гонок. Интерфейс getClientContext() сохранён.
+// Память клиента: досье принадлежит аккаунту и теме внутри конкретного чата.
+// Ключ клиента — account_id + chat_id + thread_id: номера тем повторяются в разных группах.
 import { getDb } from './db.ts';
 
 export interface ClientDossier {
+  id?: number;
+  account_id?: number;
+  chat_id?: number;
+  thread_id?: number;
   name: string;
   business: string;
   region: string;
+  site?: string;
+  contacts?: string;
   tone: string;
   notes?: string;
+  updated_by?: number;
   updated_at: string;
 }
 
-export function loadClients(_path?: string): Record<string, ClientDossier> {
-  const rows = getDb().prepare('SELECT thread_id, name, business, region, tone, notes, updated_at FROM clients').all() as Array<{ thread_id: number; name: string; business: string; region: string; tone: string; notes: string | null; updated_at: string }>;
-  const out: Record<string, ClientDossier> = {};
-  for (const r of rows) {
-    out[String(r.thread_id)] = { name: r.name, business: r.business, region: r.region, tone: r.tone, notes: r.notes ?? undefined, updated_at: r.updated_at };
+export interface ClientKey {
+  accountId: number;
+  chatId: number;
+  threadId: number;
+}
+
+export const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, tone: 80, notes: 1000 } as const;
+export const DOSSIER_LABELS: Record<string, string> = { name: 'название', business: 'услуги', region: 'география', site: 'сайт', contacts: 'контакты', tone: 'тон', notes: 'примечания' };
+const DEFAULT_TONE = 'деловой, на «вы»';
+
+type DossierFields = Omit<ClientDossier, 'id' | 'account_id' | 'chat_id' | 'thread_id' | 'updated_by' | 'updated_at'>;
+
+function rowToDossier(r: any): ClientDossier {
+  return {
+    id: Number(r.id),
+    account_id: Number(r.account_id),
+    chat_id: Number(r.chat_id),
+    thread_id: Number(r.thread_id),
+    name: String(r.name ?? ''),
+    business: String(r.business ?? ''),
+    region: String(r.region ?? ''),
+    site: r.site ?? undefined,
+    contacts: r.contacts ?? undefined,
+    tone: String(r.tone ?? ''),
+    notes: r.notes ?? undefined,
+    updated_by: r.updated_by ?? undefined,
+    updated_at: String(r.updated_at),
+  };
+}
+
+export function dossierCompleteness(c: Partial<ClientDossier>): { filled: number; total: number; missing: string[] } {
+  const checks: Array<[string, boolean]> = [
+    ['name', Boolean(c.name?.trim())],
+    ['business', Boolean(c.business?.trim())],
+    ['region', Boolean(c.region?.trim() && c.region.trim() !== 'не указана')],
+    ['site', Boolean(c.site?.trim())],
+    ['contacts', Boolean(c.contacts?.trim())],
+    ['tone', Boolean(c.tone?.trim())],
+    ['notes', Boolean(c.notes?.trim())],
+  ];
+  const missing = checks.filter(([, ok]) => !ok).map(([k]) => DOSSIER_LABELS[k] ?? k);
+  return { filled: checks.length - missing.length, total: checks.length, missing };
+}
+
+export function validateDossier(input: Record<string, unknown>, existing?: ClientDossier, opts: { requireCore?: boolean } = {}): DossierFields {
+  const has = (k: string) => Object.prototype.hasOwnProperty.call(input, k);
+  const field = (name: keyof typeof DOSSIER_LIMITS, fallback = ''): string => {
+    const raw = has(name) ? String(input[name] ?? '') : String((existing as any)?.[name] ?? fallback);
+    const v = raw.trim();
+    const limit = DOSSIER_LIMITS[name];
+    if (v.length > limit) throw new Error(`Поле «${DOSSIER_LABELS[name]}» длиннее ${limit} символов`);
+    return v;
+  };
+  const name = field('name');
+  const business = field('business');
+  let region = field('region');
+  if (region === 'не указана') region = '';
+  const site = field('site');
+  if (site && !/^(https?:\/\/)?[^\s]+\.[^\s]{2,}(\/\S*)?$/i.test(site)) throw new Error('Сайт: укажи домен или URL без пробелов');
+  const contacts = field('contacts');
+  let tone = field('tone', DEFAULT_TONE);
+  if (!tone) tone = DEFAULT_TONE;
+  const notes = field('notes');
+  if (opts.requireCore) {
+    if (!name) throw new Error('Название обязательно');
+    if (!business) throw new Error('Укажи, чем занимается клиент');
   }
+  return { name, business, region, site: site || undefined, contacts: contacts || undefined, tone, notes: notes || undefined };
+}
+
+export function listClients(accountId: number): ClientDossier[] {
+  const rows = getDb().prepare('SELECT * FROM clients WHERE account_id = ? ORDER BY id').all(accountId) as any[];
+  return rows.map(rowToDossier);
+}
+
+export function listAllClients(): ClientDossier[] {
+  const rows = getDb().prepare('SELECT * FROM clients ORDER BY account_id, id').all() as any[];
+  return rows.map(rowToDossier);
+}
+
+export function loadClients(accountId?: number): Record<string, ClientDossier> {
+  const rows = accountId ? listClients(accountId) : listAllClients();
+  const out: Record<string, ClientDossier> = {};
+  for (const r of rows) out[`${r.chat_id}:${r.thread_id}`] = r;
   return out;
 }
 
-export function setClient(threadId: number, dossier: Omit<ClientDossier, 'updated_at'>): void {
+export function getClientByKey(key: ClientKey): ClientDossier | undefined {
+  const row = getDb().prepare('SELECT * FROM clients WHERE account_id = ? AND chat_id = ? AND thread_id = ?').get(key.accountId, key.chatId, key.threadId) as any;
+  return row ? rowToDossier(row) : undefined;
+}
+
+export function getClientById(accountId: number, id: number): ClientDossier | undefined {
+  const row = getDb().prepare('SELECT * FROM clients WHERE account_id = ? AND id = ?').get(accountId, id) as any;
+  return row ? rowToDossier(row) : undefined;
+}
+
+export function upsertClient(key: ClientKey, dossier: DossierFields, updatedBy?: number): ClientDossier {
+  const db = getDb();
   const updated_at = new Date().toISOString();
-  getDb().prepare('INSERT INTO clients (thread_id, name, business, region, tone, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET name=excluded.name, business=excluded.business, region=excluded.region, tone=excluded.tone, notes=excluded.notes, updated_at=excluded.updated_at').run(threadId, dossier.name, dossier.business, dossier.region, dossier.tone, dossier.notes ?? null, updated_at);
+  const existing = getClientByKey(key);
+  if (existing?.id) {
+    db.prepare('UPDATE clients SET name = ?, business = ?, region = ?, site = ?, contacts = ?, tone = ?, notes = ?, updated_by = ?, updated_at = ? WHERE id = ?').run(dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.tone, dossier.notes ?? null, updatedBy ?? null, updated_at, existing.id);
+    return getClientById(key.accountId, existing.id)!;
+  }
+  const conflict = db.prepare('SELECT account_id FROM clients WHERE chat_id = ? AND thread_id = ?').get(key.chatId, key.threadId) as { account_id: number } | undefined;
+  if (conflict) throw new Error('Эта тема уже привязана к другому аккаунту');
+  db.prepare('INSERT INTO clients (account_id, chat_id, thread_id, name, business, region, site, contacts, tone, notes, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(key.accountId, key.chatId, key.threadId, dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.tone, dossier.notes ?? null, updatedBy ?? null, updated_at);
+  return getClientByKey(key)!;
 }
 
-export interface OnboardingSession { step: number; data: Partial<ClientDossier>; }
-
-export function getOnboarding(threadId: number): OnboardingSession | null {
-  const row = getDb().prepare('SELECT step, data FROM onboarding_sessions WHERE thread_id = ?').get(threadId) as { step: number; data: string } | undefined;
-  if (!row) return null;
-  try { return { step: row.step, data: JSON.parse(row.data) as Partial<ClientDossier> }; } catch { return null; }
+export function setClient(key: ClientKey, dossier: DossierFields, updatedBy?: number): ClientDossier {
+  return upsertClient(key, dossier, updatedBy);
 }
 
-export function setOnboarding(threadId: number, session: OnboardingSession | null): void {
-  if (!session) { getDb().prepare('DELETE FROM onboarding_sessions WHERE thread_id = ?').run(threadId); return; }
-  getDb().prepare('INSERT INTO onboarding_sessions (thread_id, step, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(thread_id) DO UPDATE SET step=excluded.step, data=excluded.data, updated_at=excluded.updated_at').run(threadId, session.step, JSON.stringify(session.data), Date.now());
+export function updateClientById(accountId: number, id: number, patch: Record<string, unknown>, updatedBy?: number): ClientDossier {
+  const existing = getClientById(accountId, id);
+  if (!existing) throw new Error('Клиент не найден');
+  const d = validateDossier(patch, existing, { requireCore: true });
+  return upsertClient({ accountId, chatId: existing.chat_id!, threadId: existing.thread_id! }, d, updatedBy);
 }
 
-export function getClient(threadId: number): ClientDossier | undefined {
-  const row = getDb().prepare('SELECT name, business, region, tone, notes, updated_at FROM clients WHERE thread_id = ?').get(threadId) as ClientDossier | undefined;
-  return row ?? undefined;
+export function ensureDraftClient(key: ClientKey, name = 'Новый клиент', updatedBy?: number): ClientDossier {
+  const existing = getClientByKey(key);
+  if (existing) return existing;
+  return upsertClient(key, { name: (name || 'Новый клиент').trim().slice(0, DOSSIER_LIMITS.name) || 'Новый клиент', business: '', region: '', tone: DEFAULT_TONE }, updatedBy);
+}
+
+export function getClientSite(key: ClientKey): string | undefined {
+  const site = getClientByKey(key)?.site?.trim();
+  if (!site) return undefined;
+  return /^https?:\/\//i.test(site) ? site : `https://${site}`;
 }
 
 /** Строка контекста для подмешивания в user-часть промпта (пусто если досье нет). */
-export function getClientContext(threadId: number): string {
-  const c = getClient(threadId);
-  if (!c) return '';
-  return [
-    'ДОСЬЕ КЛИЕНТА (обязательный контекст задачи — не выдумывай сверх него):',
-    'Клиент: ' + c.name,
-    'Бизнес: ' + c.business,
-    'География: ' + c.region,
-    'Тон коммуникации: ' + c.tone,
-    c.notes ? 'Примечания: ' + c.notes : '',
-    '',
-  ].filter(Boolean).join(String.fromCharCode(10));
+export function getClientContext(key: ClientKey): string {
+  const c = getClientByKey(key);
+  if (!c || (!c.name && !c.business)) return '';
+  const lines = ['ДОСЬЕ КЛИЕНТА (обязательный контекст задачи — не выдумывай сверх него):'];
+  if (c.name) lines.push('Клиент: ' + c.name);
+  if (c.business) lines.push('Бизнес: ' + c.business);
+  else lines.push('Бизнес: не указан в досье — не выдумывай услуги, цены и сроки.');
+  if (c.region && c.region !== 'не указана') lines.push('География: ' + c.region);
+  if (c.site) lines.push('Сайт: ' + c.site);
+  if (c.contacts) lines.push('Контакты: ' + c.contacts);
+  if (c.tone) lines.push('Тон коммуникации: ' + c.tone);
+  if (c.notes) lines.push('Примечания: ' + c.notes);
+  lines.push('');
+  return lines.join(String.fromCharCode(10));
 }
 
-/** Удаление досье темы (из пульта). */
-export function deleteClient(threadId: number): boolean {
-  const res = getDb().prepare('DELETE FROM clients WHERE thread_id = ?').run(threadId);
+export function deleteClientById(accountId: number, id: number): boolean {
+  const res = getDb().prepare('DELETE FROM clients WHERE account_id = ? AND id = ?').run(accountId, id) as any;
+  return Number(res.changes ?? 0) > 0;
+}
+
+export function deleteClientByKey(key: ClientKey): boolean {
+  const res = getDb().prepare('DELETE FROM clients WHERE account_id = ? AND chat_id = ? AND thread_id = ?').run(key.accountId, key.chatId, key.threadId) as any;
   return Number(res.changes ?? 0) > 0;
 }

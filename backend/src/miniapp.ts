@@ -7,9 +7,10 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
 import { loadArmy, loadEmployees } from "./config.ts";
-import { loadClients } from "./clients.ts";
+import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, type ClientDossier } from "./clients.ts";
 import { loadAccess } from "./access.ts";
-import { setClient, deleteClient } from "./clients.ts";
+import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
+import { accountTokenUsage } from "./rate.ts";
 import { getSettings, getStoredSection, updateSettings, resetSettings, getUserSettings, updateUserSettings } from "./settings.ts";
 import { loadModels, sortedEntries } from "./models/resolver.ts";
 import { slotsOverview } from "./llm.ts";
@@ -175,47 +176,46 @@ function usageSummary(days: number) {
 }
 
 /** Личный расход и остатки: только свои данные, без инфраструктуры проекта. */
-function personalUsage(userId: number) {
+function personalUsage(userId: number, accountId: number) {
   const db = getDb();
   const day = todayStr();
   const row = db.prepare(`SELECT used FROM limits WHERE day = ? AND key = ?`).get(day, `user:${userId}`) as { used: number } | undefined;
   const s = getSettings();
   const limit = s.limits.free_user_daily;
   const used = row?.used ?? 0;
+  const tokens = accountTokenUsage(accountId);
   return {
     used_today: used,
     limit,
     left: limit <= 0 ? -1 : Math.max(0, limit - used),
     goal_limit: s.limits.goal_per_day,
     brief_limit: s.limits.brief_per_day,
+    tokens_today: tokens.today,
+    tokens_month: tokens.month,
+    tokens_daily_limit: tokens.daily_limit,
+    tokens_monthly_limit: tokens.monthly_limit,
   };
 }
 
 /**
- * Личная активность по дням для графика в пульте.
- * Источник — только агрегаты: число команд по дням и число затронутых тем.
- * Текст сообщений, чужие темы и история других пользователей не отдаются.
- * Точная привязка к user_id по истории отсутствует, поэтому берём только дни,
- * в которые этот пользователь реально расходовал свой дневной лимит.
+ * Активность аккаунта по дням для графика в пульте.
+ * История фильтруется по account_id на сервере: чужие аккаунты в график не попадают.
  */
-function personalActivity(userId: number, days = 7) {
+function personalActivity(accountId: number, days = 7) {
   const span = days === 30 ? 30 : 7;
   const db = getDb();
   const since = new Date();
   since.setUTCHours(0, 0, 0, 0);
   since.setUTCDate(since.getUTCDate() - (span - 1));
   const from = since.getTime();
-  const active = db.prepare(`SELECT day FROM limits WHERE key = ? AND day >= ?`).all(`user:${userId}`, new Date(from).toISOString().slice(0, 10)) as Array<{ day: string }>;
-  const activeDays = active.map((r) => r.day);
-  const rows = activeDays.length === 0 ? [] : db.prepare(`
+  const rows = db.prepare(`
     SELECT substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) AS day,
-           COUNT(DISTINCT thread_id) AS clients,
+           COUNT(DISTINCT chat_id || ':' || thread_id) AS clients,
            COUNT(*) AS messages
     FROM thread_history
-    WHERE role = 'user' AND created_at >= ?
-      AND substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) IN (${activeDays.map(() => '?').join(',')})
+    WHERE role = 'user' AND account_id = ? AND created_at >= ?
     GROUP BY day ORDER BY day
-  `).all(from, ...activeDays) as Array<{ day: string; clients: number; messages: number }>;
+  `).all(accountId, from) as Array<{ day: string; clients: number; messages: number }>;
   const byDay = new Map(rows.map((r) => [r.day, r]));
   const series = Array.from({ length: span }, (_, i) => {
     const day = new Date(from + i * 86400000).toISOString().slice(0, 10);
@@ -230,23 +230,61 @@ function personalActivity(userId: number, days = 7) {
   };
 }
 
+function serializeClient(c: ClientDossier, withAccount = false) {
+  return {
+    id: c.id,
+    account_id: c.account_id,
+    chat_id: c.chat_id,
+    thread_id: c.thread_id,
+    name: c.name,
+    business: c.business,
+    region: c.region,
+    site: c.site ?? "",
+    contacts: c.contacts ?? "",
+    tone: c.tone,
+    notes: c.notes ?? "",
+    updated_at: c.updated_at,
+    completeness: dossierCompleteness(c),
+    ...(withAccount ? { account_name: getAccount(c.account_id ?? 0)?.name ?? "" } : {}),
+  };
+}
+
+function onboardingData(accountId: number) {
+  const db = getDb();
+  const clients = listClients(accountId);
+  const groups = listGroups(accountId);
+  const usage = db.prepare("SELECT COUNT(*) AS n FROM usage_log WHERE account_id = ?").get(accountId) as { n: number };
+  const msgs = db.prepare("SELECT COUNT(*) AS n FROM thread_history WHERE account_id = ? AND role = 'user'").get(accountId) as { n: number };
+  const steps = [
+    { id: "account", title: "Аккаунт создан", done: true, hint: "Он создался сам по твоему Telegram ID при первом входе." },
+    { id: "group", title: "Группа привязана", done: groups.length > 0, hint: "Создай супергруппу с темами, добавь ботов администраторами и напиши в группе /bind." },
+    { id: "client", title: "Первый клиент создан", done: clients.length > 0, hint: "Создай тему в группе — черновик досье появится сам. Или добавь клиента здесь, в пульте." },
+    { id: "dossier", title: "Досье заполнено", done: clients.some((c) => c.name && c.business), hint: "Открой клиента и заполни название и услуги: без них штат работает вслепую." },
+    { id: "goal", title: "Первая цель поставлена", done: usage.n > 0 || msgs.n > 0, hint: "В теме клиента напиши Тимлиду: /goal увеличить заявки с сайта." },
+  ];
+  return { done: steps.filter((s) => s.done).length, total: steps.length, steps };
+}
+
 function dashboardData() {
   const db = getDb();
   const army = loadArmy();
-  const clients = loadClients();
-  const clientList = Object.entries(clients).map(([thread_id, c]) => ({ thread_id: Number(thread_id), name: c.name, business: c.business, region: c.region, tone: c.tone, notes: c.notes ?? "", updated_at: c.updated_at }));
-  const recent = db.prepare(`SELECT thread_id, text, created_at FROM thread_history WHERE role = 'user' ORDER BY id DESC LIMIT 10`).all() as Array<{ thread_id: number; text: string; created_at: number }>;
+  const all = listAllClients();
+  const clientList = all.map((c) => serializeClient(c, true));
+  const byKey = new Map(all.map((c) => [`${c.chat_id}:${c.thread_id}`, c]));
+  const recent = db.prepare(`SELECT account_id, chat_id, thread_id, text, created_at FROM thread_history WHERE role = 'user' ORDER BY id DESC LIMIT 10`).all() as Array<{ account_id: number | null; chat_id: number | null; thread_id: number; text: string; created_at: number }>;
   const day = todayStr();
   const globalRow = db.prepare(`SELECT used FROM limits WHERE day = ? AND key = 'global'`).get(day) as { used: number } | undefined;
   const today = usageSummary(1).totals;
   const limitsNow = getSettings().limits;
+  const accountsRow = db.prepare("SELECT COUNT(*) AS n FROM accounts").get() as { n: number };
   return {
     version: APP_VERSION,
     commit: BUILD_COMMIT,
     started_at: STARTED_AT,
     bots: army.bots.map((b) => ({ id: b.id, username: b.username, role: b.role, commands: b.commands })),
     clients: clientList,
-    recent_tasks: recent.map((r) => ({ thread_id: r.thread_id, client: clients[String(r.thread_id)]?.name ?? null, text: r.text, at: new Date(r.created_at).toISOString() })),
+    accounts_count: accountsRow.n,
+    recent_tasks: recent.map((r) => ({ account_id: r.account_id, chat_id: r.chat_id, thread_id: r.thread_id, client: byKey.get(`${r.chat_id}:${r.thread_id}`)?.name ?? null, text: r.text, at: new Date(r.created_at).toISOString() })),
     limits: { global_used: globalRow?.used ?? 0, global_limit: limitsNow.global_daily_limit, free_user_daily: limitsNow.free_user_daily, goal_per_day: limitsNow.goal_per_day },
     usage_today: today,
   };
@@ -377,11 +415,21 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         if (noInit) return sendJson(res, 401, { error: "unauthorized", detail: "Нет Telegram initData. Пришли /pult Тимлиду — он даст ссылку входа на 10 минут." });
         return sendJson(res, 401, { error: "unauthorized", detail: "Подпись initData не прошла проверку. Пришли /pult Тимлиду — он даст ссылку входа." });
       }
-      if (url.pathname === "/api/me") return sendJson(res, 200, { user, is_owner: isOwner(user), scope: isOwner(user) ? "owner" : "user" });
+      const acct = resolveActiveAccount(user);
+      if (url.pathname === "/api/me") return sendJson(res, 200, { user, is_owner: isOwner(user), scope: isOwner(user) ? "owner" : "user", account: { id: acct.account.id, name: acct.account.name, plan: acct.account.plan, role: acct.role }, accounts: acct.memberships.map((m) => ({ id: m.account.id, name: m.account.name, plan: m.account.plan, role: m.role })) });
 
       // ---------- пульт пользователя: только личное, без инфраструктуры ----------
       if (url.pathname === "/api/me/dashboard" && req.method === "GET") {
-        return sendJson(res, 200, { name: user.first_name ?? "", personal: personalUsage(user.id), employees_count: loadArmy().bots.length });
+        return sendJson(res, 200, {
+          name: user.first_name ?? "",
+          personal: personalUsage(user.id, acct.account.id),
+          employees_count: loadArmy().bots.length,
+          account: { id: acct.account.id, name: acct.account.name, plan: acct.account.plan, role: acct.role },
+          accounts: acct.memberships.map((m) => ({ id: m.account.id, name: m.account.name, plan: m.account.plan, role: m.role })),
+          clients_count: listClients(acct.account.id).length,
+          groups: listGroups(acct.account.id),
+          onboarding: onboardingData(acct.account.id),
+        });
       }
       if (url.pathname === "/api/me/employees" && req.method === "GET") {
         // Карточки без слотов, тарифов и технических статусов.
@@ -389,11 +437,60 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       }
       if (url.pathname === "/api/me/activity" && req.method === "GET") {
         const raw = Number(url.searchParams.get("days") ?? 7);
-        return sendJson(res, 200, personalActivity(user.id, raw === 30 ? 30 : 7));
+        return sendJson(res, 200, personalActivity(acct.account.id, raw === 30 ? 30 : 7));
       }
       if (url.pathname === "/api/me/clients" && req.method === "GET") {
-        // Только название, бизнес, регион и тон. Заметки — рабочая область владельца, в ответ не попадают.
-        return sendJson(res, 200, { clients: dashboardData().clients.map(({ thread_id, name, business, region, tone }) => ({ thread_id, name, business, region, tone })) });
+        return sendJson(res, 200, { clients: listClients(acct.account.id).map((c) => serializeClient(c)) });
+      }
+      if (url.pathname === "/api/me/clients" && req.method === "POST") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не создаёт клиентов" });
+        const body = await readJsonBody(req);
+        try {
+          const bodyName = String(body.name ?? "").trim();
+          const d = validateDossier({ ...body, name: bodyName || "Новый клиент" }, undefined, { requireCore: false });
+          const maxRow = getDb().prepare("SELECT COALESCE(MAX(id), 0) AS m FROM clients").get() as { m: number };
+          const created = upsertClient({ accountId: acct.account.id, chatId: 0, threadId: -(Number(maxRow.m) + 1) }, d, user.id);
+          return sendJson(res, 201, { client: serializeClient(created) });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
+      }
+      const meClientMatch = url.pathname.match(/^\/api\/me\/clients\/(\d+)$/);
+      if (meClientMatch) {
+        const id = Number(meClientMatch[1]);
+        if (req.method === "PUT") {
+          if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не меняет досье" });
+          try {
+            const updated = updateClientById(acct.account.id, id, await readJsonBody(req), user.id);
+            return sendJson(res, 200, { client: serializeClient(updated) });
+          } catch (e) {
+            const msg = (e as Error).message;
+            return sendJson(res, msg === "Клиент не найден" ? 404 : 400, { error: msg === "Клиент не найден" ? "not_found" : "invalid", detail: msg });
+          }
+        }
+        if (req.method === "DELETE") {
+          if (acct.role !== "owner") return sendJson(res, 403, { error: "forbidden", detail: "Удаляет клиента только владелец аккаунта" });
+          return sendJson(res, 200, { ok: deleteClientById(acct.account.id, id) });
+        }
+      }
+      if (url.pathname === "/api/me/onboarding" && req.method === "GET") {
+        return sendJson(res, 200, onboardingData(acct.account.id));
+      }
+      if (url.pathname === "/api/me/account" && req.method === "GET") {
+        return sendJson(res, 200, { account: { id: acct.account.id, name: acct.account.name, plan: acct.account.plan, role: acct.role }, accounts: acct.memberships.map((m) => ({ id: m.account.id, name: m.account.name, plan: m.account.plan, role: m.role })), members: listMembers(acct.account.id), groups: listGroups(acct.account.id) });
+      }
+      if (url.pathname === "/api/me/account/active" && req.method === "PUT") {
+        const body = await readJsonBody(req);
+        const target = Number(body.account_id);
+        if (!target || !setActiveAccount(user.id, target)) return sendJson(res, 403, { error: "forbidden", detail: "Нет активного доступа к этому аккаунту" });
+        return sendJson(res, 200, { ok: true, account_id: target });
+      }
+      const memberMatch = url.pathname.match(/^\/api\/me\/account\/members\/(\d+)$/);
+      if (memberMatch && req.method === "PUT") {
+        const body = await readJsonBody(req);
+        const status = body.status === "disabled" ? "disabled" : "active";
+        if (!setMemberStatus(acct.account.id, user.id, Number(memberMatch[1]), status)) return sendJson(res, 403, { error: "forbidden", detail: "Менять участников может только владелец аккаунта" });
+        return sendJson(res, 200, { ok: true, members: listMembers(acct.account.id) });
       }
       // Старые смешанные эндпоинты удалены: данные только через /api/me/* и /api/admin/*.
 
@@ -496,35 +593,22 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         return sendJson(res, 200, { ok: true, overview });
       }
 
-      // ---------- досье клиентов: только админка владельца ----------
+      // ---------- досье клиентов: только админка владельца платформы ----------
       const clientMatch = url.pathname.match(/^\/api\/admin\/clients\/(\d+)$/);
       if (clientMatch) {
-        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье клиентов — только владельцу проекта" });
-        const threadId = Number(clientMatch[1]);
+        const id = Number(clientMatch[1]);
+        const existing = listAllClients().find((c) => c.id === id);
+        if (!existing) return sendJson(res, 404, { error: "not_found", detail: "Клиент не найден" });
         if (req.method === "PUT") {
-          if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье меняет только владелец" });
-          const b = await readJsonBody(req);
-          const field = (name: string, max: number): string => {
-            const v = String(b[name] ?? "").trim();
-            if (!v) throw new Error(`Поле «${name}» обязательно`);
-            return v.slice(0, max);
-          };
           try {
-            setClient(threadId, {
-              name: field("name", 120),
-              business: field("business", 200),
-              region: field("region", 120),
-              tone: field("tone", 120),
-              notes: String(b.notes ?? "").trim().slice(0, 2000) || undefined,
-            });
-            return sendJson(res, 200, { ok: true });
+            const updated = updateClientById(existing.account_id ?? 0, id, await readJsonBody(req), user.id);
+            return sendJson(res, 200, { ok: true, client: serializeClient(updated, true) });
           } catch (e) {
             return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
           }
         }
         if (req.method === "DELETE") {
-          if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Досье удаляет только владелец" });
-          return sendJson(res, 200, { ok: deleteClient(threadId) });
+          return sendJson(res, 200, { ok: deleteClientById(existing.account_id ?? 0, id) });
         }
       }
       return sendJson(res, 404, { error: "not_found" });

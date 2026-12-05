@@ -15,16 +15,19 @@ const { runCluster, findMissingKeys }: any = await import("../tools/cluster.ts")
 const { runBrief }: any = await import("../tools/brief.ts");
 const { runGoal }: any = await import("../tools/goal.ts");
 const { getDb }: any = await import("../db.ts");
+const { ensureOwnedAccount }: any = await import("../accounts.ts");
+const { withUsageContext }: any = await import("../llm.ts");
 
 updateSettings({ cache: { ttl_hours: 0 } });
 
-const THREAD = 990601;
-setClient(THREAD, {
+const account = ensureOwnedAccount({ id: 6208918931, first_name: "Владелец" });
+const CTX = { accountId: account.id, chatId: -1006060760534, threadId: 990601, userId: 6208918931 };
+setClient(CTX, {
   name: "Чек-Горит",
   business: "выездной автоэлектрик (диагностика, генераторы, стартеры, проводка)",
   region: "Алчевск и пригород до 35 км (Перевальск, Брянка, Стаханов)",
   tone: "спокойный деловой, на «вы», конкретика и цены",
-  notes: "Сайт: https://чекгорит.рф",
+  site: "https://чекгорит.рф",
 });
 
 const BANNED = ["в современном мире", "представьте себе", "важно отметить", "играет ключевую роль", "комплексный подход", "индивидуальный подход", "это не просто"];
@@ -55,7 +58,7 @@ function digitLines(text: string): string[] {
 
 const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: (t: string) => string[] }> = [
   {
-    id: "B1", title: "/analyze https://чекгорит.рф", run: () => runAnalyze(THREAD, "https://чекгорит.рф"),
+    id: "B1", title: "/analyze https://чекгорит.рф", run: () => runAnalyze(CTX, "https://чекгорит.рф"),
     check: (t) => [
       `интент: ${/интент/i.test(t) ? "есть" : "НЕТ"}`,
       `что работает: ${t.includes("Что работает") ? "есть" : "НЕТ"}`,
@@ -66,7 +69,7 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
     ],
   },
   {
-    id: "B2", title: `/cluster ${CLUSTER_INPUT}`, run: () => runCluster(THREAD, CLUSTER_INPUT),
+    id: "B2", title: `/cluster ${CLUSTER_INPUT}`, run: () => runCluster(CTX, CLUSTER_INPUT),
     check: (t) => {
       const missing = findMissingKeys(CLUSTER_INPUT, t);
       return [
@@ -78,7 +81,7 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
     },
   },
   {
-    id: "B3", title: "/brief выездная диагностика и ремонт автоэлектрика в Алчевске", run: () => runBrief(THREAD, "выездная диагностика и ремонт автоэлектрика в Алчевске"),
+    id: "B3", title: "/brief выездная диагностика и ремонт автоэлектрика в Алчевске", run: () => runBrief(CTX, "выездная диагностика и ремонт автоэлектрика в Алчевске"),
     check: (t) => {
       const sections = [1, 2, 3, 4, 5, 6].map((i) => (t.includes(`### ${i}`) ? String(i) : `-${i}`)).join(" ");
       return [
@@ -89,7 +92,7 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
     },
   },
   {
-    id: "B4", title: "/goal увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца", run: () => runGoal(THREAD, "увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца"),
+    id: "B4", title: "/goal увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца", run: () => runGoal(CTX, "увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца"),
     check: (t) => [
       `план: ${t.includes("План:") ? "есть" : "НЕТ"}`,
       `резюме менеджера: ${t.includes("Резюме менеджера") ? "есть" : "НЕТ"}`,
@@ -105,7 +108,7 @@ for (const task of tasks) {
   const t0 = Date.now();
   let text = "";
   let err = "";
-  try { text = textOf(await task.run()); } catch (e: any) { err = String(e?.message ?? e); }
+  try { text = textOf(await withUsageContext(CTX, () => task.run())); } catch (e: any) { err = String(e?.message ?? e); }
   const sec = Math.round((Date.now() - t0) / 1000);
   const checks = err ? [`ОШИБКА: ${err}`] : task.check(text);
   console.log(`${task.id} ${sec}с :: ${checks.join(" | ")}`);

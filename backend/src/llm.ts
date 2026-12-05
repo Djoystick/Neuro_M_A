@@ -1,6 +1,6 @@
 // LLM-клиент: ходит только через резолвер (OpenAI-совместимый endpoint).
 // Провайдер под маской невидим; fallback перебирает список слота.
-import { AsyncLocalStorage } from "node:async_hooks";
+import { currentRequestContext, withRequestContext, type RequestContext } from "./request-context.ts";
 import { apiKeyFor, probeRanked } from "./models/resolver.ts";
 import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
 import { getSettings } from "./settings.ts";
@@ -17,14 +17,9 @@ export interface ChatOpts {
   temperature?: number;
 }
 
-export interface UsageContext { userId?: number; threadId?: number; }
-const usageContext = new AsyncLocalStorage<UsageContext>();
-export function withUsageContext<T>(ctx: UsageContext, fn: () => Promise<T>): Promise<T> {
-  return usageContext.run(ctx, fn);
-}
-export function currentUsageContext(): UsageContext {
-  return usageContext.getStore() ?? {};
-}
+export type UsageContext = RequestContext;
+export const withUsageContext = withRequestContext;
+export const currentUsageContext = currentRequestContext;
 
 export async function chat(
   slot: string,
@@ -32,13 +27,9 @@ export async function chat(
   user: string,
   opts: ChatOpts = {},
 ): Promise<string> {
-  // A3: кэш ответов (TTL 24ч) до пингов резолвера; orchestration не кэшируем
-  const cKey = slot === "orchestration" ? null : cacheKey(slot, system, user, opts.maxTokens, opts.temperature);
-  if (cKey) {
-    const hit = cacheGet(cKey);
-    if (hit) { logUsage(slot, "cache", undefined, {}, true, currentUsageContext()); return hit; }
-  }
-  // рейтинг-опрос: первая в списке = лучшее качество из доступных СЕЙЧАС
+  const ctx = currentRequestContext();
+  // Рейтинг-опрос сначала: кэш ключуется по аккаунту и фактической модели, иначе ответ
+  // одного аккаунта или старой модели после hot-swap мог попасть другому запросу.
   const list = await probeRanked(slot);
   if (list.length === 0) {
     throw new Error(`Слот «${slot}» не описан в config/models.yaml`);
@@ -50,6 +41,11 @@ export async function chat(
     if (!key) {
       errors.push(`нет ключа (${entry.api_key_env ?? "не задан"}) для ${entry.base_url}`);
       continue;
+    }
+    const cKey = slot === "orchestration" || !ctx.accountId ? null : cacheKey({ accountId: ctx.accountId, model: entry.model, baseUrl: entry.base_url }, slot, system, user, opts.maxTokens, opts.temperature);
+    if (cKey) {
+      const hit = cacheGet(cKey);
+      if (hit) { logUsage(slot, "cache", undefined, {}, true, ctx); return hit; }
     }
     try {
       const out = await callOnce(entry, key, slot, system, user, opts);

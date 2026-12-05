@@ -1,4 +1,4 @@
-// Токен-лимиты: учёт usage по пользователю, предпроверка бюджетов и валидация настроек.
+// Токен-лимиты: учёт usage по аккаунту, предпроверка бюджетов и валидация настроек.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { rmSync } from "node:fs";
@@ -23,9 +23,9 @@ test("токен-лимиты: диапазоны валидируются", () 
   assert.throws(() => validateSettings({ limits: { global_tokens_monthly: 200000001 } }), /Глобальные токены в месяц/);
 });
 
-test("checkTokenBudgets: исчерпавший пользователь блокируется, другой — нет", () => {
+test("checkTokenBudgets: исчерпавший аккаунт блокируется, другой — нет", () => {
   updateSettings({ limits: { user_tokens_daily: 1000, user_tokens_monthly: 100000, global_tokens_daily: 1000000, global_tokens_monthly: 30000000 } });
-  logUsage("writing", "test-model", undefined, { total_tokens: 1000 }, false, { userId: 42, threadId: 7 });
+  logUsage("writing", "test-model", undefined, { total_tokens: 1000 }, false, { accountId: 42, userId: 7, threadId: 7 });
   assert.equal(checkTokenBudgets(42).ok, false);
   assert.equal(checkTokenBudgets(43).ok, true);
 });

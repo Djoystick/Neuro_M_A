@@ -1,43 +1,27 @@
-// /client — досье клиента на тему (память штата): его читают /brief, /analyze, /cluster и /goal.
-// 0.7.9: 3 вопроса вместо 5, ввод одной строкой, правка одного поля без повторного онбординга,
-// сайт/телефон/цены — сразу в примечания; свободный текст при готовом досье дописывается в примечания.
-import { setClient, getClient, getOnboarding, setOnboarding, type ClientDossier } from "../clients.ts";
+// /client — быстрый инструмент досье: черновик одной строкой и правка полей.
+// Обучение и полная форма досье — в пульте (TMA). Опроса из вопросов в боте больше нет.
+import { getClientByKey, upsertClient, ensureDraftClient, validateDossier, dossierCompleteness, DOSSIER_LABELS, DOSSIER_LIMITS, type ClientDossier } from "../clients.ts";
+import type { ThreadContext } from "../context.ts";
 
-const DEFAULT_TONE = "деловой, на «вы»";
-const DEFAULT_REGION = "не указана";
+const EDIT_HINT = "Полная форма — в пульте: Клиенты → карточка клиента. Здесь быстро: /client Название — услуги; одно поле: /client Сайт: example.ru";
+const NOTE_KEYS = /^(цены|цена|адрес)/;
 
-const ONBOARDING_STEPS = [
-  { field: "who", question: "1/3. Кто клиент и чем занимается? Одной строкой: «Название — услуги».\nНапример: Чек-Горит — выездной автоэлектрик: диагностика, генераторы, стартеры" },
-  { field: "region", question: "2/3. Где работает? Город и радиус выезда. Напиши «-», если не важно" },
-  { field: "notes", question: "3/3. Что ещё знать штату: сайт, телефон, цены, тон общения. Напиши «-», если пока нечего — дополнить можно в любой момент" },
-] as const;
-
-const FIELD_LABELS: Record<string, string> = { name: "клиент", business: "бизнес", region: "география", tone: "тон", notes: "примечания" };
-const EDIT_HINT = "Поправить одно поле: /client География: Алчевск +35 км (поля: Клиент, Бизнес, География, Тон, Сайт, Телефон, Примечания). Заполнить заново: /client заново";
-const NOTE_KEYS = /^(сайт|телефон|тел|цены|цена|адрес|контакт)/;
-
-type Dossier = Omit<ClientDossier, "updated_at">;
-
-function mergeDossier(existing: ClientDossier | undefined, patch: Partial<ClientDossier>): Dossier {
-  return {
-    name: patch.name ?? existing?.name ?? "",
-    business: patch.business ?? existing?.business ?? "",
-    region: patch.region ?? existing?.region ?? DEFAULT_REGION,
-    tone: patch.tone ?? existing?.tone ?? DEFAULT_TONE,
-    notes: patch.notes ?? existing?.notes,
-  };
-}
-
-function showDossier(c: Dossier): string {
-  const lines = ["Досье этой темы:", `Клиент: ${c.name}`, `Бизнес: ${c.business}`, `География: ${c.region}`, `Тон: ${c.tone}`];
+function showDossier(c: ClientDossier): string {
+  const lines = ["Досье этой темы:", `Клиент: ${c.name || "—"}`, `Бизнес: ${c.business || "—"}`];
+  if (c.region) lines.push(`География: ${c.region}`);
+  if (c.site) lines.push(`Сайт: ${c.site}`);
+  if (c.contacts) lines.push(`Контакты: ${c.contacts}`);
+  lines.push(`Тон: ${c.tone}`);
   if (c.notes) lines.push(`Примечания: ${c.notes}`);
+  const comp = dossierCompleteness(c);
+  lines.push(`Заполнено: ${comp.filled}/${comp.total}${comp.missing.length ? ` · не хватает: ${comp.missing.join(", ")}` : ""}`);
   return `${lines.join("\n")}\n\n${EDIT_HINT}`;
 }
 
-function savedText(d: Dossier): string {
-  const geo = d.region && d.region !== DEFAULT_REGION ? `, ${d.region}` : "";
-  const nextHint = d.region === DEFAULT_REGION ? "\nДобавь географию — штат будет точнее: /client География: город и радиус" : "";
-  return `💾 Досье сохранено: ${d.name} — ${d.business}${geo}.\nТеперь /brief, /analyze, /cluster и /goal в этой теме работают с этим контекстом.${nextHint}\n${EDIT_HINT}`;
+function savedText(d: ClientDossier): string {
+  const comp = dossierCompleteness(d);
+  const next = comp.missing.length ? `\nДозаполнить в пульте: не хватает — ${comp.missing.join(", ")}.` : "";
+  return `💾 Досье сохранено: ${d.name} — ${d.business}.\nТеперь /brief, /analyze, /cluster и /goal в этой теме работают с этим контекстом.${next}\n${EDIT_HINT}`;
 }
 
 /** «Название — чем занимается», «Название: услуги» или «Название, услуги». */
@@ -48,13 +32,14 @@ export function parseFreeform(text: string): { name: string; business: string } 
   const name = m[1].trim().replace(/^[«"]|[»"]$/g, "");
   const business = m[2].trim();
   if (!name || !business) return null;
-  return { name: name.slice(0, 120), business: business.slice(0, 300) };
+  return { name: name.slice(0, DOSSIER_LIMITS.name), business: business.slice(0, DOSSIER_LIMITS.business) };
 }
 
-/** Поля «Ключ: значение». При готовом досье достаточно одного поля; для нового нужны клиент и бизнес. */
+/** Поля «Ключ: значение». Сайт и контакты — отдельные поля досье, а не примечания. */
 export function parseClientInput(input: string, existing?: ClientDossier): Partial<ClientDossier> | null {
   const out: Partial<ClientDossier> = {};
   const extra: string[] = [];
+  const contactAdds: string[] = [];
   for (const line of input.split("\n")) {
     const m = line.match(/^\s*([А-Яа-яЁёA-Za-z]+)\s*[:\-]\s*(.+)$/);
     if (!m) continue;
@@ -63,92 +48,81 @@ export function parseClientInput(input: string, existing?: ClientDossier): Parti
     if (key.startsWith("клиент") || key.startsWith("назван") || key.startsWith("компан")) out.name = val;
     else if (key.startsWith("бизнес") || key.startsWith("услуг")) out.business = val;
     else if (key.startsWith("гео") || key.startsWith("регион") || key.startsWith("город")) out.region = val;
+    else if (key.startsWith("сайт") || key === "url" || key.startsWith("домен")) out.site = val;
+    else if (key.startsWith("контакт")) out.contacts = val;
+    else if (key.startsWith("телефон") || key.startsWith("тел") || key.startsWith("почта") || key === "email") contactAdds.push(`${m[1]}: ${val}`);
     else if (key.startsWith("тон")) out.tone = val;
     else if (key.startsWith("примеч") || key.startsWith("замет")) out.notes = val;
     else if (NOTE_KEYS.test(key)) extra.push(`${m[1]}: ${val}`);
   }
+  if (contactAdds.length) {
+    const base = out.contacts ?? existing?.contacts ?? "";
+    out.contacts = [base, ...contactAdds.filter((e) => !base.includes(e))].filter(Boolean).join("; ");
+  }
   if (extra.length) {
     const base = out.notes ?? existing?.notes ?? "";
-    out.notes = [base, ...extra.filter((e) => !base.includes(e))].filter(Boolean).join("; ").slice(0, 2000);
+    out.notes = [base, ...extra.filter((e) => !base.includes(e))].filter(Boolean).join("; ").slice(0, DOSSIER_LIMITS.notes);
   }
   if (Object.keys(out).length === 0) return null;
   if (!existing && (!out.name || !out.business)) return null;
   return out;
 }
 
-export function startOnboarding(threadId: number): string {
-  setOnboarding(threadId, { step: 0, data: {} });
-  return `Заполним досье клиента за 3 коротких вопроса — его будут читать все команды этой темы.\nМожно и одним сообщением: /client Чек-Горит — автоэлектрик\nОтмена: /client cancel\n\n${ONBOARDING_STEPS[0].question}`;
+function saveMerged(ctx: ThreadContext, patch: Partial<ClientDossier>, cur?: ClientDossier): ClientDossier {
+  const candidate = {
+    name: patch.name ?? cur?.name ?? "",
+    business: patch.business ?? cur?.business ?? "",
+    region: patch.region ?? cur?.region ?? "",
+    site: patch.site ?? cur?.site ?? "",
+    contacts: patch.contacts ?? cur?.contacts ?? "",
+    tone: patch.tone ?? cur?.tone ?? "",
+    notes: patch.notes ?? cur?.notes ?? "",
+  };
+  const d = validateDossier(candidate, cur, { requireCore: false });
+  return upsertClient(ctx, d, ctx.userId);
 }
 
-export function continueOnboarding(threadId: number, answerRaw: string): string | null {
-  const session = getOnboarding(threadId);
-  if (!session) return null;
-  const answer = answerRaw.trim();
-  if (/^\/?(client\s+)?cancel$/i.test(answer) || /^отмена$/i.test(answer)) {
-    setOnboarding(threadId, null);
-    return "Ок, отменил. Досье не сохранено — начать заново: /client";
-  }
-  // Пользователь вставил досье целиком полями — сохраняем сразу, без оставшихся вопросов.
-  const labeled = parseClientInput(answer);
-  if (labeled) {
-    setOnboarding(threadId, null);
-    const d = mergeDossier(undefined, labeled);
-    setClient(threadId, d);
-    return savedText(d);
-  }
-  const stepDef = ONBOARDING_STEPS[session.step];
-  if (!stepDef) { setOnboarding(threadId, null); return null; }
-  const data = { ...session.data } as Partial<ClientDossier>;
-  if (stepDef.field === "who") {
-    const who = parseFreeform(answer);
-    if (!who) return "Не понял, где название, а где услуги. Напиши так: «Название — чем занимается».\nНапример: Чек-Горит — выездной автоэлектрик";
-    data.name = who.name;
-    data.business = who.business;
-  } else {
-    const value = answer === "-" ? "" : answer;
-    if (stepDef.field === "region") data.region = value;
-    else data.notes = value;
-  }
-  const nextStep = session.step + 1;
-  if (nextStep < ONBOARDING_STEPS.length) {
-    setOnboarding(threadId, { step: nextStep, data });
-    return ONBOARDING_STEPS[nextStep].question;
-  }
-  setOnboarding(threadId, null);
-  if (!data.name || !data.business) return "Не хватило названия и услуг клиента. Начать заново: /client";
-  const d = mergeDossier(undefined, { name: data.name, business: data.business, region: data.region || undefined, notes: data.notes || undefined });
-  setClient(threadId, d);
-  return savedText(d);
-}
-
-export async function runClient(threadId: number, input: string): Promise<string> {
+export async function runClient(ctx: ThreadContext, input: string): Promise<string> {
   const text = input.trim();
-  const cur = getClient(threadId);
-  if (!text) return cur ? showDossier(cur) : startOnboarding(threadId);
-  if (/^(cancel|отмена)$/i.test(text)) { setOnboarding(threadId, null); return "Онбординг досье отменён."; }
-  if (/^(reset|заново|сначала)$/i.test(text)) return startOnboarding(threadId);
-
+  const cur = getClientByKey(ctx);
+  if (!text) {
+    if (cur?.business) return showDossier(cur);
+    const draft = cur ?? ensureDraftClient(ctx, "Новый клиент", ctx.userId);
+    const nameNote = draft.name && draft.name !== "Новый клиент" ? `: «${draft.name}»` : "";
+    return `Черновик досье создан${nameNote}.\nЗаполни его в пульте: Клиенты → карточка клиента. Там все поля с подсказками и счётчиками.\nБыстрый вариант здесь: /client Название — чем занимается`;
+  }
+  if (/^(cancel|отмена)$/i.test(text)) return "Ок, досье не трогаю. Полная форма — в пульте: /pult";
+  if (/^(reset|заново|сначала)$/i.test(text)) {
+    return "Заполнить заново можно в пульте: Клиенты → карточка → «Заполнить заново». Старое досье сохранится, пока не нажмёшь «Сохранить».\nЗдесь можно перезаписать одной строкой: /client Название — услуги";
+  }
   const labeled = parseClientInput(text, cur);
   if (labeled) {
-    const d = mergeDossier(cur, labeled);
-    setClient(threadId, d);
-    if (!cur) return savedText(d);
-    const changed = Object.keys(labeled).map((k) => FIELD_LABELS[k] ?? k).join(", ");
-    return `💾 Обновил досье: ${changed}.\n\n${showDossier(d)}`;
+    try {
+      const saved = saveMerged(ctx, labeled, cur);
+      if (!cur?.business) return savedText(saved);
+      const changed = Object.keys(labeled).map((k) => DOSSIER_LABELS[k] ?? k).join(", ");
+      return `💾 Обновил досье: ${changed}.\n\n${showDossier(saved)}`;
+    } catch (e) {
+      return `⚠️ ${(e as Error).message}`;
+    }
   }
-
-  if (!cur) {
+  if (!cur?.business) {
     const who = parseFreeform(text);
-    if (!who) return "Не понял формат. Напиши одной строкой: /client Название — чем занимается\nИли просто /client — задам 3 коротких вопроса.";
-    setOnboarding(threadId, null);
-    const d = mergeDossier(undefined, who);
-    setClient(threadId, d);
-    return savedText(d);
+    if (who) {
+      try {
+        return savedText(saveMerged(ctx, who, cur));
+      } catch (e) {
+        return `⚠️ ${(e as Error).message}`;
+      }
+    }
+    if (!cur) return "Не понял формат. Напиши одной строкой: /client Название — чем занимается\nИли открой пульт: там форма досье с подсказками.";
   }
-
-  // Досье уже есть, текст без полей — дописываем в примечания, ничего не теряя.
-  const notes = [cur.notes, text].filter(Boolean).join("; ").slice(0, 2000);
-  setClient(threadId, mergeDossier(cur, { notes }));
+  const base = cur ?? ensureDraftClient(ctx, "Новый клиент", ctx.userId);
+  const notes = [base.notes, text].filter(Boolean).join("; ").slice(0, DOSSIER_LIMITS.notes);
+  try {
+    saveMerged(ctx, { notes }, base);
+  } catch (e) {
+    return `⚠️ ${(e as Error).message}`;
+  }
   return `💾 Добавил в примечания досье: «${text.slice(0, 200)}».\n${EDIT_HINT}`;
 }

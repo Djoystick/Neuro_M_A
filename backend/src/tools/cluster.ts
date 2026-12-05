@@ -1,6 +1,6 @@
 // Кластеризатор (/cluster) — группировка и расширение ключей по интенту.
 import { chat } from "../llm.ts";
-import { addMsg } from "../context.ts";
+import { addMsg, type ThreadContext } from "../context.ts";
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
@@ -17,11 +17,11 @@ export function findMissingKeys(input: string, output: string): string[] {
   return input.split(",").map((s) => s.trim()).filter((k) => k.length >= 3).filter((k) => !out.includes(k.toLowerCase()));
 }
 
-export async function runCluster(threadId: number, input: string): Promise<CommandResult> {
+export async function runCluster(ctx: ThreadContext, input: string): Promise<CommandResult> {
   if (!input.trim()) {
     return { text: "Формат: /cluster <тема> или /cluster ключ1, ключ2, ключ3\nПример: /cluster беговые кроссовки" };
   }
-  let raw = await chat("writing", clusterSystem(), getClientContext(threadId) + input.trim(), {
+  let raw = await chat("writing", clusterSystem(), getClientContext(ctx) + input.trim(), {
     maxTokens: 1500,
     temperature: 0.4,
   });
@@ -33,7 +33,7 @@ export async function runCluster(threadId: number, input: string): Promise<Comma
   if (missing.length) {
     console.warn(`[cluster] не распределены ключи: ${missing.join(", ")} — пробую автоисправление`);
     try {
-      const repaired = await chat("writing", clusterSystem(), `${getClientContext(threadId)}Исходные ключи: ${input.trim()}\n\nПредыдущая кластеризация потеряла ключи: ${missing.join(", ")}.\nВерни ту же таблицу, добавив потерянные ключи в подходящие кластеры (гео-ключи — в гео-кластеры), без удаления остальных. После таблицы — те же 4 рекомендации.`, { maxTokens: 1500, temperature: 0.3 });
+      const repaired = await chat("writing", clusterSystem(), `${getClientContext(ctx)}Исходные ключи: ${input.trim()}\n\nПредыдущая кластеризация потеряла ключи: ${missing.join(", ")}.\nВерни ту же таблицу, добавив потерянные ключи в подходящие кластеры (гео-ключи — в гео-кластеры), без удаления остальных. После таблицы — те же 4 рекомендации.`, { maxTokens: 1500, temperature: 0.3 });
       const stillMissing = findMissingKeys(originalInput, repaired.replace(/<br[^>]*>/gi, "; "));
       if (stillMissing.length < missing.length) { raw = repaired; missing = stillMissing; console.warn(`[cluster] автоисправление: осталось не распределено: ${missing.join(", ") || "нет"}`); }
     } catch (e) {
@@ -42,7 +42,7 @@ export async function runCluster(threadId: number, input: string): Promise<Comma
   }
   raw = raw.replace(/<br[^>]*>/gi, "; ").split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
   const text = missing.length ? `${raw}\n\n⚠️ Проверка полноты: не распределены ключи — ${missing.join(", ")}. Проверь вручную: модель потеряла их при кластеризации.` : raw;
-  addMsg(threadId, "bot", text.slice(0, 500));
+  addMsg(ctx, "bot", text.slice(0, 500));
 
   const report = buildReport({
     title: "Кластеризация ключей",

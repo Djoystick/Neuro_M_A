@@ -11,7 +11,8 @@ function goalLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.goal_per_day);
 }
 import { buildReport, intentStatsFromTable } from "../format.ts";
-import { getClientContext } from "../clients.ts";
+import { getClientContext, getClientSite } from "../clients.ts";
+import type { ThreadContext } from "../context.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
@@ -65,12 +66,12 @@ export function buildGoalPrompt(goal: string, client = ""): string {
   return `${client}Цель клиента: ${goal}`;
 }
 
-export async function runGoal(threadId: number, goal: string): Promise<CommandResult> {
+export async function runGoal(ctx: ThreadContext, goal: string): Promise<CommandResult> {
   if (!goal.trim()) {
     return { text: "Формат: /goal <цель>\nПример: /goal запустить блог для магазина кроссовок, вот конкурент https://example.com" };
   }
   const goalLimit = goalLimitPerDay();
-  const gate = allow(`goal:${threadId}`, goalLimit);
+  const gate = allow(`goal:${ctx.accountId}:${ctx.chatId}:${ctx.threadId}`, goalLimit);
   if (!gate.ok) {
     return { text: `Лимит бесплатного режима: ${goalLimit} делегирования цели в день.\nПолный штат без жёстких лимитов — тариф «Команда» ($49/мес).` };
   }
@@ -79,7 +80,7 @@ export async function runGoal(threadId: number, goal: string): Promise<CommandRe
   let plan: Subtask[] = [];
   let lastRaw = "";
   for (let attempt = 1; attempt <= 2 && plan.length === 0; attempt++) {
-    lastRaw = await chat("orchestration", MANAGER_SYSTEM, buildGoalPrompt(goal, getClientContext(threadId)), {
+    lastRaw = await chat("orchestration", MANAGER_SYSTEM, buildGoalPrompt(goal, getClientContext(ctx)), {
       maxTokens: attempt === 1 ? 500 : 700,
       temperature: attempt === 1 ? 0.2 : 0.4,
     });
@@ -93,7 +94,7 @@ export async function runGoal(threadId: number, goal: string): Promise<CommandRe
   // Программная страховка Q6: домен без https:// (например, «чекгорит.рф»)
   // LLM в плане пропускает, а extractUrls его не видит — поэтому analyze
   // вставляем сами первым шагом, иначе план снова Кластеризатор → Брифёр.
-  const siteInGoal = extractSites(`${goal} ${getClientContext(threadId)}`)[0];
+  const siteInGoal = getClientSite(ctx) ?? extractSites(`${goal} ${getClientContext(ctx)}`)[0];
   if (siteInGoal && !plan.some((p) => p.employee === "analyze")) {
     plan = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ...plan].slice(0, 3);
   }
@@ -109,14 +110,14 @@ export async function runGoal(threadId: number, goal: string): Promise<CommandRe
     const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик" }[task.employee] ?? task.employee;
     try {
       const taskArg = task.employee === "analyze" && !extractUrls(task.arg).length
-        ? extractUrls(`${goal} ${getClientContext(threadId)}`)[0] ?? task.arg
+        ? getClientSite(ctx) ?? extractUrls(`${goal} ${getClientContext(ctx)}`)[0] ?? task.arg
         : task.arg;
       const chainedArg =
         task.employee === "analyze" || !digest ? taskArg : `${taskArg}
 
 МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ (используй как основу, не дублируй):
 ${digest}`;
-      const res = await executeResult({ ...task, arg: chainedArg }, threadId);
+      const res = await executeResult({ ...task, arg: chainedArg }, ctx);
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
       if (task.employee === "cluster") { clusterMarkdown = res; clusterArg = taskArg; }
       digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 2000)).slice(-6000);
@@ -139,20 +140,20 @@ ${digest}`;
       (loadSkill("content-strategy") || "Ты — контент-стратег.") +
         "\n\nПо материалам штата дай резюме для владельца бизнеса:\n### Что показал анализ (3 буллета)\n### План действий по приоритетам (4-5 шагов: что, зачем, эффект)\n### Что проверить до старта (1-2 пункта)\nДо 250 слов. Опора только на материалы и досье; цифры без источника — помечай [подтвердить].",
       `Цель: ${goal}
-${getClientContext(threadId)}
+${getClientContext(ctx)}
 
 МАТЕРИАЛЫ:
 ${digest}`,
       { maxTokens: 900, temperature: 0.3 },
     );
     // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
-    if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(threadId));
+    if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(ctx));
     // Q3: фактчек резюме — против цели, досье и ФАКТОВ разбора страницы (секция SEO-аналитика:
     // Title/H1/Description/текст страницы — это данные сайта, а не выдумка цепочки).
     // Материалы cluster/brief источником НЕ являются: оттуда модель переносит собственные
     // неподтверждённые детали, и они обязаны остаться с пометкой [подтвердить у клиента].
     const analyzeFacts = sections.filter((s) => s.label.includes("SEO-аналитик")).map((s) => s.markdown).join("\n");
-    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(threadId)}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}`);
+    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(ctx)}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}`);
   } catch {
     executive = "";
   }
@@ -213,9 +214,9 @@ function extractUrls(text: string): string[] {
 }
 
 /** Вспомогательный: выполнить подзадачу и достать текст из CommandResult. */
-async function executeResult(task: Subtask, threadId: number): Promise<string> {
+async function executeResult(task: Subtask, ctx: ThreadContext): Promise<string> {
   const t0 = Date.now();
-  const out = await COMMANDS[task.employee].run(threadId, task.arg, { skipPasses: true });
+  const out = await COMMANDS[task.employee].run(ctx, task.arg, { skipPasses: true });
   console.log(`[goal] шаг ${task.employee}: ${Math.round((Date.now() - t0) / 1000)} с`);
   const full = typeof out === "string" ? out : out.text;
   // Сотрудники получают материалы цепочки на вход и иногда повторяют их в выдаче:

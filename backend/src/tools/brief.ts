@@ -1,6 +1,6 @@
 // Брифёр (/brief) — free-гейт продукта. Шаблон ТЗ копирайтеру.
 import { chat } from "../llm.ts";
-import { addMsg, getThread } from "../context.ts";
+import { addMsg, getThread, type ThreadContext } from "../context.ts";
 import { allow } from "../rate.ts";
 import { getSettings, limitOrInfinity } from "../settings.ts";
 
@@ -27,32 +27,32 @@ export function buildBriefPrompt(topic: string, history: string, client = ""): s
   return `Тема/товар: ${topic}${ctx}${hist}`;
 }
 
-export async function runBrief(threadId: number, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
+export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
   if (!topic.trim()) {
     return "Формат: /brief <товар или тема>\nПример: /brief беговые кроссовки";
   }
   const briefLimit = briefLimitPerDay();
-  const gate = allow(`brief:${threadId}`, briefLimit);
+  const gate = allow(`brief:${ctx.accountId}:${ctx.chatId}:${ctx.threadId}`, briefLimit);
   if (!gate.ok) {
     return `Достигнут бесплатный лимит: ${briefLimit} брифов в день на эту тему.\nПолный штат и повышенные лимиты — на тарифе «Команда» ($49/мес).`;
   }
-  const history = getThread(threadId)
+  const history = getThread(ctx)
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 300)}`)
     .join("\n");
   let raw = await chat(
     "writing",
     briefSystem(),
-    buildBriefPrompt(topic, history, getClientContext(threadId)),
+    buildBriefPrompt(topic, history, getClientContext(ctx)),
     { maxTokens: 2000, temperature: 0.6 },
   );
   raw = raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
   // Q2+Q3: редактор и фактчек — только для самостоятельной команды.
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
   // проходы делаются на резюме менеджера, иначе цепочка платит +2 вызова на шаг.
-  const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(threadId));
-  const text = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(threadId)));
-  addMsg(threadId, "bot", text.slice(0, 500));
+  const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(ctx));
+  const text = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(ctx)));
+  addMsg(ctx, "bot", text.slice(0, 500));
   // Внутри /goal (skipPasses) нужен полный текст строкой — это материалы цепочки.
   if (opts.skipPasses) return text;
   // Самостоятельный /brief: в чат — rich-превью + короткая сводка от бота,
