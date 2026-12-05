@@ -135,7 +135,7 @@ export function createBot(def: BotDef, token: string): Bot {
     // Служебные команды в группе: при явном обращении @thisBot отвечает только
     // этот бот; без @ отвечает ровно один Тимлид (lead — NeuroMarketLeadBot).
     // Раньше голый /status молчал у всех троих: mention=null не совпадал ни с одним username.
-    const SERVICE = ["start", "help", "status", "pult", "admin"];
+    const SERVICE = ["start", "help", "status", "pult"];
     if (SERVICE.includes(cmd) && !isPrivate) {
       const isMentioned = mention === def.username.toLowerCase();
       const isPrimaryBot = def.id === "lead";

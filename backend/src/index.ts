@@ -3,6 +3,7 @@
 import "./net.ts"; // прокси-диспетчер должен встать до любого fetch
 import { loadArmy } from "./config.ts";
 import { createBot } from "./bot.ts";
+import { createAdminBot } from "./admin-bot.ts";
 import { probeTelegram } from "./net.ts";
 import { startMiniAppServer } from "./miniapp.ts";
 
@@ -49,4 +50,12 @@ if (started === 0) {
   console.warn("[army] Ни одного токена — боты не запущены. Скопируй .env.example → .env и вставь токены из @BotFather.");
 } else {
   console.log(`[army] Активно ботов: ${started}. Ctrl+C — остановить.`);
+}
+
+const adminToken = process.env.ADMIN_BOT_TOKEN;
+if (adminToken) {
+  const adminBot = createAdminBot(adminToken);
+  adminBot.start({ drop_pending_updates: true, onStart: () => console.log("[army] Скрытый админ-бот запущен (только владелец, личка)") }).catch((e: Error) => console.error(`[army] Админ-бот остановился: ${e.message}`));
+} else {
+  console.warn("[army] Скрытый админ-бот НЕ запущен: ADMIN_BOT_TOKEN пуст в .env — создай бота в @BotFather и впиши токен");
 }
