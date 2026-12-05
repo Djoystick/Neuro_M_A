@@ -12,7 +12,7 @@ import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
-import { cleanDangling, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
+import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
@@ -47,7 +47,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     buildBriefPrompt(topic, history, getClientContext(ctx)),
     { maxTokens: 1700, temperature: 0.6 },
   );
-  raw = raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
+  raw = unwrapModelJson(raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   // 0.8.6: обрывки «Цифры —.», доли без источника и URL вне материалов чистит код, а не модель.
   const briefSource = buildBriefPrompt(topic, history, getClientContext(ctx));
   raw = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), briefSource), briefSource);
@@ -55,7 +55,9 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
   // проходы делаются на резюме менеджера, иначе цепочка платит +2 вызова на шаг.
   const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(ctx));
-  const text = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(ctx)));
+  const checked = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(ctx)));
+  // Финальная чистка ПОСЛЕ фактчека: снятая пометка не должна оставлять обрывок «—.».
+  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(checked), briefSource), briefSource);
   addMsg(ctx, "bot", text.slice(0, 500));
   // Внутри /goal (skipPasses) нужен полный текст строкой — это материалы цепочки.
   if (opts.skipPasses) return text;

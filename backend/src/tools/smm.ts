@@ -27,7 +27,9 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 1700, temperature: 0.6 });
   const cleaned = markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(raw)), prompt), prompt);
   const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "SMM-контент /smm", getClientContext(ctx));
-  const text = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
+  const checked = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
+  // Финальная чистка ПОСЛЕ фактчека и редактора: их проходы возвращали обрывки «—.» и теряли пометку кейса.
+  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(checked)), prompt), prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
   const report = buildReport({

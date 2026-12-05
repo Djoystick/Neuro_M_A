@@ -10,7 +10,7 @@ const { extractClusterKeys, findClusterDefects, findMissingKeys } = await import
 const { extractClaimUnits, parseClaimVerdicts, applyClaimVerdicts } = await import('../src/factcheck.ts');
 const { needsEdit } = await import('../src/editor.ts');
 const { cleanSmmArtifacts } = await import('../src/tools/smm.ts');
-const { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } = await import('../src/cleanup.ts');
+const { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls, unwrapModelJson } = await import('../src/cleanup.ts');
 const { ensureClusterTableSeparator } = await import('../src/tools/cluster.ts');
 
 const TABLE = [
@@ -110,6 +110,12 @@ test('чистка: выдуманный URL сводится к сайту из
   assert.equal(stripInventedUrls('Читайте статью: https://чекгорит.рф/gorit-chek.', 'Сайт: https://чекгорит.рф'), 'Читайте статью: [ссылка на статью после публикации].');
   assert.equal(stripInventedUrls('Читайте статью: https://чекгорит.рф', 'Сайт: https://чекгорит.рф'), 'Читайте статью: [ссылка на статью после публикации]');
   assert.equal(stripInventedUrls('Сайт: https://чекгорит.рф', 'https://чекгорит.рф'), 'Сайт: https://чекгорит.рф');
+});
+
+test('чистка: JSON-обёртка {"text": ...} снимается', () => {
+  const inner = '### 1. Цель текста\n' + 'Полное ТЗ копирайтеру со структурой, семантикой, тоном, заголовками и чек-листом фактчека перед публикацией страницы.';
+  assert.equal(unwrapModelJson(JSON.stringify({ text: inner })), inner);
+  assert.equal(unwrapModelJson('Обычный текст без обёртки'), 'Обычный текст без обёртки');
 });
 
 test('чистка: артефакт «:.» убирается', () => {

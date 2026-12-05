@@ -2,6 +2,17 @@
 // Обрывки «—.», доли и проценты без источника, адреса страниц, которых нет в материалах.
 const MARK = "[подтвердить у клиента]";
 
+/** Модель иногда отдаёт результат JSON-обёрткой {"text": "..."} — снимаем её кодом, а не показываем клиенту. */
+export function unwrapModelJson(text: string): string {
+  const t = text.trim();
+  if (!t.startsWith("{")) return text;
+  try {
+    const obj = JSON.parse(t) as Record<string, unknown>;
+    if (typeof obj.text === "string" && obj.text.trim().length > 100) return obj.text;
+  } catch { /* не JSON — отдаём как есть */ }
+  return text;
+}
+
 /** «Цифры —.», «Срок выезда —.», «Недостающее —:» → честная пометка вместо висячего тире. */
 export function cleanDangling(text: string): string {
   return text

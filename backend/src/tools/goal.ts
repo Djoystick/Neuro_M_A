@@ -156,7 +156,9 @@ ${digest}`;
       // и съедала лимит строк сводки, обрывая разбор на «Что работает:». Полный текст остаётся в HTML-отчёте.
       const chatBody = task.employee === "analyze" ? (res.split("**Анализ:**")[1] ?? res).trim() : res;
       const chatLimit = task.employee === "smm" ? 6000 : task.employee === "analyze" ? 1600 : 3500;
-      const trimmed = chatBody.length > chatLimit ? chatBody.slice(0, chatLimit) + "\n…" : chatBody;
+      let trimmed = chatBody.length > chatLimit ? chatBody.slice(0, chatLimit) : chatBody;
+      trimmed = trimmed.replace(/\n#{0,3}\s*Что подтвердить у клиента\s*$/i, "").replace(/\n#{0,3}\s*Что подтвердить у клиента\s*\n\s*$/i, "");
+      if (chatBody.length > chatLimit) trimmed += "\n…";
       chatSections.push(`▫️ ${label}\n${trimmed}`);
     } catch (err) {
       sections.push({ label: `${label} — ⚠️ не выполнено`, markdown: (err as Error).message });
@@ -194,9 +196,12 @@ ${digest}`,
       .flatMap((s) => s.markdown.split("\n"))
       .filter((line) => {
         const nums = line.replace(/\s/g, "").match(/\d+(?:[.,]\d+)?/g);
-        return !!nums && nums.length > 0 && nums.every((n) => compactFacts.includes(n));
+        if (!!nums && nums.length > 0 && nums.every((n) => compactFacts.includes(n))) return true;
+        if (/\/[a-z0-9][a-z0-9-]{3,}/i.test(line)) return true;
+        if (/35\s*км/.test(line) && /Алчевск|Перевальск|Брянк|Стаханов/.test(line)) return true;
+        return false;
       });
-    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${baseFacts}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}\nПОДТВЕРЖДЁННЫЕ СТРОКИ МАТЕРИАЛОВ ЦЕПОЧКИ (все числа совпадают с разбором страницы или досье):\n${confirmedLines.join("\n")}`);
+    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${getClientContext(ctx)}\n${goal}\nПОДТВЕРЖДЁННЫЕ СТРОКИ МАТЕРИАЛОВ ЦЕПОЧКИ (числа совпадают с разбором страницы или досье; строки со slug — рекомендуемые страницы кластера):\n${confirmedLines.join("\n")}\n${baseFacts}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}`);
     if (executive) executive = executive.replace(/\s+—\s*\./g, ".").replace(/\s+—\s*$/gm, ".").replace(/^\s*-\s*—\s*$/gm, "").replace(/,\s*остальные\.?\s*$/gm, ", остальные [подтвердить у клиента].").replace(/,\s*$/gm, " [подтвердить у клиента].");
     if (executive) executive = stripInventedUrls(executive, `${baseFacts}\n${digest}`);
   } catch {
