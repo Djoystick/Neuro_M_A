@@ -1,0 +1,53 @@
+// Копирайтер (/write) — первый платный сотрудник каталога staff.ts, а не отдельный Telegram-бот.
+// Пишет ГОТОВЫЙ текст по ТЗ Брифёра (в цепочке /goal) или по задаче и досье (самостоятельно).
+// Факты — только из досье и материалов цепочки; проходы качества — как у /brief и /smm.
+import { chat } from "../llm.ts";
+import { addMsg, type ThreadContext } from "../context.ts";
+import { getClientContext } from "../clients.ts";
+import { canUsePaidEmployee } from "../access.ts";
+import { loadSkill } from "../skills.ts";
+import { editPass } from "../editor.ts";
+import { factcheckPass } from "../factcheck.ts";
+import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
+import { buildReport } from "../format.ts";
+import type { WidgetData } from "../widget.ts";
+import type { CommandResult } from "../router.ts";
+
+const writeSystem = (): string => loadSkill("copywriting") || `Ты — копирайтер. Напиши готовый текст страницы по задаче и досье клиента: H1, структура по услугам и болям, один главный CTA. Опора только на досье; цифры без источника помечай [подтвердить у клиента]. На русском, без воды и AI-штампов.`;
+
+export function buildWritePrompt(topic: string, client = ""): string {
+  const ctx = client ? `${client}\n` : "";
+  return `${ctx}Задача: напиши готовый текст — ${topic}`;
+}
+
+export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
+  const arg = topic.trim();
+  if (!arg) {
+    return "Формат: /write <тема страницы или статьи>\nПример: /write страница выездной диагностики автоэлектрика в Алчевске";
+  }
+  if (!canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0)) {
+    return "✍️ Копирайтер — платный сотрудник: $19/мес за сотрудника или весь штат в тарифе «Команда» ($49/мес). Оплата подключается в 1.0, пока доступ открыт владельцу проекта и платным аккаунтам из списка. Бесплатный штат работает полностью: Брифёр (/brief), SEO-аналитик (/analyze), Кластеризатор (/cluster) и SMM (/smm).";
+  }
+  const prompt = buildWritePrompt(arg, getClientContext(ctx));
+  const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 3000, temperature: 0.6 });
+  const raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
+  const cleaned = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), prompt), prompt);
+  const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "Текст копирайтера /write", getClientContext(ctx));
+  const checked = opts.skipPasses ? edited : await factcheckPass(edited, "Текст копирайтера /write", prompt);
+  // Финальная чистка ПОСЛЕ фактчека и редактора — как в 0.8.8 для /brief и /smm:
+  // снятая пометка не должна оставлять обрывок «—.», доли и URL вне материалов чистим повторно.
+  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(checked), prompt), prompt);
+  addMsg(ctx, "bot", text.slice(0, 500));
+  if (opts.skipPasses) return text;
+  const report = buildReport({
+    title: `Текст: ${arg.slice(0, 80)}`,
+    subtitle: "Копирайтер · Нейро-штат агентства — проверьте и отредактируйте перед публикацией (HITL 0–1)",
+    sections: [{ label: "Готовый текст", markdown: text }],
+  });
+  const widgetData: WidgetData = {
+    title: `Текст: ${arg.slice(0, 90)}`,
+    subtitle: "Копирайтер · Нейро-штат",
+    sections: [{ label: "Готовый текст", text: text.slice(0, 1200) }],
+  };
+  return { text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData };
+}

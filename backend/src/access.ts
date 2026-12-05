@@ -9,6 +9,8 @@ export interface AccessConfig {
   allowed_chats: number[];
   admin_users: number[];
   beta_message?: string;
+  paid_users?: number[];
+  paid_accounts?: number[];
 }
 
 export function loadAccess(path = "config/access.json"): AccessConfig {
@@ -26,6 +28,21 @@ export function loadAccess(path = "config/access.json"): AccessConfig {
 }
 
 export type AccessDecision = { ok: true } | { ok: false; reason: string };
+
+/** Владелец проекта: только OWNER_TG_ID (тот же fallback, что в miniapp.ts и db.ts). */
+export function ownerId(): number {
+  return process.env.OWNER_TG_ID ? Number(process.env.OWNER_TG_ID) : 6208918931;
+}
+
+/**
+ * Право на платного сотрудника до биллинга 1.0: владелец проекта или явный список
+ * paid_users / paid_accounts в access.json. Entitlement из подписки (1.0) подключится сюда же.
+ */
+export function canUsePaidEmployee(accountId: number, userId: number, path?: string): boolean {
+  if (userId === ownerId()) return true;
+  const cfg = loadAccess(path);
+  return (cfg.paid_users ?? []).includes(userId) || (cfg.paid_accounts ?? []).includes(accountId);
+}
 
 export function canUse(chatId: number, userId: number, path?: string): AccessDecision {
   const cfg = loadAccess(path);

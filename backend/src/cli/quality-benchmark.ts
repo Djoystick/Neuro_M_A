@@ -15,6 +15,7 @@ const { runCluster, findMissingKeys }: any = await import("../tools/cluster.ts")
 const { runBrief }: any = await import("../tools/brief.ts");
 const { runGoal }: any = await import("../tools/goal.ts");
 const { runSmm }: any = await import("../tools/smm.ts");
+const { runWrite }: any = await import("../tools/write.ts");
 const { setAccountStaff }: any = await import("../staff.ts");
 const { getDb }: any = await import("../db.ts");
 const { ensureOwnedAccount }: any = await import("../accounts.ts");
@@ -140,6 +141,16 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
       `тз: ${/ТЗ/i.test(t) ? "есть" : "НЕТ"}`,
       `посты: ${/Готовые посты|Контент-план/i.test(t) ? "есть" : "НЕТ"}`,
       `без analyze: ${/Разбор сайта/i.test(t) ? "ЕСТЬ (дефект пресета)" : "нет"}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
+  {
+    id: "B9", title: "/write страница выездной диагностики автоэлектрика в Алчевске", run: () => runWrite(CTX, "страница выездной диагностики автоэлектрика в Алчевске"),
+    check: (t) => [
+      `текст: ${/H1/.test(t) ? "есть" : "НЕТ"}`,
+      `цена из досье: ${t.includes("2 500") ? "есть" : "НЕТ"}`,
+      `телефон из досье: ${t.includes("+7 (959) 299-31-30") ? "есть" : "НЕТ"}`,
+      `обрывки: ${/—\s*\./.test(t) ? "ЕСТЬ" : "нет"}`,
       `штампы: ${bannedIn(t).join(", ") || "нет"}`,
     ],
   },

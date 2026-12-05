@@ -6,7 +6,7 @@
       "username": "NeuroMarketLeadBot",
       "role": "orchestration",
       "token_env": "LEAD_BOT_TOKEN",
-      "commands": ["goal", "client", "smm"]
+      "commands": ["goal", "client", "smm", "write"]
     },
     {
       "id": "brief",

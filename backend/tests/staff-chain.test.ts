@@ -14,8 +14,8 @@ test('состав: дефолт — SEO-пресет, три проверенн
   assert.deepEqual(s.enabled, ['analyze', 'cluster', 'brief']);
 });
 
-test('состав: неизвестный и недоступный копирайтер отклоняются', () => {
-  assert.equal(validateStaffSelection(['copywriter']).ok, false);
+test('состав: копирайтер доступен как платный сотрудник, неизвестные отклоняются', () => {
+  assert.equal(validateStaffSelection(['copywriter']).ok, true);
   assert.equal(validateStaffSelection(['brief', 'nope']).ok, false);
   assert.equal(validateStaffSelection(['brief']).ok, true);
 });
@@ -27,6 +27,13 @@ test('план: выключенный исполнитель отклоняет
   const full = validatePlan([{ employee: 'analyze', arg: 'https://example.ru' }, { employee: 'cluster', arg: 'ключи' }, { employee: 'brief', arg: 'тема' }, { employee: 'smm', arg: 'посты' }, { employee: 'brief', arg: 'тема' }], ['analyze', 'cluster', 'brief', 'smm']);
   assert.equal(full.ok, true);
   assert.equal(full.plan.length, STAFF_LIMITS.maxChain);
+});
+
+test('план: копирайтер встаёт после брифёра, зависимость вставляется кодом', () => {
+  const r = validatePlan([{ employee: 'copywriter', arg: 'текст страницы' }], ['brief', 'copywriter']);
+  assert.equal(r.ok, true);
+  assert.deepEqual(r.plan.map((p) => p.employee), ['brief', 'copywriter']);
+  assert.ok(r.estimate.seconds >= 210);
 });
 
 test('план: SMM проходит в цепочке, оценка времени и токенов считается', () => {
@@ -45,9 +52,9 @@ test('пресеты v2: нет двух пресетов с одинаковы�
     assert.ok(p.deliverable.length > 10 && p.manager_hint.length > 20 && p.goal_example.length > 5, `пресет ${p.id}: воркфлоу описан полностью`);
     assert.deepEqual([...p.chain].sort(), [...p.enabled].sort(), `пресет ${p.id}: цепочка покрывает ровно включённых`);
   }
-  assert.equal(STAFF_PRESETS.length, 12, 'пул пресетов под доступные роли — 12 воркфлоу');
+  assert.equal(STAFF_PRESETS.length, 14, 'пул пресетов под доступные роли — 14 воркфлоу');
   const chains = new Set(STAFF_PRESETS.map((p) => p.chain.join('>')));
-  for (const c of ['analyze', 'cluster', 'brief', 'smm', 'analyze>cluster', 'brief>smm', 'cluster>smm']) assert.ok(chains.has(c), `нет цепочки ${c}`);
+  for (const c of ['analyze', 'cluster', 'brief', 'smm', 'analyze>cluster', 'brief>smm', 'cluster>smm', 'brief>copywriter', 'analyze>cluster>brief>copywriter']) assert.ok(chains.has(c), `нет цепочки ${c}`);
   const social = STAFF_PRESETS.find((p) => p.id === 'social')!;
   const content = STAFF_PRESETS.find((p) => p.id === 'content')!;
   assert.deepEqual(social.enabled, ['smm']);

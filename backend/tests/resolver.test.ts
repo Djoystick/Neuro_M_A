@@ -88,7 +88,8 @@ test("stripThinkingPreamble: чистый русский текст не тро�
   assert.equal(stripThinkingPreamble(pure), pure);
 });
 
-import { canUse, loadAccess } from "../src/access.ts";
+import { canUse, loadAccess, canUsePaidEmployee } from "../src/access.ts";
+import { runWrite } from "../src/tools/write.ts";
 import { allowUser, allowGlobalBudget, allow } from "../src/rate.ts";
 
 test("access: allowlist пропускает разрешённый чат и админа, чужих блокирует", () => {
@@ -99,6 +100,19 @@ test("access: allowlist пропускает разрешённый чат и а
   if (!b.ok) assert.ok(b.reason.length > 10);
   const c = canUse(-1009999999999, 6208918931);
   assert.equal(c.ok, true);
+});
+
+test("access: платный сотрудник доступен владельцу и списку paid, остальным — нет", () => {
+  assert.equal(canUsePaidEmployee(1, 6208918931), true);
+  assert.equal(canUsePaidEmployee(999999, 111), false);
+  assert.equal(canUsePaidEmployee(999999, 928062673), false, "админ штата без paid не получает Копирайтера");
+});
+
+test("write: без права на платного сотрудника — честный отказ без вызова модели", async () => {
+  const out = await runWrite({ accountId: 999999, chatId: -1009999999999, threadId: 1, userId: 111 }, "страница диагностики");
+  const text = typeof out === "string" ? out : out.text;
+  assert.ok(text.includes("платный сотрудник"));
+  assert.ok(text.includes("/brief"));
 });
 
 test("rate: лимиты считаются в пределах суток и обнуляются с новой датой", () => {

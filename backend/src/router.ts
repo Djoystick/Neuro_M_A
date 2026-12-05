@@ -7,6 +7,7 @@ import { runCluster } from "./tools/cluster.ts";
 import { runGoal } from "./tools/goal.ts";
 import { runClient } from "./tools/client.ts";
 import { runSmm } from "./tools/smm.ts";
+import { runWrite } from "./tools/write.ts";
 import { withUsageContext } from "./llm.ts";
 import type { ThreadContext } from "./context.ts";
 
@@ -55,6 +56,18 @@ export const COMMANDS: Record<string, CommandDef> = {
     help: "/smm <тема или задача> — контент-план и готовые посты под площадки клиента",
     progress: "⏳ SMM работает: собираю контент-план и посты… (обычно 1–2 мин)",
   },
+  copywriter: {
+    slot: "writing",
+    run: runWrite,
+    help: "/write <тема страницы или статьи> — готовый текст по ТЗ Брифёра (платный сотрудник)",
+    progress: "⏳ Копирайтер работает: пишу текст по ТЗ, редактор и фактчек… (обычно 1,5–2,5 мин)",
+  },
+  write: {
+    slot: "writing",
+    run: runWrite,
+    help: "/write <тема страницы или статьи> — готовый текст по ТЗ Брифёра (платный сотрудник)",
+    progress: "⏳ Копирайтер работает: пишу текст по ТЗ, редактор и фактчек… (обычно 1,5–2,5 мин)",
+  },
   goal: {
     slot: "orchestration",
     run: runGoal,
@@ -71,7 +84,7 @@ export const COMMANDS: Record<string, CommandDef> = {
 export async function execute(command: string, ctx: ThreadContext, arg: string): Promise<CommandResult> {
   const cmd = COMMANDS[command];
   if (!cmd) {
-    return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /smm, /goal, /help, /status" };
+    return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /smm, /write, /goal, /help, /status" };
   }
   try {
     const t0 = Date.now();

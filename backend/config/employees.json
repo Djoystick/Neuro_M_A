@@ -40,7 +40,13 @@
       "tools": ["generate", "brief"],
       "permissions": ["draft"],
       "budget": { "tokens_per_month": 5000 },
-      "memory": ["client_dossiers", "brand_tones"]
+      "memory": ["client_dossiers", "brand_tones"],
+      "command": "write",
+      "requires": ["brief"],
+      "conflicts": [],
+      "chain_cost": { "seconds": 120, "tokens": 16000 },
+      "available": true,
+      "tier": "paid"
     },
     {
       "id": "editor_1",

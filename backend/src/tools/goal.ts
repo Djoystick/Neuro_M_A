@@ -26,6 +26,7 @@ const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-шта
 - cluster: кластеризация ключей (arg: тема или ключи через запятую)
 - analyze: разбор конкурента (arg: URL — ОБЯЗАТЕЛЬНО первым шагом, если в цели есть URL или домен; без анализа сайта план неполный)
 - smm: контент-план и посты (arg: тема или площадки клиента; используй досье: площадки, рубрики, тон)
+- copywriter: готовый текст страницы или статьи по ТЗ (arg: тема страницы; ставь ТОЛЬКО после brief в той же цепочке и только когда цель требует готовый текст, а не только ТЗ)
 ВАЖНОЕ ПРАВИЛО: цель — это РЕЗУЛЬТАТ («увеличить звонки x2»), а НЕ тема для семантики.
 Аргументы строй вокруг БИЗНЕСА КЛИЕНТА из досье/цели (услуги, товары, гео), а не
 вокруг формулировки цели. Плохо: cluster arg «увеличение звонков с сайта». Хорошо:
@@ -53,7 +54,8 @@ interface Subtask {
 }
 
 const EMPLOYEE_ALIASES: Record<string, string> = {
-  brief: "brief", бриф: "brief", briefер: "brief", копирайтер: "brief", брифёр: "brief",
+  brief: "brief", бриф: "brief", briefер: "brief", брифёр: "brief",
+  copywriter: "copywriter", копирайтер: "copywriter", write: "copywriter", текст: "copywriter",
   cluster: "cluster", кластер: "cluster", кластеризатор: "cluster", ключи: "cluster",
   analyze: "analyze", анализ: "analyze", аналитик: "analyze", seo: "analyze", исследователь: "analyze", ресёрч: "analyze",
   smm: "smm", смм: "smm", соцсети: "smm", контент: "smm", посты: "smm",
@@ -138,7 +140,7 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   let clusterArg = "";
   let digest = "";
   for (const task of plan) {
-    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент" }[task.employee] ?? task.employee;
+    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент", copywriter: "✍️ Копирайтер" }[task.employee] ?? task.employee;
     try {
       const taskArg = task.employee === "analyze" && !extractUrls(task.arg).length
         ? getClientSite(ctx) ?? extractUrls(`${goal} ${getClientContext(ctx)}`)[0] ?? task.arg
@@ -209,7 +211,7 @@ ${digest}`,
   }
 
   // 4. Сборка: краткая сводка в чат + полный HTML-отчёт файлом
-  const planChips = plan.map((p) => ({ brief: "Брифёр", cluster: "Кластеризатор", analyze: "SEO-аналитик", smm: "SMM-контент" })[p.employee] ?? p.employee);
+  const planChips = plan.map((p) => ({ brief: "Брифёр", cluster: "Кластеризатор", analyze: "SEO-аналитик", smm: "SMM-контент", copywriter: "Копирайтер" })[p.employee] ?? p.employee);
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const reportSections = executive
     ? [{ label: "📌 Резюме менеджера", markdown: executive }, ...sections]
