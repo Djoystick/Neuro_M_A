@@ -1,0 +1,65 @@
+// Качество 0.8.2: целостность ключей кластера, вердикты фактчека, эвристика редактора.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { rmSync } from 'node:fs';
+
+const TEST_DB = 'data/test-quality-passes.db';
+for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(TEST_DB + suffix, { force: true });
+process.env.APP_DB_PATH = TEST_DB;
+const { extractClusterKeys, findClusterDefects, findMissingKeys } = await import('../src/tools/cluster.ts');
+const { extractClaimUnits, parseClaimVerdicts, applyClaimVerdicts } = await import('../src/factcheck.ts');
+const { needsEdit } = await import('../src/editor.ts');
+
+const TABLE = [
+  '| Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница |',
+  '|---|---|---|---|---|',
+  '| Выезд | выездной автоэлектрик; Алчевск; + автоэлектрик круглосуточно | транзакционный | низкий | /vyezd/ |',
+  '| Диагностика | компьютерная диагностика двигателя; + диагностика автоэлектрики цена | транзакционный | низкий | /diagnostika/ |',
+].join('\n');
+const DOSSIER = 'Клиент: Чек-Горит\nГеография: Алчевск и пригород до 35 км (Перевальск, Брянка, Стаханов)\nЧастота постов: 3 раза в неделю';
+
+test('кластер: ключи извлекаются из таблицы без маркера +', () => {
+  const keys = extractClusterKeys(TABLE);
+  assert.ok(keys.includes('компьютерная диагностика двигателя'));
+  assert.ok(keys.includes('автоэлектрик круглосуточно'));
+});
+
+test('кластер: разрезанное гео и круглосуточно без досье — дефекты', () => {
+  const defects = findClusterDefects(TABLE, DOSSIER);
+  assert.ok(defects.some((d) => d.includes('разрезанный ключ')), defects.join('; '));
+  assert.ok(defects.some((d) => d.includes('круглосуточно')), defects.join('; '));
+});
+
+test('кластер: атрибут из досье дефектом не считается', () => {
+  const defects = findClusterDefects(TABLE, DOSSIER + '\nРежим: круглосуточно');
+  assert.equal(defects.some((d) => d.includes('круглосуточно')), false);
+});
+
+test('кластер: разрезанная входная фраза считается потерянной', () => {
+  const missing = findMissingKeys('выездной автоэлектрик Алчевск, ремонт генератора', TABLE + '\nремонт генератора');
+  assert.deepEqual(missing, ['выездной автоэлектрик Алчевск']);
+});
+
+test('фактчек: единицы проверки — строки с цифрами, заголовки пропускаются', () => {
+  const units = extractClaimUnits('### Заголовок 5\nВыезд за 30 минут по городу.\nОбычная строка без утверждений.\nЦена диагностики 2500 рублей.');
+  assert.equal(units.length, 2);
+});
+
+test('фактчек: подтверждённому факту пометка снимается, неподтверждённому ставится одна', () => {
+  const text = 'Публикуем 3 раза в неделю [подтвердить у клиента].\nВыезд за 30 минут.';
+  const units = extractClaimUnits(text);
+  const verdicts = parseClaimVerdicts('[{"i":1,"v":"ok"},{"i":2,"v":"mark"}]', units.length);
+  const out = applyClaimVerdicts(text, units, verdicts);
+  assert.ok(out.includes('Публикуем 3 раза в неделю.'));
+  assert.equal((out.match(/\[подтвердить/g) ?? []).length, 1);
+  assert.ok(out.includes('Выезд за 30 минут. [подтвердить у клиента]'));
+});
+
+test('фактчек: мусор вместо JSON даёт пустые вердикты', () => {
+  assert.deepEqual(parseClaimVerdicts('нет данных', 3), []);
+});
+
+test('редактор: штамп требует правки, чистый текст — нет', () => {
+  assert.equal(needsEdit('В современном мире это важно для каждого бизнеса и его клиентов.'), true);
+  assert.equal(needsEdit('### 1. Цель\nДиагностика генератора на выезде по Алчевску и пригороду.'), false);
+});

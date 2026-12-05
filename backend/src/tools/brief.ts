@@ -44,7 +44,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     "writing",
     briefSystem(),
     buildBriefPrompt(topic, history, getClientContext(ctx)),
-    { maxTokens: 2000, temperature: 0.6 },
+    { maxTokens: 1700, temperature: 0.6 },
   );
   raw = raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
   // Q2+Q3: редактор и фактчек — только для самостоятельной команды.

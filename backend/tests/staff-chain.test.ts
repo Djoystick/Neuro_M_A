@@ -6,7 +6,7 @@ import { rmSync } from 'node:fs';
 const TEST_DB = 'data/test-staff-chain.db';
 for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(TEST_DB + suffix, { force: true });
 process.env.APP_DB_PATH = TEST_DB;
-const { validateStaffSelection, validatePlan, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, STAFF_LIMITS } = await import('../src/staff.ts');
+const { validateStaffSelection, validatePlan, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, STAFF_LIMITS, STAFF_PRESETS, applyPresetChain } = await import('../src/staff.ts');
 
 test('состав: дефолт — SEO-пресет, три проверенных исполнителя', () => {
   const s = getAccountStaff(1);
@@ -34,6 +34,28 @@ test('план: SMM проходит в цепочке, оценка време�
   assert.equal(r.ok, true);
   assert.ok(r.estimate.seconds > 0);
   assert.ok(r.estimate.tokens > 0);
+});
+
+test('пресеты v2: нет двух пресетов с одинаковым набором и цепочкой', () => {
+  const seen = new Set<string>();
+  for (const p of STAFF_PRESETS) {
+    const key = [...p.enabled].sort().join('+') + '|' + p.chain.join('>');
+    assert.equal(seen.has(key), false, `пресет ${p.id} дублирует другой пресет`);
+    seen.add(key);
+    assert.ok(p.deliverable.length > 10 && p.manager_hint.length > 20 && p.goal_example.length > 5, `пресет ${p.id}: воркфлоу описан полностью`);
+    assert.deepEqual([...p.chain].sort(), [...p.enabled].sort(), `пресет ${p.id}: цепочка покрывает ровно включённых`);
+  }
+  const social = STAFF_PRESETS.find((p) => p.id === 'social')!;
+  const content = STAFF_PRESETS.find((p) => p.id === 'content')!;
+  assert.deepEqual(social.enabled, ['smm']);
+  assert.notDeepEqual(social.enabled, content.enabled);
+});
+
+test('пресет: план переупорядочивается под шаблон и режется по воркфлоу', () => {
+  const plan = [{ employee: 'smm', arg: 'посты' }, { employee: 'brief', arg: 'тз' }, { employee: 'cluster', arg: 'ключи' }];
+  assert.deepEqual(applyPresetChain(plan, 'content').map((s) => s.employee), ['cluster', 'brief', 'smm']);
+  assert.deepEqual(applyPresetChain(plan, 'social').map((s) => s.employee), ['smm']);
+  assert.deepEqual(applyPresetChain(plan, 'unknown-preset'), plan);
 });
 
 test('настройки: состав клиента наследует аккаунт и изолирован между аккаунтами', () => {

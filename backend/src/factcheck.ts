@@ -1,15 +1,14 @@
-// Фактчек-самопроверка (Q3): перед выдачей клиенту сверяем числа, цены,
-// сроки и гарантии в тексте с досье и исходными материалами задачи.
-// Неподтверждённое не удаляется, а помечается [подтвердить у клиента] —
-// см. skills/factcheck.md. Сбой прохода не роняет команду: отдаём исходник.
+// Фактчек-самопроверка (Q3) v2: проверяем утверждения, а не переписываем текст.
+// Модель получает только строки с цифрами/обещаниями и источник, возвращает JSON-вердикты;
+// пометки [подтвердить у клиента] ставит и снимает код. Выход — сотни токенов вместо тысяч:
+// быстрее полного переписывания и не плодит лишних пометок по фактам досье.
+// Сбой прохода не роняет команду: отдаём исходник.
 import { chat } from "./llm.ts";
 import { loadSkill } from "./skills.ts";
-import { acceptEdited } from "./editor.ts";
 
-// Скилл читаем при каждом вызове — правка skills/factcheck.md работает без рестарта
 const factcheckSystem = (): string =>
   loadSkill("factcheck") ||
-  `Ты — фактчекер. Сверь текст с источником: числа, цены, сроки и гарантии без подтверждения помечай [подтвердить у клиента]. Новых фактов не добавляй, структуру сохраняй. Только сам текст, без пояснений.`;
+  `Ты — фактчекер. По каждому утверждению вынеси вердикт: "ok" — подтверждено источником (включая факты досье и структурные числа), "mark" — цена, срок, гарантия или факт о бизнесе без источника. Верни СТРОГО JSON-массив [{"i":1,"v":"ok"}] без пояснений.`;
 
 /** Предложения с проверяемыми утверждениями: цифры или слова обещаний/гарантий. */
 export function extractClaims(text: string): string[] {
@@ -19,21 +18,76 @@ export function extractClaims(text: string): string[] {
   );
 }
 
+const CLAIM_RE = /\d|гарант|всегда|круглосуточ|без выходных|лучш|перв(ый|ая|ое)|единственн|дешевле всех|скидк|акци|бесплатн/i;
+
+/** Единицы проверки: строки Markdown с проверяемыми утверждениями (списки и таблицы — построчно). */
+export function extractClaimUnits(text: string): string[] {
+  const units: string[] = [];
+  for (const line of text.split("\n")) {
+    const t = line.trim();
+    if (t.length < 8 || /^#{1,6}\s/.test(t)) continue;
+    if (CLAIM_RE.test(t)) units.push(line);
+    if (units.length >= 40) break;
+  }
+  return units;
+}
+
+export interface ClaimVerdict { i: number; confirmed: boolean; }
+
+export function parseClaimVerdicts(raw: string, count: number): ClaimVerdict[] {
+  const m = raw.match(/\[[\s\S]*\]/);
+  if (!m) return [];
+  try {
+    const arr = JSON.parse(m[0]) as Array<Record<string, unknown>>;
+    return arr
+      .map((x) => ({ i: Number(x.i), confirmed: x.v === "ok" || x.confirmed === true }))
+      .filter((x) => Number.isInteger(x.i) && x.i >= 1 && x.i <= count);
+  } catch {
+    return [];
+  }
+}
+
+const MARK_RE = /\s*\[подтвердить[^\]]*\]/gi;
+
+/** Применить вердикты кодом: подтверждённому утверждению пометку снимаем, неподтверждённому — ставим одну. */
+export function applyClaimVerdicts(text: string, units: string[], verdicts: ClaimVerdict[]): string {
+  let out = text;
+  for (const v of verdicts) {
+    const unit = units[v.i - 1];
+    if (!unit) continue;
+    const idx = out.indexOf(unit);
+    if (idx < 0) continue;
+    if (v.confirmed) {
+      const cleaned = unit.replace(MARK_RE, "").replace(/ {2,}/g, " ").trimEnd();
+      if (cleaned !== unit) out = out.slice(0, idx) + cleaned + out.slice(idx + unit.length);
+    } else if (!/\[подтвердить/i.test(unit)) {
+      out = out.slice(0, idx) + unit + " [подтвердить у клиента]" + out.slice(idx + unit.length);
+    }
+  }
+  return out;
+}
+
 /**
  * Прогон текста через фактчекера. Источник — досье + исходные материалы:
  * только то, что есть в source, считается подтверждённым.
  */
 export async function factcheckPass(text: string, label: string, source: string): Promise<string> {
   if (text.trim().length < 200) return text;
-  if (extractClaims(text).length === 0) return text; // проверять нечего — не тратим вызов
+  const units = extractClaimUnits(text);
+  if (!units.length) return text; // проверять нечего — не тратим вызов
   try {
-    const checked = await chat(
+    const raw = await chat(
       "research",
       factcheckSystem(),
-      `ИСТОЧНИК (досье и материалы задачи — только это подтверждено):\n${source.slice(0, 4000)}\n\nТЕКСТ ДЛЯ ПРОВЕРКИ (${label}). Верни только проверенный текст, неподтверждённые утверждения помечай [подтвердить у клиента].\n\n${text}`,
-      { maxTokens: 1800, temperature: 0.2 },
+      `ИСТОЧНИК (досье и материалы задачи — только это подтверждено):\n${source.slice(0, 4000)}\n\nУТВЕРЖДЕНИЯ ИЗ ТЕКСТА (${label}):\n${units.map((u, n) => `${n + 1}. ${u.trim().slice(0, 320)}`).join("\n")}\n\nВерни СТРОГО JSON-массив вердиктов без пояснений: [{"i":1,"v":"ok"},{"i":2,"v":"mark"}].`,
+      { maxTokens: 500, temperature: 0.1 },
     );
-    return acceptEdited(text, checked);
+    const verdicts = parseClaimVerdicts(raw, units.length);
+    if (!verdicts.length) {
+      console.warn(`[factcheck] вердикты не распарсились (${label}) — отдаю исходник`);
+      return text;
+    }
+    return applyClaimVerdicts(text, units, verdicts);
   } catch (e) {
     console.warn(`[factcheck] проход не удался (${(e as Error).message}) — отдаю исходник`);
     return text;

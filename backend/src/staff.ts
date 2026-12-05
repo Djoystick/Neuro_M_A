@@ -32,14 +32,42 @@ export const STAFF_CATALOG: StaffRole[] = [
   { id: "copywriter", title: "Копирайтер", does: "Готовый текст по брифу: статья, лендинг, карточка товара", command: "/write", slot: "writing", requires: ["brief"], conflicts: [], chain_cost: { seconds: 120, tokens: 16000 }, available: false, tier: "paid" },
 ];
 
-export interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; }
+export interface StaffPreset {
+  id: string;
+  title: string;
+  hint: string;
+  enabled: string[];
+  // Пресет — это воркфлоу, а не просто набор включённых ботов:
+  chain: string[]; // шаблон и порядок цепочки /goal для этого пресета
+  deliverable: string; // что владелец получает на выходе одного /goal
+  requires_dossier: string[]; // поля досье, без которых пресет деградирует
+  manager_hint: string; // инструкция менеджеру-диспетчеру именно под этот воркфлоу
+  goal_example: string; // пример цели под этот пресет для пульта и обучения
+}
 
 export const STAFF_PRESETS: StaffPreset[] = [
-  { id: "seo", title: "SEO-продвижение", hint: "Анализ, семантика и ТЗ под поисковый трафик", enabled: ["analyze", "cluster", "brief"] },
-  { id: "content", title: "Контент-завод", hint: "ТЗ и соцсети: статьи плюс распределение в площадки", enabled: ["brief", "smm"] },
-  { id: "social", title: "Соцсети", hint: "Контент-план, рубрики и посты под площадки клиента", enabled: ["smm", "brief"] },
-  { id: "full", title: "Полный штат", hint: "Все доступные сотрудники бесплатного ядра", enabled: ["analyze", "cluster", "brief", "smm"] },
+  { id: "seo", title: "SEO-продвижение", hint: "Сайт и поиск: разбор, семантика, ТЗ под трафик и звонки", enabled: ["analyze", "cluster", "brief"], chain: ["analyze", "cluster", "brief"], deliverable: "Разбор сайта, кластеры ключей и ТЗ на главную страницу", requires_dossier: ["site", "business", "region"], manager_hint: "Цель про сайт и поисковый трафик. Если в досье или цели есть сайт — analyze строго первым шагом. cluster строй по услугам и гео из досье, brief — на главную или самую денежную услугу.", goal_example: "Увеличить звонки с сайта в 2 раза за 2 месяца" },
+  { id: "audit", title: "Аудит и главная", hint: "Быстрый вход: только разбор сайта и ТЗ на главную, без семантики", enabled: ["analyze", "brief"], chain: ["analyze", "brief"], deliverable: "Разбор сайта и ТЗ на переработку главной страницы", requires_dossier: ["site", "business"], manager_hint: "Цель — быстро понять, что не так с сайтом, и переписать главную. cluster НЕ ставь даже если просят ключи: семантика — отдельный пресет. brief пиши строго по находкам analyze.", goal_example: "Разобрать сайт и подготовить ТЗ на новую главную" },
+  { id: "semantics", title: "Семантика и ТЗ", hint: "Без разбора сайта: кластеры по услугам и ТЗ на страницы услуг", enabled: ["cluster", "brief"], chain: ["cluster", "brief"], deliverable: "Кластеры ключей по услугам и ТЗ на приоритетную страницу", requires_dossier: ["business", "region"], manager_hint: "Сайта в работе нет или он не нужен. cluster — по услугам и гео из досье, ключи целиком, без разрезания фраз. brief — на страницу услуги с самым сильным транзакционным интентом.", goal_example: "Собрать семантику по услугам и ТЗ на страницу диагностики" },
+  { id: "social", title: "Соцсети", hint: "Только соцсети: контент-план и посты, без SEO и без ТЗ", enabled: ["smm"], chain: ["smm"], deliverable: "Контент-план на 2 недели и 3 готовых поста под площадки клиента", requires_dossier: ["smm_platforms", "smm_topics", "smm_frequency", "contacts"], manager_hint: "Цель — только соцсети. Единственный шаг — smm. brief и cluster НЕ добавляй: ТЗ копирайтеру здесь не результат. arg для smm строй из рубрик и услуг досье.", goal_example: "Вести Telegram и ВК: план и посты на 2 недели" },
+  { id: "content", title: "Контент-завод", hint: "Семантика → ТЗ на статью → посты-анонсы по этой же теме", enabled: ["cluster", "brief", "smm"], chain: ["cluster", "brief", "smm"], deliverable: "Кластер темы, ТЗ на статью и посты-анонсы под площадки", requires_dossier: ["business", "smm_platforms", "smm_topics"], manager_hint: "Конвейер одной темы: cluster даёт тему и ключи, brief — ТЗ на статью по этому кластеру, smm — посты-анонсы именно этой статьи, а не общий контент-план. arg каждого следующего шага опирай на результат предыдущего.", goal_example: "Запустить рубрику советов: тема, ТЗ на статью и посты-анонсы" },
+  { id: "full", title: "Полный рост", hint: "Всё ядро одной целью: сайт, семантика, ТЗ и соцсети", enabled: ["analyze", "cluster", "brief", "smm"], chain: ["analyze", "cluster", "brief", "smm"], deliverable: "Разбор сайта, кластеры, ТЗ на главную и контент-план соцсетей", requires_dossier: ["site", "business", "region", "smm_platforms", "smm_topics"], manager_hint: "Максимальная цепочка из 4 шагов. analyze первым при наличии сайта, smm последним и только по темам из кластеров и брифа, а не из головы.", goal_example: "Комплексно поднять заявки: сайт, поиск и соцсети" },
 ];
+
+export function staffPreset(id: string): StaffPreset | undefined {
+  return STAFF_PRESETS.find((p) => p.id === id);
+}
+
+/**
+ * Порядок цепочки по пресету: план менеджера переупорядочивается под шаблон воркфлоу,
+ * шаги вне шаблона пресета отбрасываются. Пресет, а не вкус модели, задаёт сценарий.
+ */
+export function applyPresetChain(plan: PlanStep[], presetId: string): PlanStep[] {
+  const preset = staffPreset(presetId);
+  if (!preset) return plan;
+  const byEmployee = new Map(plan.map((s) => [s.employee, s]));
+  return preset.chain.filter((id) => byEmployee.has(id)).map((id) => byEmployee.get(id)!);
+}
 
 export function staffRole(id: string): StaffRole | undefined {
   return STAFF_CATALOG.find((r) => r.id === id);

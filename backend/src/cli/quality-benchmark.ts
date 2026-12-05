@@ -15,6 +15,7 @@ const { runCluster, findMissingKeys }: any = await import("../tools/cluster.ts")
 const { runBrief }: any = await import("../tools/brief.ts");
 const { runGoal }: any = await import("../tools/goal.ts");
 const { runSmm }: any = await import("../tools/smm.ts");
+const { setAccountStaff }: any = await import("../staff.ts");
 const { getDb }: any = await import("../db.ts");
 const { ensureOwnedAccount }: any = await import("../accounts.ts");
 const { withUsageContext }: any = await import("../llm.ts");
@@ -120,6 +121,25 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
       `готовые посты: ${t.includes("Готовые посты") ? "есть" : "НЕТ"}`,
       `зимний запуск: ${/зим/i.test(t) ? "есть" : "НЕТ"}`,
       `CTA: ${/CTA|позвонить|написать|сайт/i.test(t) ? "есть" : "НЕТ"}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
+  {
+    id: "B7", title: "/goal (пресет Соцсети) вести Telegram и ВК: план и посты на 2 недели", run: async () => { setAccountStaff(account.id, "social", ["smm"]); return runGoal(CTX, "вести Telegram и ВК: план и посты на 2 недели"); },
+    check: (t) => [
+      `контент-план: ${t.includes("Контент-план") ? "есть" : "НЕТ"}`,
+      `готовые посты: ${t.includes("Готовые посты") ? "есть" : "НЕТ"}`,
+      `без SEO-шагов: ${/Кластер|ТЗ копирайтеру/i.test(t) ? "ЕСТЬ (дефект пресета)" : "нет"}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
+  {
+    id: "B8", title: "/goal (пресет Контент-завод) запустить рубрику советов: тема, ТЗ на статью и посты-анонсы", run: async () => { setAccountStaff(account.id, "content", ["cluster", "brief", "smm"]); return runGoal(CTX, "запустить рубрику советов: тема, ТЗ на статью и посты-анонсы"); },
+    check: (t) => [
+      `кластер: ${/Кластер/i.test(t) ? "есть" : "НЕТ"}`,
+      `тз: ${/ТЗ/i.test(t) ? "есть" : "НЕТ"}`,
+      `посты: ${/Готовые посты|Контент-план/i.test(t) ? "есть" : "НЕТ"}`,
+      `без analyze: ${/Разбор сайта/i.test(t) ? "ЕСТЬ (дефект пресета)" : "нет"}`,
       `штампы: ${bannedIn(t).join(", ") || "нет"}`,
     ],
   },

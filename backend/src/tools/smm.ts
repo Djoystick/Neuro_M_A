@@ -15,7 +15,7 @@ const smmSystem = (): string => loadSkill("smm-content") || `Ты — SMM-спе
 export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
   const arg = topic.trim();
   const prompt = `${getClientContext(ctx)}${arg ? `Задача: ${arg}` : "Задача: контент-план и первые посты для этого клиента по его досье."}`;
-  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 2000, temperature: 0.6 });
+  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 1700, temperature: 0.6 });
   const edited = opts.skipPasses ? raw : await editPass(raw, "SMM-контент /smm", getClientContext(ctx));
   const text = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
   addMsg(ctx, "bot", text.slice(0, 500));

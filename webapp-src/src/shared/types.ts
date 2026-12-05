@@ -51,7 +51,7 @@ export interface ClientRow {
 }
 
 export interface StaffRole { id: string; title: string; does: string; command: string; slot: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: "free" | "paid"; }
-export interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; }
+export interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 export interface StaffSettings { preset_id: string; enabled: string[]; }
 export interface StaffData { catalog: StaffRole[]; presets: StaffPreset[]; limits: { maxActive: number; maxChain: number }; settings: StaffSettings; }
 

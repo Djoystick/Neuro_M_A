@@ -132,6 +132,12 @@ body::before { content:none; }
 .preset-row { display:flex; flex-wrap:wrap; gap:8px; margin:10px 0; }
 .preset-btn { border:1px solid var(--border); background:var(--surface-subtle); color:var(--ink); border-radius:999px; padding:8px 12px; font:inherit; font-size:13px; cursor:pointer; }
 .preset-btn.active { background:var(--accent-soft); color:var(--accent); border-color:var(--accent); font-weight:600; }
+.preset-cards { display:grid; gap:8px; margin:10px 0; }
+.preset-card { display:grid; gap:4px; width:100%; text-align:left; padding:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface-subtle); color:var(--ink); font:inherit; cursor:pointer; }
+.preset-card.active { background:var(--accent-soft); border-color:var(--accent); }
+.preset-card-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+.preset-card small { display:block; color:var(--ink-secondary); font-size:12px; line-height:1.4; }
+.preset-card small b { color:var(--ink); }
 .staff-toggle-row { display:flex; align-items:center; justify-content:space-between; gap:12px; padding:10px 0; border-top:1px solid var(--border); }
 .staff-toggle-row small { display:block; color:var(--ink-secondary); }
 .staff-toggle-row input[type='checkbox'] { width:22px; height:22px; accent-color:var(--accent); flex:none; }

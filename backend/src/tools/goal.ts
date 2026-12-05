@@ -12,7 +12,7 @@ function goalLimitPerDay(): number {
 }
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext, getClientSite, getClientByKey } from "../clients.ts";
-import { getAccountStaff, getClientStaff, validatePlan } from "../staff.ts";
+import { getAccountStaff, getClientStaff, validatePlan, staffPreset, applyPresetChain } from "../staff.ts";
 import type { ThreadContext } from "../context.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
@@ -29,8 +29,21 @@ const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-шта
 Аргументы строй вокруг БИЗНЕСА КЛИЕНТА из досье/цели (услуги, товары, гео), а не
 вокруг формулировки цели. Плохо: cluster arg «увеличение звонков с сайта». Хорошо:
 cluster arg «услуги автоэлектрика с выездом, диагностика двигателя, ремонт генератора».
+Аргумент cluster — список ПОЛНЫХ поисковых фраз через запятую: каждая фраза — запрос, который человек реально вводит (услуга целиком, гео только внутри фразы: «выездной автоэлектрик Алчевск», а не «выездной автоэлектрик, Алчевск»). Запрещено: гео отдельным ключом, разрезание фразы запятой, атрибуты без досье («круглосуточно», «гарантия», «скидка», «за 30 мин»), если их нет в досье.
 Ответь СТРОГО JSON-массивом без каких-либо пояснений, пример:
 [{"employee":"brief","arg":"беговые кроссовки","why":"нужен контент-план"}]`;
+
+/** Системный промпт менеджера под конкретный пресет-воркфлоу аккаунта/клиента. */
+function managerSystem(presetId: string): string {
+  const preset = staffPreset(presetId);
+  if (!preset) return MANAGER_SYSTEM;
+  const chain = preset.chain.join(" → ");
+  return `${MANAGER_SYSTEM}
+
+АКТИВНЫЙ ВОРКФЛОУ: «${preset.title}». Шаблон цепочки: ${chain}. Сотрудники вне шаблона запрещены, порядок шагов — только как в шаблоне.
+Инструкция воркфлоу: ${preset.manager_hint}
+Результат, который ждёт владелец: ${preset.deliverable}. Каждый шаг плана обязан работать на этот результат.`;
+}
 
 interface Subtask {
   employee: string;
@@ -79,11 +92,13 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
     return { text: `Лимит бесплатного режима: ${goalLimit} делегирования цели в день.\nПолный штат без жёстких лимитов — тариф «Команда» ($49/мес).` };
   }
 
+  // Воркфлоу аккаунта/клиента известен ДО декомпозиции: пресет задаёт и промпт менеджера, и шаблон цепочки.
+  const _staffSettings = (() => { const c = getClientByKey(ctx); return c?.id ? getClientStaff(ctx.accountId, c.id) : getAccountStaff(ctx.accountId); })();
   // 1. Декомпозиция (с ретраем и страховочным планом — менеджер не имеет права «молчать»)
   let plan: Subtask[] = [];
   let lastRaw = "";
   for (let attempt = 1; attempt <= 2 && plan.length === 0; attempt++) {
-    lastRaw = await chat("orchestration", MANAGER_SYSTEM, buildGoalPrompt(goal, getClientContext(ctx)), {
+    lastRaw = await chat("orchestration", managerSystem(_staffSettings.preset_id), buildGoalPrompt(goal, getClientContext(ctx)), {
       maxTokens: attempt === 1 ? 500 : 700,
       temperature: attempt === 1 ? 0.2 : 0.4,
     });
@@ -103,9 +118,8 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   }
   // Валидатор цепочки: только включённые в состав сотрудники, максимум 4 шага,
   // зависимости — кодом, а не надеждой на план менеджера.
-  const _client = getClientByKey(ctx);
-  const _enabled = _client?.id ? getClientStaff(ctx.accountId, _client.id).enabled : getAccountStaff(ctx.accountId).enabled;
-  const _checked = validatePlan(plan, _enabled);
+  const _enabled = _staffSettings.enabled;
+  const _checked = validatePlan(applyPresetChain(plan, _staffSettings.preset_id), _enabled);
   if (!_checked.ok) console.warn(`[goal] план скорректирован: ${_checked.errors.join("; ")}`);
   plan = _checked.plan;
   console.log(`[goal] цепочка: ${plan.map((p) => p.employee).join(' -> ')} оценка ~${_checked.estimate.seconds} с, ${_checked.estimate.tokens} токенов`);
