@@ -36,7 +36,9 @@ export async function chat(
   }
 
   const errors: string[] = [];
-  for (const entry of list) {
+  for (let i = 0; i < list.length; i++) {
+    const entry = list[i];
+    const isLast = i === list.length - 1;
     const key = apiKeyFor(entry);
     if (!key) {
       errors.push(`нет ключа (${entry.api_key_env ?? "не задан"}) для ${entry.base_url}`);
@@ -48,7 +50,7 @@ export async function chat(
       if (hit) { logUsage(slot, "cache", undefined, {}, true, ctx); return hit; }
     }
     try {
-      const out = await callOnce(entry, key, slot, system, user, opts);
+      const out = await callOnce(entry, key, slot, system, user, opts, isLast);
       if (cKey) cacheSet(cKey, out, cacheTtlMs());
       return out;
     } catch (err) {
@@ -58,6 +60,12 @@ export async function chat(
   throw new Error("LLM недоступен. " + errors.join("; "));
 }
 
+// 0.9.6: мягкий порог 60 с — первая модель, не ответившая за 60 с, уступает место следующей по рейтингу.
+// Жёсткие 120 с остаются только для последней модели слота: 60 с не хватало при латентности канала 2026-12-05,
+// /brief умирал по aborted на всех моделях слота, если резать все попытки под 60 с.
+const SOFT_TIMEOUT_MS = 60_000;
+const HARD_TIMEOUT_MS = 120_000;
+
 async function callOnce(
   entry: ModelEntry,
   key: string,
@@ -65,9 +73,12 @@ async function callOnce(
   system: string,
   user: string,
   opts: ChatOpts,
+  isLast = false,
 ): Promise<string> {
+  const started = Date.now();
+  const timeoutMs = isLast ? HARD_TIMEOUT_MS : SOFT_TIMEOUT_MS;
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 120_000); // 60 с не хватало при латентности канала 2026-12-05: /brief умирал по aborted на всех моделях слота
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
     const res = await fetch(`${entry.base_url}/chat/completions`, {
       method: "POST",
@@ -90,11 +101,21 @@ async function callOnce(
       throw new Error(`HTTP ${res.status} ${body.slice(0, 200)}`);
     }
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
-    logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext());
+    const durationMs = Date.now() - started;
+    logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext(), durationMs);
+    console.log(`[llm] ${slot} ${entry.model}: ${(durationMs / 1000).toFixed(1)} с`);
     let text = data.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error("пустой ответ модели");
     text = stripThinkingPreamble(text);
     return text;
+  } catch (err) {
+    const durationMs = Date.now() - started;
+    // Неудачные попытки тоже пишем в usage_log (0 токенов, длительность есть) — иначе в 093a
+    // было не видно, где именно сгорел brief на 433 с: в генерации, ожидании или fallback.
+    logUsage(slot, entry.model, entry.provider, {}, false, currentUsageContext(), durationMs);
+    const aborted = (err as Error).name === "AbortError";
+    console.log(`[llm] ${slot} ${entry.model}: ошибка за ${(durationMs / 1000).toFixed(1)} с: ${aborted ? `таймаут ${timeoutMs / 1000} с${isLast ? "" : " (мягкий, переход к следующей модели)"}` : (err as Error).message}`);
+    throw aborted ? new Error(`таймаут ${timeoutMs / 1000} с`) : err;
   } finally {
     clearTimeout(timer);
   }

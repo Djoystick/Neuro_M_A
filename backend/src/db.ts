@@ -126,6 +126,7 @@ export function getDb(): any {
       completion_tokens INTEGER NOT NULL DEFAULT 0,
       total_tokens INTEGER NOT NULL DEFAULT 0,
       cached INTEGER NOT NULL DEFAULT 0,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
       user_id INTEGER,
       account_id INTEGER,
       chat_id INTEGER,
@@ -218,6 +219,7 @@ function migrateAccounts(db: any): void {
   addColumn(db, 'usage_log', 'thread_id', 'thread_id INTEGER');
   addColumn(db, 'usage_log', 'account_id', 'account_id INTEGER');
   addColumn(db, 'usage_log', 'chat_id', 'chat_id INTEGER');
+  addColumn(db, 'usage_log', 'duration_ms', 'duration_ms INTEGER NOT NULL DEFAULT 0');
   db.exec(`UPDATE usage_log SET account_id = COALESCE(account_id, ${seedId}), chat_id = COALESCE(chat_id, CASE WHEN thread_id < 0 THEN thread_id ELSE ${seedChat} END) WHERE account_id IS NULL OR chat_id IS NULL`);
   db.exec('UPDATE usage_log SET thread_id = 0 WHERE thread_id < 0');
   db.exec('CREATE INDEX IF NOT EXISTS idx_usage_account_time ON usage_log(account_id, created_at)');
@@ -277,9 +279,9 @@ export function cacheKey(scope: CacheScope, slot: string, system: string, user: 
   return `a${scope.accountId ?? 'none'}:` + slot + ':' + (h1 >>> 0).toString(16) + '-' + h2.toString(16);
 }
 
-export function logUsage(slot: string, model: string, provider: string | undefined, usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }, cached = false, ctx: { userId?: number; accountId?: number; chatId?: number; threadId?: number } = {}): void {
+export function logUsage(slot: string, model: string, provider: string | undefined, usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }, cached = false, ctx: { userId?: number; accountId?: number; chatId?: number; threadId?: number } = {}, durationMs = 0): void {
   try {
-    getDb().prepare('INSERT INTO usage_log (slot, model, provider, prompt_tokens, completion_tokens, total_tokens, cached, user_id, account_id, chat_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(slot, model, provider ?? null, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, usage.total_tokens ?? 0, cached ? 1 : 0, ctx.userId ?? null, ctx.accountId ?? null, ctx.chatId ?? null, ctx.threadId ?? null, Date.now());
+    getDb().prepare('INSERT INTO usage_log (slot, model, provider, prompt_tokens, completion_tokens, total_tokens, cached, duration_ms, user_id, account_id, chat_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(slot, model, provider ?? null, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, usage.total_tokens ?? 0, cached ? 1 : 0, durationMs, ctx.userId ?? null, ctx.accountId ?? null, ctx.chatId ?? null, ctx.threadId ?? null, Date.now());
   } catch {
     // учёт не должен ронять команду
   }
