@@ -2,7 +2,7 @@
 // Пишет ГОТОВЫЙ текст по ТЗ Брифёра (в цепочке /goal) или по задаче и досье (самостоятельно).
 // Факты — только из досье и материалов цепочки; проходы качества — как у /brief и /smm.
 import { chat } from "../llm.ts";
-import { addMsg, type ThreadContext } from "../context.ts";
+import { addMsg, getThread, type ThreadContext } from "../context.ts";
 import { getClientContext } from "../clients.ts";
 import { canUsePaidEmployee } from "../access.ts";
 import { loadSkill } from "../skills.ts";
@@ -15,9 +15,12 @@ import type { CommandResult } from "../router.ts";
 
 const writeSystem = (): string => loadSkill("copywriting") || `Ты — копирайтер. Напиши готовый текст страницы по задаче и досье клиента: H1, структура по услугам и болям, один главный CTA. Опора только на досье; цифры без источника помечай [подтвердить у клиента]. На русском, без воды и AI-штампов.`;
 
-export function buildWritePrompt(topic: string, client = ""): string {
+export function buildWritePrompt(topic: string, history = "", client = ""): string {
   const ctx = client ? `${client}\n` : "";
-  return `${ctx}Задача: напиши готовый текст — ${topic}`;
+  const hist = history
+    ? `\n\nНедавний контекст этой темы (подтверждённые факты из разбора сайта и прошлых ответов штата — используй их в тексте):\n${history}`
+    : "";
+  return `${ctx}Задача: напиши готовый текст — ${topic}${hist}`;
 }
 
 export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
@@ -28,7 +31,12 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   if (!canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0)) {
     return "✍️ Копирайтер — платный сотрудник: $19/мес за сотрудника или весь штат в тарифе «Команда» ($49/мес). Оплата подключается в 1.0, пока доступ открыт владельцу проекта и платным аккаунтам из списка. Бесплатный штат работает полностью: Брифёр (/brief), SEO-аналитик (/analyze), Кластеризатор (/cluster) и SMM (/smm).";
   }
-  const prompt = buildWritePrompt(arg, getClientContext(ctx));
+  // Как в /brief: история темы — источник фактов (цена, телефон, сроки из разбора сайта), иначе они уходят в пометки.
+  const history = getThread(ctx)
+    .slice(-8)
+    .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 500)}`)
+    .join("\n");
+  const prompt = buildWritePrompt(arg, history, getClientContext(ctx));
   const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 3000, temperature: 0.6 });
   const raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   const cleaned = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), prompt), prompt);
