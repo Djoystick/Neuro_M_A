@@ -45,6 +45,9 @@ test('пресеты v2: нет двух пресетов с одинаковы�
     assert.ok(p.deliverable.length > 10 && p.manager_hint.length > 20 && p.goal_example.length > 5, `пресет ${p.id}: воркфлоу описан полностью`);
     assert.deepEqual([...p.chain].sort(), [...p.enabled].sort(), `пресет ${p.id}: цепочка покрывает ровно включённых`);
   }
+  assert.equal(STAFF_PRESETS.length, 12, 'пул пресетов под доступные роли — 12 воркфлоу');
+  const chains = new Set(STAFF_PRESETS.map((p) => p.chain.join('>')));
+  for (const c of ['analyze', 'cluster', 'brief', 'smm', 'analyze>cluster', 'brief>smm', 'cluster>smm']) assert.ok(chains.has(c), `нет цепочки ${c}`);
   const social = STAFF_PRESETS.find((p) => p.id === 'social')!;
   const content = STAFF_PRESETS.find((p) => p.id === 'content')!;
   assert.deepEqual(social.enabled, ['smm']);
@@ -55,6 +58,9 @@ test('пресет: план переупорядочивается под ша�
   const plan = [{ employee: 'smm', arg: 'посты' }, { employee: 'brief', arg: 'тз' }, { employee: 'cluster', arg: 'ключи' }];
   assert.deepEqual(applyPresetChain(plan, 'content').map((s) => s.employee), ['cluster', 'brief', 'smm']);
   assert.deepEqual(applyPresetChain(plan, 'social').map((s) => s.employee), ['smm']);
+  assert.deepEqual(applyPresetChain(plan, 'topics-social').map((s) => s.employee), ['cluster', 'smm']);
+  assert.deepEqual(applyPresetChain(plan, 'article').map((s) => s.employee), ['brief', 'smm']);
+  assert.deepEqual(applyPresetChain(plan, 'express').map((s) => s.employee), []);
   assert.deepEqual(applyPresetChain(plan, 'unknown-preset'), plan);
 });
 
