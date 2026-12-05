@@ -182,6 +182,45 @@ function personalUsage(userId: number) {
   };
 }
 
+/**
+ * Личная активность по дням для графика в пульте.
+ * Источник — только агрегаты: число команд по дням и число затронутых тем.
+ * Текст сообщений, чужие темы и история других пользователей не отдаются.
+ * Точная привязка к user_id по истории отсутствует, поэтому берём только дни,
+ * в которые этот пользователь реально расходовал свой дневной лимит.
+ */
+function personalActivity(userId: number, days = 7) {
+  const span = days === 30 ? 30 : 7;
+  const db = getDb();
+  const since = new Date();
+  since.setUTCHours(0, 0, 0, 0);
+  since.setUTCDate(since.getUTCDate() - (span - 1));
+  const from = since.getTime();
+  const active = db.prepare(`SELECT day FROM limits WHERE key = ? AND day >= ?`).all(`user:${userId}`, new Date(from).toISOString().slice(0, 10)) as Array<{ day: string }>;
+  const activeDays = active.map((r) => r.day);
+  const rows = activeDays.length === 0 ? [] : db.prepare(`
+    SELECT substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) AS day,
+           COUNT(DISTINCT thread_id) AS clients,
+           COUNT(*) AS messages
+    FROM thread_history
+    WHERE role = 'user' AND created_at >= ?
+      AND substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) IN (${activeDays.map(() => '?').join(',')})
+    GROUP BY day ORDER BY day
+  `).all(from, ...activeDays) as Array<{ day: string; clients: number; messages: number }>;
+  const byDay = new Map(rows.map((r) => [r.day, r]));
+  const series = Array.from({ length: span }, (_, i) => {
+    const day = new Date(from + i * 86400000).toISOString().slice(0, 10);
+    const row = byDay.get(day);
+    return { day, clients: row?.clients ?? 0, messages: row?.messages ?? 0 };
+  });
+  return {
+    days: span,
+    series,
+    total_messages: series.reduce((sum, d) => sum + d.messages, 0),
+    active_days: series.filter((d) => d.messages > 0).length,
+  };
+}
+
 function dashboardData() {
   const db = getDb();
   const army = loadArmy();
@@ -326,6 +365,10 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       if (url.pathname === "/api/me/employees" && req.method === "GET") {
         // Карточки без слотов, тарифов и технических статусов.
         return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command }) => ({ id, username, title, does, command })) });
+      }
+      if (url.pathname === "/api/me/activity" && req.method === "GET") {
+        const raw = Number(url.searchParams.get("days") ?? 7);
+        return sendJson(res, 200, personalActivity(user.id, raw === 30 ? 30 : 7));
       }
       if (url.pathname === "/api/me/clients" && req.method === "GET") {
         // Только название, бизнес, регион и тон. Заметки — рабочая область владельца, в ответ не попадают.

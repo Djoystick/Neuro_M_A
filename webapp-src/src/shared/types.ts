@@ -90,6 +90,19 @@ export interface UserSettingsResponse {
   is_owner: boolean;
 }
 
+export interface PersonalActivityDay {
+  day: string;
+  clients: number;
+  messages: number;
+}
+
+export interface PersonalActivity {
+  days: number;
+  series: PersonalActivityDay[];
+  total_messages: number;
+  active_days: number;
+}
+
 export interface SettingsResponse {
   settings: SettingsState;
   meta: { models: SlotMeta[]; cache_entries: number; owner_id: number; is_owner: boolean };

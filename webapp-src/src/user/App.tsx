@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getJson, haptic, loginWithCode, putJson } from '../shared/api';
-import { Icon } from '../shared/icons';
+import { Icon, type IconName } from '../shared/icons';
+import { ActivityChart, UsageRing } from './ActivityChart';
+import type { PersonalActivity } from '../shared/types';
 
 interface Personal { used_today: number; limit: number; left: number; goal_limit: number; brief_limit: number; }
 interface UserDash { name: string; personal: Personal | null; employees_count: number; }
@@ -8,6 +10,24 @@ interface Emp { id: string; username: string; title: string; does: string; comma
 interface Client { thread_id: number; name: string; business: string; region: string; tone?: string; }
 interface UserSettings { display_name: string; appearance: 'system' | 'light' | 'dark'; language: 'ru' | 'en'; compact_mode: boolean; }
 type Tab = 'home' | 'staff' | 'clients' | 'profile';
+
+const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: string }> = [
+  { match: /тимлид|lead|goal/i, icon: 'target', grad: 'g1', result: 'План работ по цели и собранный отчёт штата' },
+  { match: /бриф|brief/i, icon: 'pen', grad: 'g2', result: 'Готовое ТЗ копирайтеру: структура, ключи и требования' },
+  { match: /seo|аналит|analyze/i, icon: 'search', grad: 'g3', result: 'Разбор конкурента: мета, заголовки и точки роста' },
+  { match: /кластер|cluster/i, icon: 'layers', grad: 'g4', result: 'Кластеры ключей по интенту и структура страниц' },
+];
+function empMeta(e: Emp) {
+  return EMP_META.find((m) => m.match.test(e.id + ' ' + e.title + ' ' + e.command)) ?? { icon: 'spark' as IconName, grad: 'g1', result: e.does };
+}
+function clientSubtitle(c: Client): string {
+  if (c.business && c.business !== c.name) return c.business;
+  if (c.tone && c.tone !== c.name) return c.tone;
+  return 'Досье нужно уточнить';
+}
+function clientRegion(c: Client): string {
+  return c.region && c.region !== c.name ? c.region : '';
+}
 
 function Login(props: { onDone: () => void }) {
   const [code, setCode] = useState('');
@@ -44,10 +64,13 @@ export function App(props: { authed: boolean }) {
   const [clients, setClients] = useState<Client[]>([]);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [query, setQuery] = useState('');
+  const [clientQuery, setClientQuery] = useState('');
+  const [saving, setSaving] = useState(false);
   const [openEmp, setOpenEmp] = useState('');
   const [openClient, setOpenClient] = useState<Client | null>(null);
   const [toast, setToast] = useState('');
   const [showGoal, setShowGoal] = useState(false);
+  const [activity, setActivity] = useState<PersonalActivity | null>(null);
   const load = useCallback(async () => {
     try {
       const d = await getJson('/api/me/dashboard') as UserDash;
@@ -58,6 +81,7 @@ export function App(props: { authed: boolean }) {
       setEmployees(e.employees);
       setClients(c.clients);
       setSettings(s.settings);
+      try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
     } catch (err) {
       setToast((err as Error).message);
     }
@@ -71,50 +95,93 @@ export function App(props: { authed: boolean }) {
   const used = personal ? personal.used_today : 0;
   const limit = personal ? personal.limit : 0;
   const filtered = employees.filter((e) => (e.title + ' ' + e.does).toLowerCase().includes(query.toLowerCase()));
+  const clientGroups = (() => {
+    const map = new Map<string, Client[]>();
+    for (const c of clients) {
+      const key = [c.name, c.business, c.region].map((s) => s.trim().toLowerCase()).join('|');
+      map.set(key, [...(map.get(key) ?? []), c]);
+    }
+    return [...map.values()].map((g) => ({ client: g[0], count: g.length }));
+  })();
+  const visibleClients = clientGroups.filter(({ client: c }) => (c.name + ' ' + c.business + ' ' + c.region).toLowerCase().includes(clientQuery.toLowerCase()));
+  const onboardDone = [clients.length > 0, clients.some((c) => c.business && c.business !== c.name), used > 0].filter(Boolean).length;
   const saveSettings = async () => {
-    if (!settings) return;
-    try { await putJson('/api/me/settings', settings); setToast('Настройки сохранены'); haptic('ok'); } catch (err) { setToast((err as Error).message); haptic('error'); }
+    if (!settings || saving) return;
+    setSaving(true);
+    try { await putJson('/api/me/settings', settings); setToast('Настройки сохранены'); haptic('ok'); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSaving(false); }
   };
   return (
     <div className='app'>
       <header className='topbar'>
-        <div className='topbar-title'><b>Нейро-штат</b><small>Пульт</small></div>
+        <div className='topbar-title'><span className='logo-mark'><Icon name='bolt' size={17} /></span><span><b>Нейро-штат</b><small>Пульт</small></span></div>
         <button className='iconbtn' aria-label='Обновить' onClick={() => { haptic('tap'); void load(); }}><Icon name='refresh' /></button>
       </header>
       <main className='page'>
         {tab === 'home' ? (
           <div>
-            <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
-            <p className='hint'>Что нужно сделать? Выбери действие — штат сделает остальное.</p>
-            <div className='statusline'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</div>
-            <div className='action-grid'>
-              <button className='action-btn' onClick={() => { haptic('tap'); setShowGoal(!showGoal); }}><b>Поставить цель</b><small>Например: больше заявок с сайта</small></button>
-              <button className='action-btn' onClick={() => { haptic('tap'); setTab('clients'); }}><b>Мои клиенты</b><small>{clients.length ? String(clients.length) + ' в списке' : 'Пока пусто'}</small></button>
-              <button className='action-btn' onClick={() => { haptic('tap'); setTab('staff'); }}><b>Что умеет штат</b><small>{employees.length} сотрудника</small></button>
-            </div>
-            {showGoal ? <div className='goal-card'><b>Напиши Тимлиду в теме клиента:</b><code>/goal увеличить заявки с сайта</code><button className='btn' onClick={() => void copy('/goal увеличить заявки с сайта')}>Скопировать пример</button><p className='hint'>Тимлид разложит цель на задачи и вернётся с результатом.</p></div> : null}
-            {used === 0 ? (
-              <div className='steps'>
-                <div className='step'><span className='step-num'>1</span><span><b>Создай тему в группе</b><small>Одна тема — один клиент.</small></span></div>
-                <div className='step'><span className='step-num'>2</span><span><b>Напиши /client</b><small>Тимлид соберёт досье из пяти вопросов.</small></span></div>
-                <div className='step'><span className='step-num'>3</span><span><b>Поставь цель</b><small>Штат начнёт работу сразу.</small></span></div>
+            <section className='hero'>
+              <div className='hero-row'>
+                <div>
+                  <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
+                  <p className='hint'>Что нужно сделать? Выбери действие — штат сделает остальное.</p>
+                  <p className='hero-status'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
+                </div>
+                <UsageRing used={used} limit={limit} />
               </div>
-            ) : <div className='intro-card'><b>Вы уже начали сегодня.</b><p className='hint'>Новые цели — кнопкой выше, сотрудники и клиенты — внизу экрана.</p></div>}
+            </section>
+            <ActivityChart data={activity} />
+            <div className='action-grid'>
+              <button className='action-btn primary' onClick={() => { haptic('tap'); setShowGoal(!showGoal); }}><span className='action-icon'><Icon name='target' /></span><span className='action-copy'><b>Поставить цель</b><small>Например: больше заявок с сайта</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
+              <button className='action-btn' onClick={() => { haptic('tap'); setTab('clients'); }}><span className='action-icon'><Icon name='folder' /></span><span className='action-copy'><b>Мои клиенты</b><small>{clientGroups.length ? String(clientGroups.length) + ' в списке' : 'Пока пусто'}</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
+              <button className='action-btn' onClick={() => { haptic('tap'); setTab('staff'); }}><span className='action-icon'><Icon name='team' /></span><span className='action-copy'><b>Что умеет штат</b><small>{employees.length} сотрудника</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
+            </div>
+            {employees.length ? (
+              <button className='team-strip' onClick={() => { haptic('tap'); setTab('staff'); }}>
+                <span className='team-avatars'>{employees.slice(0, 4).map((e) => { const m = empMeta(e); return <span key={e.id} className={'mini-avatar ' + m.grad}><Icon name={m.icon} size={15} /></span>; })}</span>
+                <span className='team-copy'><b>Команда на связи</b><small>{employees.length} сотрудника готовы к задачам</small></span>
+                <span className='live-dot' aria-hidden='true' />
+              </button>
+            ) : null}
+            {showGoal ? <div className='goal-card'><b>Напиши Тимлиду в теме клиента:</b><code>/goal увеличить заявки с сайта</code><button className='btn' onClick={() => void copy('/goal увеличить заявки с сайта')}>Скопировать пример</button><p className='hint'>Тимлид разложит цель на задачи и вернётся с результатом.</p></div> : null}
+            {onboardDone < 3 ? (
+              <div className='onboard'>
+                <div className='onboard-head'><b>Старт со штатом</b><span>{onboardDone} из 3</span></div>
+                <div className='progress-track'><span style={{ width: (onboardDone / 3) * 100 + '%' }} /></div>
+                <div className='steps'>
+                  <div className={'step' + (clients.length > 0 ? ' done' : '')}><span className='step-num'>{clients.length > 0 ? <Icon name='check' size={15} /> : '1'}</span><span><b>Создай тему в группе</b><small>Одна тема — один клиент.</small></span></div>
+                  <div className={'step' + (clients.some((c) => c.business && c.business !== c.name) ? ' done' : '')}><span className='step-num'>{clients.some((c) => c.business && c.business !== c.name) ? <Icon name='check' size={15} /> : '2'}</span><span><b>Напиши /client</b><small>Тимлид соберёт досье из пяти вопросов.</small></span></div>
+                  <div className={'step' + (used > 0 ? ' done' : '')}><span className='step-num'>{used > 0 ? <Icon name='check' size={15} /> : '3'}</span><span><b>Поставь цель</b><small>Штат начнёт работу сразу.</small></span></div>
+                </div>
+              </div>
+            ) : <div className='intro-card'><b>Штат в работе.</b><p className='hint'>Новые цели — кнопкой выше, сотрудники и клиенты — внизу экрана.</p></div>}
           </div>
         ) : null}
         {tab === 'staff' ? (
           <div>
             <h2>Сотрудники</h2>
-            <p className='hint'>Кто что умеет. Нажми на карточку — покажу пример запроса.</p>
+            <p className='hint'>Команда, которая делает маркетинг за тебя. Нажми на карточку — покажу, что получишь и с чего начать.</p>
             <input className='search' value={query} onChange={(e) => setQuery(e.target.value)} placeholder='Поиск по сотрудникам…' />
             <div className='card-list'>
-              {filtered.map((e) => (
-                <button className='emp-row' key={e.id} onClick={() => { haptic('tap'); setOpenEmp(openEmp === e.id ? '' : e.id); }}>
-                  <span className='staff-avatar'>{e.title.slice(0, 1)}</span>
-                  <span className='emp-copy'><b>{e.title}</b><small>{e.does}</small>{openEmp === e.id ? <span><code>{e.command}</code><span className='copy-link' onClick={(ev) => { ev.stopPropagation(); void copy(e.command.split(',')[0].trim()); }}>Скопировать команду</span></span> : null}</span>
-                  <span className='chev'>›</span>
-                </button>
-              ))}
+              {filtered.map((e, i) => {
+                const m = empMeta(e);
+                const open = openEmp === e.id;
+                return (
+                  <div className={'emp-card' + (open ? ' open' : '')} key={e.id} style={{ animationDelay: i * 70 + 'ms' }}>
+                    <button className='emp-row' aria-expanded={open} onClick={() => { haptic('tap'); setOpenEmp(open ? '' : e.id); }}>
+                      <span className={'staff-avatar ' + m.grad}><Icon name={m.icon} size={22} /></span>
+                      <span className='emp-copy'><b>{e.title}</b><small>{e.does}</small></span>
+                      <span className='cmd-chip'>{e.command.split(' ')[0]}</span>
+                      <span className='chev'><Icon name='chevron' size={18} /></span>
+                    </button>
+                    {open ? (
+                      <div className='emp-detail'>
+                        <p className='result-line'><Icon name='check' size={16} /><span><b>Что получишь:</b> {m.result}</span></p>
+                        <div className='cmd-box'><code>{e.command}</code><button className='copy-btn' onClick={() => void copy(e.command.split(',')[0].trim())}><Icon name='copy' size={15} /> Копировать</button></div>
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
             </div>
             {filtered.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : null}
           </div>
@@ -123,26 +190,36 @@ export function App(props: { authed: boolean }) {
           <div>
             <h2>Мои клиенты</h2>
             <p className='hint'>Клиент — это тема в группе. Досье помогает штату помнить, чем занимается клиент.</p>
-            {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе и напиши /client — Тимлид соберёт досье.</div> : (
+            {clients.length > 3 ? <input className='search' value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} placeholder='Поиск по клиентам…' /> : null}
+            {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе и напиши /client — Тимлид соберёт досье.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
               <div className='card-list'>
-                {clients.map((c) => (
-                  <button className='emp-row' key={c.thread_id} onClick={() => { haptic('tap'); setOpenClient(c); }}>
-                    <span className='staff-avatar'>{c.name.slice(0, 1)}</span>
-                    <span className='emp-copy'><b>{c.name}</b><small>{c.business}</small></span>
-                    <span className='chev'>›</span>
+                {visibleClients.map(({ client: c, count }, i) => (
+                  <button className='emp-row client-row' key={c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); setOpenClient(c); }}>
+                    <span className={'staff-avatar g' + ((i % 4) + 1)}>{c.name.slice(0, 1)}</span>
+                    <span className='emp-copy'><b>{c.name}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
+                    <span className='chev'><Icon name='chevron' size={18} /></span>
                   </button>
                 ))}
               </div>
             )}
             {openClient ? (
-              <div className='sheet'>
-                <div className='sheet-card'>
-                  <h3>{openClient.name}</h3>
-                  <p><b>Чем занимается:</b> {openClient.business}</p>
-                  <p><b>Регион:</b> {openClient.region}</p>
-                  {openClient.tone ? <p><b>Тон общения:</b> {openClient.tone}</p> : null}
+              <div className='sheet' onClick={() => setOpenClient(null)}>
+                <div className='sheet-card' onClick={(e) => e.stopPropagation()}>
+                  <div className='sheet-head'>
+                    <span className='staff-avatar g1'>{openClient.name.slice(0, 1)}</span>
+                    <span><h3>{openClient.name}</h3><small>{clientSubtitle(openClient)}</small></span>
+                    <button className='iconbtn' aria-label='Закрыть' onClick={() => setOpenClient(null)}><Icon name='close' size={18} /></button>
+                  </div>
+                  <dl className='dossier'>
+                    <div><dt>Чем занимается:</dt><dd>{openClient.business && openClient.business !== openClient.name ? openClient.business : 'не указано'}</dd></div>
+                    <div><dt>Регион:</dt><dd>{clientRegion(openClient) || 'не указан'}</dd></div>
+                    {openClient.tone ? <div><dt>Тон общения:</dt><dd>{openClient.tone}</dd></div> : null}
+                  </dl>
                   <p className='hint'>Досье меняет владелец. Заметил неточность — напиши Тимлиду в теме клиента.</p>
-                  <button className='btn ghost' onClick={() => setOpenClient(null)}>Закрыть</button>
+                  <div className='sheet-actions'>
+                    <button className='btn' onClick={() => void copy('/goal увеличить заявки с сайта')}><Icon name='target' size={17} /> Скопировать цель</button>
+                    <button className='btn ghost' onClick={() => setOpenClient(null)}>Закрыть</button>
+                  </div>
                 </div>
               </div>
             ) : null}
@@ -151,16 +228,17 @@ export function App(props: { authed: boolean }) {
         {tab === 'profile' ? (
           <div>
             <h2>Мои настройки</h2>
+            <div className='profile-hero'><span className='staff-avatar g1'>{(settings?.display_name || dash?.name || 'П').slice(0, 1)}</span><span><b>{settings?.display_name || dash?.name || 'Пользователь'}</b><small>Пульт штата · {employees.length} сотрудника</small></span></div>
             {settings ? (
               <div>
                 <label className='field'><span>Как к тебе обращаться</span><input value={settings.display_name} onChange={(e) => setSettings({ ...settings, display_name: e.target.value })} /></label>
                 <label className='field'><span>Оформление</span><select value={settings.appearance} onChange={(e) => setSettings({ ...settings, appearance: e.target.value as UserSettings['appearance'] })}><option value='system'>Как в Telegram</option><option value='light'>Светлое</option><option value='dark'>Тёмное</option></select></label>
                 <label className='field'><span>Язык интерфейса</span><select value={settings.language} onChange={(e) => setSettings({ ...settings, language: e.target.value as UserSettings['language'] })}><option value='ru'>Русский</option><option value='en'>English</option></select></label>
                 <label className='field'><span>Компактный режим списков</span><select value={settings.compact_mode ? 'on' : 'off'} onChange={(e) => setSettings({ ...settings, compact_mode: e.target.value === 'on' })}><option value='off'>Обычные списки</option><option value='on'>Компактные</option></select></label>
-                <button className='btn' onClick={() => void saveSettings()}>Сохранить</button>
+                <button className='btn' disabled={saving} onClick={() => void saveSettings()}>{saving ? 'Сохраняю…' : 'Сохранить'}</button>
               </div>
             ) : <div className='empty'>Загружаю настройки…</div>}
-            <div className='intro-card'><b>Что здесь не меняется</b><p className='hint'>Лимиты запросов и доступ к штату задаёт владелец. Техника штата одинакова для всех.</p></div>
+            <div className='intro-card'><b>Доступ и лимиты</b><p className='hint'>Лимиты запросов и доступ к штату задаёт владелец проекта. Если нужно больше запросов — напиши Тимлиду в группе.</p></div>
           </div>
         ) : null}
       </main>

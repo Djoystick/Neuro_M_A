@@ -24,6 +24,7 @@ const mockUser = () => {
     if (path === '/api/me/employees') return { employees: [{ id: 'lead', username: 'LeadBot', title: 'Тимлид', does: 'Принимает цели', command: '/goal увеличить заявки' }, { id: 'seo', username: 'SeoBot', title: 'SEO-аналитик', does: 'Анализирует конкурентов', command: '/analyze https://конкурент.ru' }] } as never;
     if (path === '/api/me/clients') return { clients: [{ thread_id: 123, name: 'Клиника Вита', business: 'Стоматология', region: 'Казань', tone: 'деловой' }] } as never;
     if (path === '/api/me/settings') return { settings: { display_name: 'Иван', appearance: 'system', language: 'ru', compact_mode: false } } as never;
+    if (path.startsWith('/api/me/activity')) return { days: 7, series: [{ day: '2026-12-01', clients: 0, messages: 0 }, { day: '2026-12-02', clients: 1, messages: 2 }, { day: '2026-12-03', clients: 1, messages: 1 }, { day: '2026-12-04', clients: 0, messages: 0 }, { day: '2026-12-05', clients: 1, messages: 3 }, { day: '2026-12-06', clients: 0, messages: 0 }, { day: '2026-12-07', clients: 1, messages: 1 }], total_messages: 7, active_days: 4 } as never;
     throw new Error(path);
   });
 };
@@ -61,5 +62,32 @@ describe('Пульт пользователя', () => {
     fireEvent.click(screen.getByText('Клиника Вита'));
     expect(await screen.findByText('Чем занимается:')).toBeTruthy();
     expect(screen.queryByText(/заметк/)).toBeNull();
+  });
+
+  it('график активности показывает реальные данные', async () => {
+    mockUser();
+    render(<App authed />);
+    expect(await screen.findByText('Активность штата')).toBeTruthy();
+    expect(screen.getByText(/7 команд за 7 дн\./)).toBeTruthy();
+    expect(screen.queryByText(/Пока тихо/)).toBeNull();
+  });
+
+  it('дубли досье группируются в одну карточку', async () => {
+    vi.mocked(getJson).mockImplementation(async (path: string) => {
+      if (path === '/api/me/dashboard') return { name: 'Иван', personal: { used_today: 1, limit: 15, left: 14, goal_limit: 3, brief_limit: 10 }, employees_count: 2 } as never;
+      if (path === '/api/me/employees') return { employees: [] } as never;
+      if (path === '/api/me/clients') return { clients: [
+        { thread_id: 990501, name: 'Чек-Горит', business: 'выездной автоэлектрик', region: 'Алчевск', tone: 'деловой' },
+        { thread_id: 990502, name: 'Чек-Горит', business: 'выездной автоэлектрик', region: 'Алчевск', tone: 'деловой' },
+      ] } as never;
+      if (path === '/api/me/settings') return { settings: { display_name: 'Иван', appearance: 'system', language: 'ru', compact_mode: false } } as never;
+      if (path.startsWith('/api/me/activity')) return { days: 7, series: [], total_messages: 0, active_days: 0 } as never;
+      throw new Error(path);
+    });
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Клиенты' }));
+    expect(await screen.findByText('Чек-Горит')).toBeTruthy();
+    expect(screen.getAllByText('Чек-Горит')).toHaveLength(1);
+    expect(screen.getByText('2 тем с одинаковым досье')).toBeTruthy();
   });
 });
