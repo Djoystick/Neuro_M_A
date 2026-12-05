@@ -155,7 +155,7 @@ export function App(props: { authed: boolean }) {
                 <div className='progress-track'><span style={{ width: (onboardDone / 3) * 100 + '%' }} /></div>
                 <div className='steps'>
                   <div className={'step' + (clients.length > 0 ? ' done' : '')}><span className='step-num'>{clients.length > 0 ? <Icon name='check' size={15} /> : '1'}</span><span><b>Создай тему в группе</b><small>Одна тема — один клиент.</small></span></div>
-                  <div className={'step' + (clients.some((c) => c.business && c.business !== c.name) ? ' done' : '')}><span className='step-num'>{clients.some((c) => c.business && c.business !== c.name) ? <Icon name='check' size={15} /> : '2'}</span><span><b>Напиши /client</b><small>Тимлид соберёт досье из пяти вопросов.</small></span></div>
+                  <div className={'step' + (clients.some((c) => c.business && c.business !== c.name) ? ' done' : '')}><span className='step-num'>{clients.some((c) => c.business && c.business !== c.name) ? <Icon name='check' size={15} /> : '2'}</span><span><b>Напиши /client</b><small>Три коротких вопроса — или одной строкой: /client Название — услуги.</small></span></div>
                   <div className={'step' + (used > 0 ? ' done' : '')}><span className='step-num'>{used > 0 ? <Icon name='check' size={15} /> : '3'}</span><span><b>Поставь цель</b><small>Штат начнёт работу сразу.</small></span></div>
                 </div>
               </div>
