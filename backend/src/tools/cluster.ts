@@ -71,6 +71,23 @@ export function findClusterDefects(output: string, allowedText: string): string[
   return [...new Set(defects)];
 }
 
+/** Таблица кластеров без строки-разделителя markdown получает её кодом, а заголовок — ведущий и замыкающий |. */
+export function ensureClusterTableSeparator(text: string): string {
+  const lines = text.split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    out.push(lines[i]);
+    const t = lines[i].trim();
+    if (!(/Кластер/.test(t) && /Ключи/.test(t) && /Интент/.test(t))) continue;
+    const next = (lines[i + 1] ?? "").trim();
+    if (/^\|?[\s:|-]+\|?$/.test(next) && next.includes("-")) continue;
+    const cols = t.replace(/^\||\|$/g, "").split("|").length;
+    if (!t.startsWith("|")) out[out.length - 1] = `| ${t} |`;
+    out.push(`| ${Array.from({ length: cols }, () => "---").join(" | ")} |`);
+  }
+  return out.join("\n");
+}
+
 export async function runCluster(ctx: ThreadContext, input: string): Promise<CommandResult> {
   if (!input.trim()) {
     return { text: "Формат: /cluster <тема> или /cluster ключ1, ключ2, ключ3\nПример: /cluster беговые кроссовки" };
@@ -81,7 +98,7 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
     temperature: 0.4,
   });
   const originalInput = input.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trim();
-  const clean = (s: string) => s.replace(/<br[^>]*>/gi, "; ").split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
+  const clean = (s: string) => ensureClusterTableSeparator(s.replace(/<br[^>]*>/gi, "; ").split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   raw = clean(raw);
   let missing = findMissingKeys(originalInput, raw);
   let defects = findClusterDefects(raw, `${originalInput}\n${clientContext}`);

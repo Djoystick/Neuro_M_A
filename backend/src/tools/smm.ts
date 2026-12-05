@@ -6,7 +6,7 @@ import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
-import { cleanDangling, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
+import { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
@@ -25,7 +25,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const arg = topic.trim();
   const prompt = `${getClientContext(ctx)}${arg ? `Задача: ${arg}` : "Задача: контент-план и первые посты для этого клиента по его досье."}`;
   const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 1700, temperature: 0.6 });
-  const cleaned = markUnsourcedStats(stripInventedUrls(cleanSmmArtifacts(raw), prompt), prompt);
+  const cleaned = markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(raw)), prompt), prompt);
   const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "SMM-контент /smm", getClientContext(ctx));
   const text = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
   addMsg(ctx, "bot", text.slice(0, 500));

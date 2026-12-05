@@ -6,7 +6,8 @@ const MARK = "[подтвердить у клиента]";
 export function cleanDangling(text: string): string {
   return text
     .replace(/[ \t]*—[ \t]*\./g, ` — ${MARK}.`)
-    .replace(/[ \t]*—[ \t]*:/g, ` — ${MARK}:`);
+    .replace(/[ \t]*—[ \t]*:/g, ` — ${MARK}:`)
+    .replace(/:\s*\./g, ".");
 }
 
 const STAT_RE = /в\s+половин[еуы]|в\s+большинств[еа]|в\s+\d+\s*(?:%|процент)|\d+\s*(?:%|процент\S*)\s+(?:случаев|выездов|клиентов|поломок|обращений)/i;
@@ -21,14 +22,32 @@ export function markUnsourcedStats(text: string, source: string): string {
   }).join("\n");
 }
 
-/** URL с путём, которого нет в материалах, сводится к сайту из досье; чужой домен — с пометкой. */
+/** Строка кейса в таблице контент-плана без пометки получает [подтвердить: нужен реальный кейс] в ячейку темы. */
+export function markCaseRows(text: string): string {
+  return text.split("\n").map((line) => {
+    const t = line.trim();
+    if (!t.startsWith("|") || /\[подтвердить/i.test(t)) return line;
+    const cells = line.split("|");
+    if (cells.length < 6 || !/кейс/i.test(cells[3] ?? "")) return line;
+    cells[4] = ` ${(cells[4] ?? "").trim()} [подтвердить: нужен реальный кейс] `;
+    return cells.join("|");
+  }).join("\n");
+}
+
+/** URL с путём, которого нет в материалах, сводится к сайту из досье; ссылка на неопубликованную статью — к плейсхолдеру; чужой домен — с пометкой. */
 export function stripInventedUrls(text: string, source: string): string {
-  return text.replace(/https?:\/\/[^\s)\]|"'<>«»]+/gi, (url) => {
+  return text.replace(/https?:\/\/[^\s)\]|"'<>«»]+/gi, (url, offset, full) => {
     const clean = url.replace(/[.,;:!?]+$/, "");
     const tail = url.slice(clean.length);
-    if (source.includes(clean)) return url;
     const origin = clean.match(/^https?:\/\/[^/]+/i)?.[0] ?? clean;
-    if (origin !== clean && source.includes(origin)) return origin + tail;
+    const before = String(full).slice(Math.max(0, Number(offset) - 60), Number(offset)).toLowerCase();
+    const articleLink = /стать|читайте|читать|подробн/.test(before);
+    if (articleLink && (clean === origin || clean === `${origin}/`)) return `[ссылка на статью после публикации]${tail}`;
+    if (source.includes(clean)) return url;
+    if (origin !== clean && source.includes(origin)) {
+      if (articleLink) return `[ссылка на статью после публикации]${tail}`;
+      return origin + tail;
+    }
     return `${clean} ${MARK}${tail}`;
   });
 }

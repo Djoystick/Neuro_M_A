@@ -10,7 +10,8 @@ const { extractClusterKeys, findClusterDefects, findMissingKeys } = await import
 const { extractClaimUnits, parseClaimVerdicts, applyClaimVerdicts } = await import('../src/factcheck.ts');
 const { needsEdit } = await import('../src/editor.ts');
 const { cleanSmmArtifacts } = await import('../src/tools/smm.ts');
-const { cleanDangling, markUnsourcedStats, stripInventedUrls } = await import('../src/cleanup.ts');
+const { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } = await import('../src/cleanup.ts');
+const { ensureClusterTableSeparator } = await import('../src/tools/cluster.ts');
 
 const TABLE = [
   '| Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница |',
@@ -104,7 +105,25 @@ test('чистка: доля без источника помечается, и�
   assert.equal(markUnsourcedStats('В половине таких выездов причина в контактах.', 'в половине таких выездов'), 'В половине таких выездов причина в контактах.');
 });
 
-test('чистка: выдуманный URL сводится к сайту из досье', () => {
-  assert.equal(stripInventedUrls('Статья: https://чекгорит.рф/diagnostika-avto.', 'Сайт: https://чекгорит.рф'), 'Статья: https://чекгорит.рф.');
+test('чистка: выдуманный URL сводится к сайту из досье, ссылка на статью — к плейсхолдеру', () => {
+  assert.equal(stripInventedUrls('Ссылка: https://чекгорит.рф/diagnostika-avto.', 'Сайт: https://чекгорит.рф'), 'Ссылка: https://чекгорит.рф.');
+  assert.equal(stripInventedUrls('Читайте статью: https://чекгорит.рф/gorit-chek.', 'Сайт: https://чекгорит.рф'), 'Читайте статью: [ссылка на статью после публикации].');
+  assert.equal(stripInventedUrls('Читайте статью: https://чекгорит.рф', 'Сайт: https://чекгорит.рф'), 'Читайте статью: [ссылка на статью после публикации]');
   assert.equal(stripInventedUrls('Сайт: https://чекгорит.рф', 'https://чекгорит.рф'), 'Сайт: https://чекгорит.рф');
+});
+
+test('чистка: артефакт «:.» убирается', () => {
+  assert.equal(cleanDangling('Выезд по Алчевску (Перевальск, Брянка):.'), 'Выезд по Алчевску (Перевальск, Брянка).');
+});
+
+test('чистка: строка кейса в таблице плана получает пометку', () => {
+  const out = markCaseRows('| Неделя 1, Пт | Telegram | кейсы | Разбор реального выезда | кейс | Сайт |');
+  assert.ok(out.includes('[подтвердить: нужен реальный кейс]'));
+  assert.equal(markCaseRows('| Неделя 1, Пн | Telegram | советы | Стартер щёлкает | чек-лист | Сайт |').includes('подтвердить'), false);
+});
+
+test('кластер: таблице без разделителя добавляется строка ---', () => {
+  const out = ensureClusterTableSeparator('Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница\nВыезд | автоэлектрик | транзакционный | низкий | Главная');
+  assert.ok(out.includes('| --- | --- | --- | --- | --- |'));
+  assert.ok(out.startsWith('| Кластер |'));
 });
