@@ -27,6 +27,7 @@ export function extractClaimUnits(text: string): string[] {
     const t = line.trim();
     if (t.length < 8 || /^#{1,6}\s/.test(t)) continue;
     if (/\(\d+\s*знак/.test(t)) continue;
+    if (/каннибализац/i.test(t)) continue;
     if (CLAIM_RE.test(t)) units.push(line);
     if (units.length >= 90) break;
   }

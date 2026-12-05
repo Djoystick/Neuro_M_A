@@ -194,6 +194,7 @@ ${digest}`,
         return !!nums && nums.length > 0 && nums.every((n) => compactFacts.includes(n));
       });
     if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${baseFacts}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}\nПОДТВЕРЖДЁННЫЕ СТРОКИ МАТЕРИАЛОВ ЦЕПОЧКИ (все числа совпадают с разбором страницы или досье):\n${confirmedLines.join("\n")}`);
+    if (executive) executive = executive.replace(/\s+—\s*\./g, ".").replace(/\s+—\s*$/gm, ".").replace(/^\s*-\s*—\s*$/gm, "");
   } catch {
     executive = "";
   }
