@@ -73,9 +73,13 @@ export function getDb(): any {
       completion_tokens INTEGER NOT NULL DEFAULT 0,
       total_tokens INTEGER NOT NULL DEFAULT 0,
       cached INTEGER NOT NULL DEFAULT 0,
+      user_id INTEGER,
+      thread_id INTEGER,
       created_at INTEGER NOT NULL
     );
   `);
+  try { db.exec('ALTER TABLE usage_log ADD COLUMN user_id INTEGER'); } catch {}
+  try { db.exec('ALTER TABLE usage_log ADD COLUMN thread_id INTEGER'); } catch {}
   migrateClientsJson();
   return db;
 }
@@ -127,9 +131,9 @@ export function cacheKey(slot: string, system: string, user: string, maxTokens?:
   return slot + ':' + (h1 >>> 0).toString(16) + '-' + h2.toString(16);
 }
 
-export function logUsage(slot: string, model: string, provider: string | undefined, usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }, cached = false): void {
+export function logUsage(slot: string, model: string, provider: string | undefined, usage: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number }, cached = false, ctx: { userId?: number; threadId?: number } = {}): void {
   try {
-    getDb().prepare('INSERT INTO usage_log (slot, model, provider, prompt_tokens, completion_tokens, total_tokens, cached, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(slot, model, provider ?? null, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, usage.total_tokens ?? 0, cached ? 1 : 0, Date.now());
+    getDb().prepare('INSERT INTO usage_log (slot, model, provider, prompt_tokens, completion_tokens, total_tokens, cached, user_id, thread_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(slot, model, provider ?? null, usage.prompt_tokens ?? 0, usage.completion_tokens ?? 0, usage.total_tokens ?? 0, cached ? 1 : 0, ctx.userId ?? null, ctx.threadId ?? null, Date.now());
   } catch {
     // учёт не должен ронять команду
   }

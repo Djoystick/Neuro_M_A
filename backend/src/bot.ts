@@ -12,8 +12,8 @@ import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse } from "./access.ts";
 import { continueOnboarding } from "./tools/client.ts";
 import { getOnboarding } from "./clients.ts";
-import { allowUser, allowGlobalBudget } from "./rate.ts";
-import { issueLoginCode } from "./miniapp.ts";
+import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
+import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
@@ -211,6 +211,10 @@ export function createBot(def: BotDef, token: string): Bot {
 
     // 2) дневной лимит на человека (по всем ботам и чатам)
     const uid = ctx.from?.id ?? 0;
+    if (!isProjectOwner(uid)) {
+      const tokenGate = checkTokenBudgets(uid);
+      if (!tokenGate.ok) return void replyInThread(ctx, tokenGate.reason!);
+    }
     const userGate = allowUser(uid);
     if (!userGate.ok) {
       return void replyInThread(ctx, `🛑 Дневной лимит исчерпан: ${userGate.limit} запросов на человека в сутки.
@@ -226,7 +230,7 @@ export function createBot(def: BotDef, token: string): Bot {
     addMsg(key, "user", `/${cmd} ${arg}`.slice(0, 500));
     console.log(`[run:${def.username}] /${cmd} "${arg.slice(0, 60)}"`);
     if (COMMANDS[cmd].progress) await replyInThread(ctx, COMMANDS[cmd].progress!);
-    const result = await execute(cmd, key, arg);
+    const result = await execute(cmd, key, arg, uid);
     addMsg(key, "bot", result.text.slice(0, 500));
 
     // Rich-карточка (Bot API 10.3): настоящие таблицы/заголовки прямо в чате —
@@ -281,13 +285,17 @@ export function createBot(def: BotDef, token: string): Bot {
     const goalText = GOAL_TEMPLATES[templateId].goal;
     await ctx.answerCallbackQuery({ text: "Принял цель в работу" });
     const uid = ctx.from?.id ?? 0;
+    if (!isProjectOwner(uid)) {
+      const tokenGate = checkTokenBudgets(uid);
+      if (!tokenGate.ok) return void ctx.reply(tokenGate.reason!, { message_thread_id: thread });
+    }
     const userGate = allowUser(uid);
     if (!userGate.ok) return void ctx.reply(`🛑 Дневной лимит исчерпан: ${userGate.limit} запросов на человека в сутки.`, { message_thread_id: thread });
     const budget = allowGlobalBudget();
     if (!budget.ok) return void ctx.reply(`🏦 Дневной бюджет агентства исчерпан (${budget.limit} исполнений).`, { message_thread_id: thread });
     await ctx.reply(COMMANDS.goal.progress!, { message_thread_id: thread });
     console.log(`[run:${def.username}] /goal шаблон ${templateId}: "${goalText.slice(0, 60)}"`);
-    const result = await execute("goal", key, goalText);
+    const result = await execute("goal", key, goalText, uid);
     for (const chunk of splitText(result.text)) {
       const html = mdToTelegramHtml(chunk);
       try { await ctx.reply(html, { message_thread_id: thread, parse_mode: "HTML" }); } catch { await ctx.reply(chunk.slice(0, MAX_TG_MESSAGE), { message_thread_id: thread }); }

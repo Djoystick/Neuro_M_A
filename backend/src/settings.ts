@@ -5,7 +5,7 @@ import { getDb } from "./db.ts";
 import { existsSync, readFileSync } from "node:fs";
 
 export interface Settings {
-  limits: { free_user_daily: number; global_daily_limit: number; goal_per_day: number; brief_per_day: number };
+  limits: { free_user_daily: number; global_daily_limit: number; goal_per_day: number; brief_per_day: number; user_tokens_daily: number; user_tokens_monthly: number; global_tokens_daily: number; global_tokens_monthly: number };
   access: { mode: "open" | "allowlist"; allowed_chats: number[]; admin_users: number[]; beta_message: string };
   cache: { ttl_hours: number };
   notify: { daily_report: boolean; time: string };
@@ -28,6 +28,10 @@ export function defaultSettings(): Settings {
       global_daily_limit: Number(process.env.GLOBAL_DAILY_LIMIT ?? 300),
       goal_per_day: Number(process.env.GOAL_LIMIT_PER_DAY ?? 3),
       brief_per_day: Number(process.env.BRIEF_LIMIT_PER_DAY ?? 10),
+      user_tokens_daily: Number(process.env.USER_TOKENS_DAILY ?? 60000),
+      user_tokens_monthly: Number(process.env.USER_TOKENS_MONTHLY ?? 600000),
+      global_tokens_daily: Number(process.env.GLOBAL_TOKENS_DAILY ?? 1500000),
+      global_tokens_monthly: Number(process.env.GLOBAL_TOKENS_MONTHLY ?? 30000000),
     },
     access,
     cache: { ttl_hours: 24 },
@@ -104,6 +108,10 @@ export function validateSettings(patch: unknown): Partial<Settings> {
       global_daily_limit: l.global_daily_limit === undefined ? base.global_daily_limit : int(l.global_daily_limit, 0, 100000, "Глобальный лимит"),
       goal_per_day: l.goal_per_day === undefined ? base.goal_per_day : int(l.goal_per_day, 0, 1000, "Лимит /goal"),
       brief_per_day: l.brief_per_day === undefined ? base.brief_per_day : int(l.brief_per_day, 0, 1000, "Лимит /brief"),
+      user_tokens_daily: l.user_tokens_daily === undefined ? base.user_tokens_daily : int(l.user_tokens_daily, 0, 10000000, "Токены на человека в сутки"),
+      user_tokens_monthly: l.user_tokens_monthly === undefined ? base.user_tokens_monthly : int(l.user_tokens_monthly, 0, 200000000, "Токены на человека в месяц"),
+      global_tokens_daily: l.global_tokens_daily === undefined ? base.global_tokens_daily : int(l.global_tokens_daily, 0, 50000000, "Глобальные токены в сутки"),
+      global_tokens_monthly: l.global_tokens_monthly === undefined ? base.global_tokens_monthly : int(l.global_tokens_monthly, 0, 200000000, "Глобальные токены в месяц"),
     };
   }
 

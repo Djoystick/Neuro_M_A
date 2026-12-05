@@ -77,6 +77,10 @@ export interface Limits {
   global_daily_limit: number;
   goal_per_day: number;
   brief_per_day: number;
+  user_tokens_daily: number;
+  user_tokens_monthly: number;
+  global_tokens_daily: number;
+  global_tokens_monthly: number;
 }
 
 export interface SettingsState {

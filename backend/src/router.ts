@@ -4,6 +4,7 @@ import { runAnalyze } from "./tools/analyze.ts";
 import { runCluster } from "./tools/cluster.ts";
 import { runGoal } from "./tools/goal.ts";
 import { runClient } from "./tools/client.ts";
+import { withUsageContext } from "./llm.ts";
 
 import type { WidgetData } from "./widget.ts";
 
@@ -57,14 +58,14 @@ export const COMMANDS: Record<string, CommandDef> = {
   },
 };
 
-export async function execute(command: string, threadId: number, arg: string): Promise<CommandResult> {
+export async function execute(command: string, threadId: number, arg: string, userId?: number): Promise<CommandResult> {
   const cmd = COMMANDS[command];
   if (!cmd) {
     return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /goal, /help, /status" };
   }
   try {
     const t0 = Date.now();
-    const out = await cmd.run(threadId, arg);
+    const out = await withUsageContext({ userId, threadId }, () => cmd.run(threadId, arg));
     console.log(`[cmd] /${command}: ${Math.round((Date.now() - t0) / 1000)} с`);
     return typeof out === "string" ? { text: out } : out;
   } catch (err) {

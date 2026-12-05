@@ -1,5 +1,6 @@
 // LLM-клиент: ходит только через резолвер (OpenAI-совместимый endpoint).
 // Провайдер под маской невидим; fallback перебирает список слота.
+import { AsyncLocalStorage } from "node:async_hooks";
 import { apiKeyFor, probeRanked } from "./models/resolver.ts";
 import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
 import { getSettings } from "./settings.ts";
@@ -16,6 +17,15 @@ export interface ChatOpts {
   temperature?: number;
 }
 
+export interface UsageContext { userId?: number; threadId?: number; }
+const usageContext = new AsyncLocalStorage<UsageContext>();
+export function withUsageContext<T>(ctx: UsageContext, fn: () => Promise<T>): Promise<T> {
+  return usageContext.run(ctx, fn);
+}
+export function currentUsageContext(): UsageContext {
+  return usageContext.getStore() ?? {};
+}
+
 export async function chat(
   slot: string,
   system: string,
@@ -26,7 +36,7 @@ export async function chat(
   const cKey = slot === "orchestration" ? null : cacheKey(slot, system, user, opts.maxTokens, opts.temperature);
   if (cKey) {
     const hit = cacheGet(cKey);
-    if (hit) { logUsage(slot, "cache", undefined, {}, true); return hit; }
+    if (hit) { logUsage(slot, "cache", undefined, {}, true, currentUsageContext()); return hit; }
   }
   // рейтинг-опрос: первая в списке = лучшее качество из доступных СЕЙЧАС
   const list = await probeRanked(slot);
@@ -84,7 +94,7 @@ async function callOnce(
       throw new Error(`HTTP ${res.status} ${body.slice(0, 200)}`);
     }
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
-    logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false);
+    logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext());
     let text = data.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error("пустой ответ модели");
     text = stripThinkingPreamble(text);
