@@ -1,0 +1,815 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Redberry · Пост Q3 — AI Staff Agency</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,300;6..72,400;6..72,500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-top: #080609;
+    --bg-bottom: #290c23;
+    --accent: #7546f6;
+    --accent-light: #9877e3;
+    --card-bg: rgba(21, 14, 26, 0.72);
+    --card-bg-elevated: rgba(31, 20, 40, 0.82);
+    --border: #362439;
+    --border-subtle: rgba(54, 36, 57, 0.6);
+    --text-primary: #ffffff;
+    --text-body: #e9e1f3;
+    --text-secondary: #a89bb5;
+    --text-muted: #7e728c;
+    --dot-green: #5bc96a;
+    --dot-red: #e05656;
+    --dot-amber: #c99a39;
+    --dot-grey: #8a8a8a;
+    --radius-card: 18px;
+    --radius-inner: 14px;
+    --radius-chip: 10px;
+    --radius-btn: 16px;
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    background-color: var(--bg-top);
+    color: var(--text-body);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 14px;
+    line-height: 1.45;
+    -webkit-font-smoothing: antialiased;
+    min-height: 100%;
+  }
+
+  .app-shell {
+    position: relative;
+    width: 100%;
+    max-width: 390px;
+    min-height: 844px;
+    margin: 0 auto;
+    background: linear-gradient(180deg, #080609 0%, #150919 42%, #290c23 100%);
+    overflow-x: hidden;
+    padding-bottom: 152px;
+  }
+
+  /* Subtle ambient nebula glow from the brand system */
+  .ambient-glow {
+    position: absolute;
+    top: -40px;
+    right: -60px;
+    width: 280px;
+    height: 280px;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(117, 70, 246, 0.22) 0%, rgba(60, 18, 105, 0.1) 48%, transparent 72%);
+    filter: blur(24px);
+    pointer-events: none;
+    z-index: 0;
+  }
+
+  /* Top Navigation Bar (with 54px clear for status bar) */
+  .top-bar {
+    position: sticky;
+    top: 0;
+    z-index: 20;
+    padding: 54px 16px 12px;
+    background: linear-gradient(180deg, rgba(8, 6, 9, 0.94) 68%, rgba(8, 6, 9, 0) 100%);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .nav-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+  }
+
+  .back-btn {
+    width: 44px;
+    height: 44px;
+    margin-left: -8px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--text-primary);
+    border-radius: 14px;
+    cursor: pointer;
+    flex-shrink: 0;
+    transition: background-color 180ms ease, transform 120ms ease;
+  }
+
+  .back-btn:active {
+    background: rgba(117, 70, 246, 0.18);
+    transform: scale(0.95);
+  }
+
+  .nav-title-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nav-title {
+    font-family: 'Newsreader', Georgia, serif;
+    font-weight: 400;
+    font-size: 24px;
+    line-height: 1.15;
+    letter-spacing: -0.4px;
+    color: var(--text-primary);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .chips-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 8px;
+    padding-left: 36px;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px;
+    border-radius: var(--radius-chip);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.2;
+    letter-spacing: 0.01em;
+  }
+
+  .chip-client {
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid var(--border);
+    color: var(--text-body);
+  }
+
+  .chip-client svg {
+    width: 12px;
+    height: 12px;
+    color: var(--accent-light);
+  }
+
+  .chip-status {
+    background: rgba(224, 86, 86, 0.14);
+    border: 1px solid rgba(224, 86, 86, 0.34);
+    color: #f38888;
+  }
+
+  .status-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    flex-shrink: 0;
+  }
+
+  .dot-green { background: var(--dot-green); }
+  .dot-red { background: var(--dot-red); }
+  .dot-amber { background: var(--dot-amber); }
+  .dot-grey { background: var(--dot-grey); }
+
+  .dot-pulse {
+    box-shadow: 0 0 0 0 rgba(224, 86, 86, 0.55);
+    animation: pulseRed 2.4s ease-out infinite;
+  }
+
+  @keyframes pulseRed {
+    0% { box-shadow: 0 0 0 0 rgba(224, 86, 86, 0.55); }
+    70% { box-shadow: 0 0 0 6px rgba(224, 86, 86, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(224, 86, 86, 0); }
+  }
+
+  /* Main Content Column */
+  .content {
+    position: relative;
+    z-index: 1;
+    padding: 8px 16px 0;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .card {
+    background: var(--card-bg);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    padding: 16px;
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    opacity: 0;
+    transform: translateY(10px);
+    animation: cardRise 520ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  }
+
+  .card:nth-child(1) { animation-delay: 40ms; }
+  .card:nth-child(2) { animation-delay: 110ms; }
+  .card:nth-child(3) { animation-delay: 180ms; }
+  .card:nth-child(4) { animation-delay: 250ms; }
+
+  @keyframes cardRise {
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .section-heading {
+    font-family: 'Newsreader', Georgia, serif;
+    font-weight: 400;
+    font-size: 18px;
+    line-height: 1.25;
+    letter-spacing: -0.2px;
+    color: var(--text-primary);
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .section-meta {
+    font-family: 'Inter', sans-serif;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--text-muted);
+    letter-spacing: 0.02em;
+  }
+
+  /* Block 1: Цель */
+  .goal-text {
+    font-size: 14px;
+    line-height: 1.5;
+    color: var(--text-body);
+  }
+
+  /* Block 2: Цепочка Менеджера */
+  .timeline {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-top: 4px;
+  }
+
+  .timeline::before {
+    content: "";
+    position: absolute;
+    left: 17px;
+    top: 22px;
+    bottom: 22px;
+    width: 1px;
+    background: linear-gradient(180deg, rgba(91, 201, 106, 0.45) 0%, rgba(91, 201, 106, 0.45) 68%, rgba(224, 86, 86, 0.55) 100%);
+  }
+
+  .step {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 8px 10px 8px 0;
+    border-radius: var(--radius-inner);
+  }
+
+  .step.is-current {
+    background: rgba(117, 70, 246, 0.1);
+    border: 1px solid rgba(117, 70, 246, 0.28);
+    padding: 10px 12px 10px 8px;
+    margin-left: -8px;
+    margin-right: -4px;
+  }
+
+  .avatar {
+    position: relative;
+    z-index: 1;
+    width: 34px;
+    height: 34px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    color: var(--text-primary);
+    background: linear-gradient(135deg, #2b1838 0%, #170d20 100%);
+    border: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+
+  .step.is-current .avatar {
+    background: linear-gradient(135deg, #7546f6 0%, #44229e 100%);
+    border-color: rgba(152, 119, 227, 0.7);
+  }
+
+  .avatar-dot {
+    position: absolute;
+    right: -1px;
+    bottom: -1px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    border: 2px solid #150e1a;
+  }
+
+  .step-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .step-role {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--text-primary);
+    line-height: 1.25;
+  }
+
+  .step-desc {
+    font-size: 12px;
+    color: var(--text-secondary);
+    line-height: 1.35;
+    margin-top: 2px;
+  }
+
+  .step.is-current .step-desc {
+    color: #f3c4c4;
+  }
+
+  /* Block 3: Результат */
+  .post-preview {
+    background: rgba(10, 7, 14, 0.56);
+    border: 1px solid var(--border-subtle);
+    border-radius: var(--radius-inner);
+    padding: 14px;
+  }
+
+  .post-lead {
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-bottom: 6px;
+  }
+
+  .post-body {
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-body);
+    display: -webkit-box;
+    -webkit-line-clamp: 3;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .post-body.expanded {
+    display: block;
+    -webkit-line-clamp: unset;
+  }
+
+  .post-extra {
+    display: none;
+    margin-top: 8px;
+    font-size: 13px;
+    line-height: 1.5;
+    color: var(--text-body);
+  }
+
+  .post-body.expanded + .post-extra {
+    display: block;
+  }
+
+  .expand-btn {
+    margin-top: 8px;
+    min-height: 44px;
+    padding: 0 2px;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: none;
+    border: none;
+    color: var(--accent-light);
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .expand-btn svg {
+    width: 15px;
+    height: 15px;
+    transition: transform 200ms ease;
+  }
+
+  .expand-btn[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+
+  /* Block 4: Проверка качества */
+  .quality-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+    margin-bottom: 12px;
+  }
+
+  .metric-box {
+    background: rgba(10, 7, 14, 0.48);
+    border: 1px solid var(--border-subtle);
+    border-radius: 12px;
+    padding: 10px 10px 9px;
+  }
+
+  .metric-label {
+    font-size: 11px;
+    color: var(--text-muted);
+    line-height: 1.25;
+  }
+
+  .metric-value {
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text-primary);
+    margin-top: 4px;
+    line-height: 1.2;
+  }
+
+  .metric-value.link-tone {
+    color: var(--accent-light);
+  }
+
+  .warning-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    background: rgba(201, 154, 57, 0.11);
+    border: 1px solid rgba(201, 154, 57, 0.32);
+    color: #e6c373;
+    font-size: 12px;
+    line-height: 1.4;
+  }
+
+  .warning-row svg {
+    width: 16px;
+    height: 16px;
+    color: var(--dot-amber);
+    flex-shrink: 0;
+    margin-top: 1px;
+  }
+
+  /* Cost Row */
+  .cost-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 2px 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .cost-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .cost-left svg {
+    width: 14px;
+    height: 14px;
+    color: var(--text-muted);
+  }
+
+  .cost-value {
+    color: var(--text-secondary);
+    font-weight: 500;
+  }
+
+  /* Sticky Bottom Action Bar */
+  .sticky-bar {
+    position: fixed;
+    left: 50%;
+    bottom: 0;
+    transform: translateX(-50%);
+    width: 100%;
+    max-width: 390px;
+    z-index: 30;
+    padding: 12px 16px 26px;
+    background: linear-gradient(180deg, rgba(17, 9, 21, 0) 0%, rgba(17, 9, 21, 0.92) 24%, rgba(17, 9, 21, 0.98) 100%);
+    backdrop-filter: blur(16px);
+    -webkit-backdrop-filter: blur(16px);
+    border-top: 1px solid rgba(54, 36, 57, 0.55);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .btn {
+    width: 100%;
+    min-height: 48px;
+    border-radius: var(--radius-btn);
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    cursor: pointer;
+    transition: background-color 180ms ease, border-color 180ms ease, transform 120ms ease, box-shadow 180ms ease;
+  }
+
+  .btn:active {
+    transform: translateY(1px);
+  }
+
+  .btn-primary {
+    background: var(--accent);
+    border: 1px solid var(--accent-light);
+    color: var(--text-primary);
+    box-shadow: 0 6px 18px rgba(117, 70, 246, 0.35);
+  }
+
+  .btn-primary:hover {
+    background: #8458f8;
+  }
+
+  .btn-secondary {
+    background: rgba(21, 14, 26, 0.72);
+    border: 1px solid var(--border);
+    color: var(--text-body);
+  }
+
+  .btn-secondary:hover {
+    border-color: var(--accent);
+  }
+
+  /* Feedback Toast */
+  .toast {
+    position: fixed;
+    left: 50%;
+    bottom: 148px;
+    transform: translate(-50%, 10px);
+    max-width: 358px;
+    width: calc(100% - 32px);
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: rgba(31, 20, 40, 0.96);
+    border: 1px solid var(--accent-light);
+    color: var(--text-primary);
+    font-size: 13px;
+    text-align: center;
+    box-shadow: 0 10px 28px rgba(8, 6, 9, 0.6);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 220ms ease, transform 220ms ease;
+    z-index: 40;
+  }
+
+  .toast.visible {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .card {
+      opacity: 1;
+      transform: none;
+      animation: none;
+    }
+    .dot-pulse {
+      animation: none;
+    }
+    .btn, .expand-btn svg, .toast {
+      transition: none;
+    }
+  }
+</style>
+</head>
+<body>
+  <div class="app-shell">
+    <div class="ambient-glow" aria-hidden="true"></div>
+
+    <header class="top-bar">
+      <div class="nav-row">
+        <button class="back-btn" type="button" aria-label="Назад">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"></polyline>
+          </svg>
+        </button>
+        <div class="nav-title-wrap">
+          <h1 class="nav-title">Redberry · Пост Q3</h1>
+        </div>
+      </div>
+      <div class="chips-row">
+        <span class="chip chip-client">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12"></polyline>
+          </svg>
+          Redberry
+        </span>
+        <span class="chip chip-status" id="statusChip">
+          <span class="status-dot dot-red dot-pulse" aria-hidden="true"></span>
+          <span id="statusText">Ждёт вас</span>
+        </span>
+      </div>
+    </header>
+
+    <main class="content">
+      <!-- Цель -->
+      <section class="card" aria-labelledby="goal-heading">
+        <h2 class="section-heading" id="goal-heading">Цель</h2>
+        <p class="goal-text">Подготовить пост для Telegram-канала Redberry про итоги Q3</p>
+      </section>
+
+      <!-- Цепочка Менеджера -->
+      <section class="card" aria-labelledby="chain-heading">
+        <h2 class="section-heading" id="chain-heading">
+          Цепочка Менеджера
+          <span class="section-meta">3 из 4</span>
+        </h2>
+        <div class="timeline" role="list">
+          <div class="step" role="listitem">
+            <div class="avatar" aria-hidden="true">
+              АН
+              <span class="avatar-dot dot-green"></span>
+            </div>
+            <div class="step-body">
+              <div class="step-role">Аналитик</div>
+              <div class="step-desc">Собрал данные Q3</div>
+            </div>
+          </div>
+
+          <div class="step" role="listitem">
+            <div class="avatar" aria-hidden="true">
+              КП
+              <span class="avatar-dot dot-green"></span>
+            </div>
+            <div class="step-body">
+              <div class="step-role">Копирайтер</div>
+              <div class="step-desc">Написал черновик</div>
+            </div>
+          </div>
+
+          <div class="step" role="listitem">
+            <div class="avatar" aria-hidden="true">
+              РД
+              <span class="avatar-dot dot-green"></span>
+            </div>
+            <div class="step-body">
+              <div class="step-role">Редактор</div>
+              <div class="step-desc">Проверил факты и тон</div>
+            </div>
+          </div>
+
+          <div class="step is-current" role="listitem" id="currentStep">
+            <div class="avatar" aria-hidden="true">
+              АК
+              <span class="avatar-dot dot-red dot-pulse" id="currentStepDot"></span>
+            </div>
+            <div class="step-body">
+              <div class="step-role">Аккаунт</div>
+              <div class="step-desc" id="currentStepDesc">Ждёт вашего согласования</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Результат -->
+      <section class="card" aria-labelledby="result-heading">
+        <h2 class="section-heading" id="result-heading">Результат</h2>
+        <div class="post-preview">
+          <div class="post-lead">Итоги квартала: что получилось</div>
+          <p class="post-body" id="postBody">
+            Команда закрыла три спринта, два из них — раньше срока. Запустили новый онбординг, он уже даёт +12% к активации, а общий рост выручки составил +18% к прошлому кварталу.
+          </p>
+          <p class="post-extra" id="postExtra">
+            Следующий фокус — скорость релизов и автоматизация рутины. Подробный разбор метрик и планы на Q4 выложим в канале на следующей неделе.
+          </p>
+          <button class="expand-btn" type="button" id="expandBtn" aria-expanded="false" aria-controls="postExtra">
+            <span id="expandLabel">Показать полностью</span>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <polyline points="6 9 12 15 18 9"></polyline>
+            </svg>
+          </button>
+        </div>
+      </section>
+
+      <!-- Проверка качества -->
+      <section class="card" aria-labelledby="quality-heading">
+        <h2 class="section-heading" id="quality-heading">Проверка качества</h2>
+        <div class="quality-grid">
+          <div class="metric-box">
+            <div class="metric-label">Оригинальность</div>
+            <div class="metric-value">96%</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Факты сверены</div>
+            <div class="metric-value">12/12</div>
+          </div>
+          <div class="metric-box">
+            <div class="metric-label">Источники</div>
+            <div class="metric-value link-tone">3 ссылки</div>
+          </div>
+        </div>
+        <div class="warning-row" role="note">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"></path>
+            <line x1="12" y1="9" x2="12" y2="13"></line>
+            <line x1="12" y1="17" x2="12.01" y2="17"></line>
+          </svg>
+          <span>Цифра роста +18% — сверена с отчётом клиента</span>
+        </div>
+      </section>
+
+      <!-- Cost row -->
+      <div class="cost-row">
+        <span class="cost-left">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="9"></circle>
+            <path d="M14.5 9.5a2.5 2.5 0 0 0-5 0c0 2 5 2 5 4a2.5 2.5 0 0 1-5 0"></path>
+            <line x1="12" y1="6.5" x2="12" y2="7.5"></line>
+            <line x1="12" y1="16.5" x2="12" y2="17.5"></line>
+          </svg>
+          Потрачено
+        </span>
+        <span class="cost-value">3 840 токенов ≈ $0.42</span>
+      </div>
+    </main>
+
+    <!-- Sticky Bottom Action Bar -->
+    <footer class="sticky-bar">
+      <button class="btn btn-primary" type="button" id="approveBtn">Согласовать и отправить</button>
+      <button class="btn btn-secondary" type="button" id="reviseBtn">Вернуть на правки</button>
+    </footer>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </div>
+
+  <script>
+    (function () {
+      const expandBtn = document.getElementById('expandBtn');
+      const expandLabel = document.getElementById('expandLabel');
+      const postBody = document.getElementById('postBody');
+      const approveBtn = document.getElementById('approveBtn');
+      const reviseBtn = document.getElementById('reviseBtn');
+      const toast = document.getElementById('toast');
+      const statusChip = document.getElementById('statusChip');
+      const statusText = document.getElementById('statusText');
+      const currentStepDot = document.getElementById('currentStepDot');
+      const currentStepDesc = document.getElementById('currentStepDesc');
+
+      let toastTimer = null;
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add('visible');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(function () {
+          toast.classList.remove('visible');
+        }, 2800);
+      }
+
+      if (expandBtn) {
+        expandBtn.addEventListener('click', function () {
+          const isExpanded = postBody.classList.toggle('expanded');
+          expandBtn.setAttribute('aria-expanded', String(isExpanded));
+          expandLabel.textContent = isExpanded ? 'Свернуть' : 'Показать полностью';
+        });
+      }
+
+      if (approveBtn) {
+        approveBtn.addEventListener('click', function () {
+          statusText.textContent = 'Отправлено';
+          statusChip.style.background = 'rgba(91, 201, 106, 0.14)';
+          statusChip.style.borderColor = 'rgba(91, 201, 106, 0.34)';
+          statusChip.style.color = '#8ae096';
+          const chipDot = statusChip.querySelector('.status-dot');
+          if (chipDot) {
+            chipDot.className = 'status-dot dot-green';
+          }
+          currentStepDot.className = 'avatar-dot dot-green';
+          currentStepDesc.textContent = 'Пост согласован и отправлен в канал';
+          currentStepDesc.style.color = '#8ae096';
+          showToast('Пост согласован и отправлен в Telegram-канал Redberry');
+        });
+      }
+
+      if (reviseBtn) {
+        reviseBtn.addEventListener('click', function () {
+          showToast('Задача возвращена редактору на правки');
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

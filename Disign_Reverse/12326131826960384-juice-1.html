@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>AI Staff Agency — Клиенты</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg-start: #080609;
+      --bg-end: #290c23;
+      --surface-card: rgba(21, 14, 26, 0.72);
+      --surface-input: rgba(33, 23, 38, 0.72);
+      --surface-chip: rgba(33, 23, 38, 0.85);
+      --border-card: #362439;
+      --border-hover: #7852cc;
+
+      --accent: #7546f6;
+      --accent-soft: #7852cc;
+      --accent-track: #5b4296;
+      --avatar-bg: #c4b5fd;
+      --avatar-ink: #4c1d95;
+
+      --ink: #ffffff;
+      --ink-muted: #928995;
+      --ink-subtle: #837b87;
+
+      --dot-green: #4ade80;
+      --dot-red: #f87171;
+      --dot-amber: #fbbf24;
+      --dot-grey: #6b7280;
+
+      --nav-bg: #ffffff;
+      --nav-inactive: #837b87;
+      --nav-active: #7546f6;
+
+      --radius-card: 20px;
+      --radius-pill: 20px;
+      --radius-input: 14px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      min-height: 100%;
+      background: linear-gradient(125deg, var(--bg-start) 0%, var(--bg-end) 100%) fixed;
+      color: var(--ink);
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      text-rendering: optimizeLegibility;
+    }
+
+    body {
+      display: flex;
+      justify-content: center;
+    }
+
+    .app {
+      width: 100%;
+      max-width: 390px;
+      min-height: 100dvh;
+      min-height: 844px;
+      padding: 54px 16px 96px;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* Header */
+    .header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      opacity: 0;
+      transform: translateY(6px);
+      animation: fadeUp 380ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .title-group {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+    }
+
+    .screen-title {
+      font-family: 'Newsreader', Georgia, serif;
+      font-size: 32px;
+      line-height: 1.15;
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .new-client-btn {
+      min-height: 44px;
+      padding: 0 14px;
+      border-radius: 14px;
+      border: 1px solid rgba(117, 70, 246, 0.45);
+      background: rgba(117, 70, 246, 0.16);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 13px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: background 160ms ease, border-color 160ms ease, transform 120ms ease;
+      white-space: nowrap;
+    }
+
+    .new-client-btn:hover {
+      background: rgba(117, 70, 246, 0.28);
+      border-color: var(--accent);
+    }
+
+    .new-client-btn:active {
+      transform: scale(0.96);
+    }
+
+    .new-client-btn .plus {
+      color: var(--accent);
+      font-size: 17px;
+      line-height: 1;
+      font-weight: 500;
+    }
+
+    /* Search */
+    .search-wrap {
+      position: relative;
+      margin-bottom: 18px;
+      opacity: 0;
+      transform: translateY(6px);
+      animation: fadeUp 400ms cubic-bezier(0.22, 1, 0.36, 1) 80ms forwards;
+    }
+
+    .search-icon {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 18px;
+      height: 18px;
+      color: var(--ink-subtle);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 44px;
+      padding: 0 16px 0 44px;
+      border-radius: var(--radius-input);
+      border: 1px solid transparent;
+      background: var(--surface-input);
+      color: var(--ink);
+      font-family: inherit;
+      font-size: 15px;
+      font-weight: 400;
+      outline: none;
+      transition: background 160ms ease, border-color 160ms ease;
+    }
+
+    .search-input::placeholder {
+      color: #857c89;
+    }
+
+    .search-input:focus {
+      background: rgba(42, 29, 49, 0.88);
+      border-color: rgba(120, 82, 204, 0.55);
+    }
+
+    /* Client cards */
+    .clients-list {
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      flex: 1;
+    }
+
+    .client-card {
+      background: var(--surface-card);
+      border: 1px solid var(--border-card);
+      border-radius: var(--radius-card);
+      padding: 18px 16px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      cursor: pointer;
+      transition: border-color 180ms ease, transform 180ms ease;
+      opacity: 0;
+      transform: translateY(12px);
+      animation: fadeUp 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+    }
+
+    .client-card:nth-child(1) { animation-delay: 160ms; }
+    .client-card:nth-child(2) { animation-delay: 240ms; }
+    .client-card:nth-child(3) { animation-delay: 320ms; }
+
+    .client-card:hover {
+      border-color: var(--border-hover);
+      transform: translateY(-2px);
+    }
+
+    .client-card:active {
+      transform: translateY(0);
+    }
+
+    .client-card.hidden {
+      display: none;
+    }
+
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .client-identity {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      min-width: 0;
+    }
+
+    .logo-circle {
+      width: 36px;
+      height: 36px;
+      border-radius: 50%;
+      background: linear-gradient(135deg, var(--accent) 0%, #5b32c9 100%);
+      color: var(--ink);
+      font-size: 16px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+      letter-spacing: -0.02em;
+    }
+
+    .client-name {
+      font-size: 17px;
+      line-height: 1.25;
+      font-weight: 600;
+      letter-spacing: -0.02em;
+      color: var(--ink);
+    }
+
+    .topic-pill {
+      padding: 5px 10px;
+      border-radius: var(--radius-pill);
+      background: var(--accent-soft);
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+      line-height: 1;
+      flex-shrink: 0;
+    }
+
+    /* Status row */
+    .status-row {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+    }
+
+    .status-item {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+
+    .status-item.muted {
+      color: var(--ink-muted);
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      flex-shrink: 0;
+    }
+
+    .dot-green { background: var(--dot-green); }
+    .dot-red { background: var(--dot-red); }
+    .dot-amber { background: var(--dot-amber); }
+    .dot-grey { background: var(--dot-grey); }
+
+    .red-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 9px;
+      border-radius: 999px;
+      background: rgba(248, 113, 113, 0.16);
+      border: 1px solid rgba(248, 113, 113, 0.35);
+      color: #fca5a5;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1;
+    }
+
+    /* Assignees & activity */
+    .meta-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .assignees {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+
+    .avatar-stack {
+      display: flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+
+    .avatar {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      background: var(--avatar-bg);
+      color: var(--avatar-ink);
+      font-size: 10.5px;
+      font-weight: 700;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      border: 1.5px solid #19101f;
+    }
+
+    .avatar + .avatar {
+      margin-left: -7px;
+    }
+
+    .assignee-roles {
+      font-size: 12px;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .activity-line {
+      font-size: 12.5px;
+      color: #b7aebc;
+      line-height: 1.35;
+    }
+
+    /* Progress bar */
+    .progress-block {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+
+    .progress-track {
+      flex: 1;
+      height: 5px;
+      border-radius: 999px;
+      background: var(--accent-track);
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0;
+      border-radius: 999px;
+      background: var(--accent-soft);
+      transition: width 650ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .progress-val {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      min-width: 30px;
+      text-align: right;
+    }
+
+    /* Dossier chip */
+    .card-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 2px;
+    }
+
+    .dossier-chip {
+      min-height: 32px;
+      padding: 6px 11px;
+      border-radius: 10px;
+      background: var(--surface-chip);
+      border: 1px solid rgba(120, 82, 204, 0.28);
+      color: #d6cee0;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 500;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+      transition: border-color 150ms ease, background 150ms ease;
+    }
+
+    .dossier-chip:hover {
+      border-color: var(--accent-soft);
+      background: rgba(117, 70, 246, 0.18);
+    }
+
+    .dossier-chip svg {
+      width: 14px;
+      height: 14px;
+      color: var(--accent-soft);
+      flex-shrink: 0;
+    }
+
+    .empty-state {
+      display: none;
+      text-align: center;
+      padding: 40px 16px;
+      color: var(--ink-muted);
+      font-size: 14px;
+    }
+
+    .empty-state.visible {
+      display: block;
+    }
+
+    /* Bottom Tab Bar */
+    .tab-bar {
+      position: fixed;
+      bottom: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 100%;
+      max-width: 390px;
+      background: var(--nav-bg);
+      border-radius: 14px 14px 0 0;
+      padding: 6px 8px calc(8px + env(safe-area-inset-bottom, 0px));
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 2px;
+      z-index: 20;
+    }
+
+    .tab-item {
+      min-height: 48px;
+      border: none;
+      background: transparent;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 3px;
+      cursor: pointer;
+      color: var(--nav-inactive);
+      font-family: inherit;
+      padding: 4px 2px;
+      transition: color 150ms ease;
+    }
+
+    .tab-item:hover:not(.active) {
+      color: #000000;
+    }
+
+    .tab-item.active {
+      color: var(--nav-active);
+    }
+
+    .tab-item svg {
+      width: 24px;
+      height: 24px;
+    }
+
+    .tab-label {
+      font-size: 10px;
+      font-weight: 500;
+      line-height: 1.1;
+      letter-spacing: -0.01em;
+    }
+
+    .tab-item.active .tab-label {
+      font-weight: 600;
+    }
+
+    /* Toast feedback */
+    .toast {
+      position: fixed;
+      bottom: 80px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: rgba(21, 14, 26, 0.94);
+      border: 1px solid var(--accent-soft);
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 500;
+      padding: 10px 16px;
+      border-radius: 12px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 200ms ease, transform 200ms ease;
+      z-index: 30;
+      white-space: nowrap;
+    }
+
+    .toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    @keyframes fadeUp {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .header, .search-wrap, .client-card {
+        opacity: 1;
+        transform: none;
+        animation: none;
+      }
+      .progress-fill {
+        transition: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <header class="header">
+      <div class="title-group">
+        <h1 class="screen-title">Клиенты</h1>
+      </div>
+      <button type="button" class="new-client-btn" id="newClientBtn" aria-label="Добавить нового клиента">
+        <span class="plus">+</span>
+        <span>Новый клиент</span>
+      </button>
+    </header>
+
+    <div class="search-wrap">
+      <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="11" cy="11" r="7" />
+        <line x1="20" y1="20" x2="16.2" y2="16.2" />
+      </svg>
+      <input
+        type="search"
+        class="search-input"
+        id="searchInput"
+        placeholder="Найти клиента"
+        aria-label="Найти клиента"
+        autocomplete="off"
+      />
+    </div>
+
+    <section class="clients-list" id="clientsList" aria-label="Список клиентов">
+      <!-- Redberry -->
+      <article class="client-card" data-search="redberry #redberry пост q3 менеджер копирайтер" tabindex="0">
+        <div class="card-top">
+          <div class="client-identity">
+            <div class="logo-circle" aria-hidden="true">R</div>
+            <h2 class="client-name">Redberry</h2>
+          </div>
+          <span class="topic-pill">#redberry</span>
+        </div>
+
+        <div class="status-row">
+          <span class="status-item">
+            <span class="dot dot-green" aria-hidden="true"></span>
+            4 открытые задачи
+          </span>
+          <span class="red-badge">
+            <span class="dot dot-red" aria-hidden="true"></span>
+            3 ждут вас
+          </span>
+        </div>
+
+        <div class="meta-row">
+          <div class="assignees">
+            <div class="avatar-stack" aria-hidden="true">
+              <span class="avatar">М</span>
+              <span class="avatar">К</span>
+            </div>
+            <span class="assignee-roles">Менеджер · Копирайтер</span>
+          </div>
+        </div>
+
+        <div class="activity-line">Пост Q3 · 10 мин назад</div>
+
+        <div class="progress-block" aria-label="Прогресс 62 процента">
+          <div class="progress-track">
+            <div class="progress-fill" data-progress="62" style="width: 62%;"></div>
+          </div>
+          <span class="progress-val">62%</span>
+        </div>
+
+        <div class="card-footer">
+          <button type="button" class="dossier-chip" data-client="Redberry">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 3 14 8 19 8" />
+            </svg>
+            Брендбук · Тон · Файлы
+          </button>
+        </div>
+      </article>
+
+      <!-- Kinetix -->
+      <article class="client-card" data-search="kinetix #kinetix анализ конкурентов аналитик готово" tabindex="0">
+        <div class="card-top">
+          <div class="client-identity">
+            <div class="logo-circle" aria-hidden="true">K</div>
+            <h2 class="client-name">Kinetix</h2>
+          </div>
+          <span class="topic-pill">#kinetix</span>
+        </div>
+
+        <div class="status-row">
+          <span class="status-item">
+            <span class="dot dot-green" aria-hidden="true"></span>
+            2 задачи
+          </span>
+          <span class="status-item muted">
+            <span class="dot dot-grey" aria-hidden="true"></span>
+            0 ждут
+          </span>
+        </div>
+
+        <div class="meta-row">
+          <div class="assignees">
+            <div class="avatar-stack" aria-hidden="true">
+              <span class="avatar">А</span>
+            </div>
+            <span class="assignee-roles">Аналитик</span>
+          </div>
+        </div>
+
+        <div class="activity-line">Анализ конкурентов · готово</div>
+
+        <div class="card-footer">
+          <button type="button" class="dossier-chip" data-client="Kinetix">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 3 14 8 19 8" />
+            </svg>
+            Брендбук · Тон · Файлы
+          </button>
+        </div>
+      </article>
+
+      <!-- Lumen -->
+      <article class="client-card" data-search="lumen #lumen лендинг копирайтер редактор в работе" tabindex="0">
+        <div class="card-top">
+          <div class="client-identity">
+            <div class="logo-circle" aria-hidden="true">L</div>
+            <h2 class="client-name">Lumen</h2>
+          </div>
+          <span class="topic-pill">#lumen</span>
+        </div>
+
+        <div class="status-row">
+          <span class="status-item">
+            <span class="dot dot-amber" aria-hidden="true"></span>
+            3 задачи
+          </span>
+        </div>
+
+        <div class="meta-row">
+          <div class="assignees">
+            <div class="avatar-stack" aria-hidden="true">
+              <span class="avatar">К</span>
+              <span class="avatar">Р</span>
+            </div>
+            <span class="assignee-roles">Копирайтер · Редактор</span>
+          </div>
+        </div>
+
+        <div class="activity-line">Лендинг · в работе</div>
+
+        <div class="card-footer">
+          <button type="button" class="dossier-chip" data-client="Lumen">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+              <polyline points="14 3 14 8 19 8" />
+            </svg>
+            Брендбук · Тон · Файлы
+          </button>
+        </div>
+      </article>
+
+      <div class="empty-state" id="emptyState">Клиенты не найдены</div>
+    </section>
+
+    <nav class="tab-bar" aria-label="Основная навигация">
+      <button type="button" class="tab-item active" aria-current="page">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5L12 3l9 7.5" />
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" />
+        </svg>
+        <span class="tab-label">Главная</span>
+      </button>
+
+      <button type="button" class="tab-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="9" cy="8" r="3.5" />
+          <path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6" />
+          <circle cx="17" cy="9" r="2.5" />
+          <path d="M17 14.5c2.2 0 4 1.8 4 4" />
+        </svg>
+        <span class="tab-label">Клиенты</span>
+      </button>
+
+      <button type="button" class="tab-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M12 3l2.2 6.8L21 12l-6.8 2.2L12 21l-2.2-6.8L3 12l6.8-2.2z" />
+        </svg>
+        <span class="tab-label">AI Staff</span>
+      </button>
+
+      <button type="button" class="tab-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 3 14 8 19 8" />
+          <line x1="9" y1="13" x2="15" y2="13" />
+          <line x1="9" y1="17" x2="13" y2="17" />
+        </svg>
+        <span class="tab-label">Задания</span>
+      </button>
+
+      <button type="button" class="tab-item">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="4" y="4" width="16" height="16" rx="3" />
+          <line x1="8" y1="15" x2="8" y2="11" />
+          <line x1="12" y1="15" x2="12" y2="8" />
+          <line x1="16" y1="15" x2="16" y2="12" />
+        </svg>
+        <span class="tab-label">Отчеты</span>
+      </button>
+    </nav>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script>
+    (function () {
+      const searchInput = document.getElementById('searchInput');
+      const cards = Array.from(document.querySelectorAll('.client-card'));
+      const emptyState = document.getElementById('emptyState');
+      const toast = document.getElementById('toast');
+      let toastTimer;
+
+      function showToast(message) {
+        toast.textContent = message;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 2200);
+      }
+
+      // Animate progress bar smoothly on load
+      const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      if (!reducedMotion) {
+        document.querySelectorAll('.progress-fill').forEach((bar) => {
+          const target = bar.getAttribute('data-progress');
+          bar.style.width = '0%';
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              bar.style.width = target + '%';
+            }, 320);
+          });
+        });
+      }
+
+      // Live search
+      searchInput.addEventListener('input', (e) => {
+        const q = e.target.value.trim().toLowerCase();
+        let visibleCount = 0;
+        cards.forEach((card) => {
+          const match = !q || card.dataset.search.includes(q);
+          card.classList.toggle('hidden', !match);
+          if (match) visibleCount++;
+        });
+        emptyState.classList.toggle('visible', visibleCount === 0);
+      });
+
+      // Interactive feedback
+      document.getElementById('newClientBtn').addEventListener('click', () => {
+        showToast('Создание топика нового клиента…');
+      });
+
+      document.querySelectorAll('.dossier-chip').forEach((chip) => {
+        chip.addEventListener('click', (e) => {
+          e.stopPropagation();
+          showToast('Досье ' + chip.dataset.client + ': Брендбук · Тон · Файлы');
+        });
+      });
+
+      cards.forEach((card) => {
+        card.addEventListener('click', () => {
+          const topic = card.querySelector('.topic-pill').textContent;
+          showToast('Переход в топик ' + topic);
+        });
+      });
+
+      document.querySelectorAll('.tab-item').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          document.querySelectorAll('.tab-item').forEach((t) => {
+            t.classList.remove('active');
+            t.removeAttribute('aria-current');
+          });
+          tab.classList.add('active');
+          tab.setAttribute('aria-current', 'page');
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

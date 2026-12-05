@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang='ru'><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'><title>Нейро-армия — срез проекта 0.7.9</title>
+<style>
+:root{--bg:#f8f8fa;--card:#fff;--line:#e5e5ea;--text:#1c1c1e;--muted:#6e6e73;--acc:#2481CC;--acc2:#e8f1fa;--warn:#e8a317;--okbg:#e6f4ea;--ok:#1e7e34;--warnbg:#fdf3dc;--warnt:#9a6700}
+html[data-theme=dark]{--bg:#0f1115;--card:#181b21;--line:#2a2e36;--text:#f2f2f7;--muted:#9a9aa1;--acc2:#16283a;--okbg:#173322;--ok:#6fd18b;--warnbg:#3a2e10;--warnt:#f0c55a}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,'Segoe UI',Inter,Roboto,sans-serif;transition:background .3s,color .3s}
+.wrap{max-width:1120px;margin:0 auto;padding:24px 16px 64px}
+header.top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+header.top .wrap{padding:10px 16px;display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.brand{font-weight:700}.brand small{color:var(--muted);font-weight:400;margin-left:8px}
+nav{display:flex;gap:4px;flex-wrap:wrap;margin-left:auto}nav a{color:var(--muted);text-decoration:none;padding:6px 10px;border-radius:10px;font-size:13px}nav a:hover{background:var(--acc2);color:var(--acc)}
+.btn{border:1px solid var(--line);background:var(--card);color:var(--text);border-radius:10px;padding:6px 12px;font-size:13px;cursor:pointer}.btn.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+h1{font-size:32px;margin:10px 0 6px;letter-spacing:-.02em}h2{font-size:21px;margin:44px 0 12px}h4{margin:0 0 8px}
+.sub{color:var(--muted);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.grid{display:grid;gap:12px}.g4{grid-template-columns:repeat(auto-fit,minmax(210px,1fr))}.g2{grid-template-columns:repeat(auto-fit,minmax(330px,1fr))}.g3{grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.kpi b{display:block;font-size:32px;letter-spacing:-.02em;line-height:1.2}.kpi span{color:var(--muted);font-size:13px}
+.pill{display:inline-block;padding:2px 9px;border-radius:999px;font-size:12px;background:var(--acc2);color:var(--acc)}.pill.ok{background:var(--okbg);color:var(--ok)}.pill.warn{background:var(--warnbg);color:var(--warnt)}
+.bars{display:flex;align-items:flex-end;gap:14px;height:210px;padding-top:10px;border-bottom:1px solid var(--line);margin-top:10px}
+.bar{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+.bar i{display:block;width:100%;max-width:70px;height:0;background:var(--acc);border-radius:10px 10px 4px 4px;transition:height .7s cubic-bezier(.2,.8,.2,1)}
+.bar em{font-style:normal;font-weight:600;margin-bottom:4px}
+.lbls{display:flex;gap:14px}.lbls span{flex:1;text-align:center;font-size:12px;color:var(--muted);padding-top:6px}
+.hrow{margin:12px 0}.hrow .t{display:flex;justify-content:space-between;gap:8px;font-size:13px}
+.track{height:10px;background:var(--acc2);border-radius:99px;position:relative;margin-top:5px}
+.track i{display:block;height:100%;width:0;background:var(--acc);border-radius:99px;transition:width 1.1s cubic-bezier(.2,.8,.2,1)}
+.track .lim{position:absolute;top:-4px;bottom:-4px;width:2px;background:var(--text);opacity:.55}
+.legend div{display:flex;align-items:center;gap:8px;font-size:13px;margin:5px 0}.dot{width:10px;height:10px;border-radius:3px;display:inline-block}
+.emp{cursor:pointer;transition:transform .15s,border-color .15s}.emp:hover{transform:translateY(-2px);border-color:var(--acc)}.emp .more{display:none;color:var(--muted);font-size:13px;margin-top:8px}.emp.open .more{display:block}.emp .h{font-size:12px;color:var(--acc)}
+.tl{border-left:2px solid var(--line);margin-left:6px;padding-left:18px}.tl div{position:relative;margin:0 0 12px}.tl div:before{content:'';position:absolute;left:-26px;top:6px;width:12px;height:12px;border-radius:50%;background:var(--card);border:2px solid var(--acc)}.tl b{color:var(--acc)}
+ul{padding-left:18px;margin:6px 0}li{margin:4px 0}
+.reveal{opacity:0;transform:translateY(12px);transition:opacity .6s,transform .6s}.reveal.in{opacity:1;transform:none}
+footer{color:var(--muted);font-size:12px;margin-top:36px}
+@media print{header.top{position:static}.reveal{opacity:1;transform:none}}
+</style></head>
+<body>
+<header class='top'><div class='wrap'><span class='brand'>Нейро-армия<small>срез 0.7.9:3258041 · 05.12.2026</small></span><nav><a href='#kpi'>Итог</a><a href='#quality'>Качество</a><a href='#tokens'>Токены</a><a href='#staff'>Штат</a><a href='#product'>Продукт</a><a href='#infra'>Инфраструктура</a><a href='#road'>Дальше</a></nav><button class='btn' id='theme'>Тёмная / светлая</button></div></header>
+<main class='wrap'>
+
+<section id='kpi' class='reveal'>
+<span class='pill'>ИИ-штат агентства · прод FirstVDS</span>
+<h1>Бесплатный штат прошёл порог качества</h1>
+<p class='sub'>4 бота-сотрудника в супергруппе с темами (тема = клиент), пульт пользователя и админка владельца, двухъярусный LLM-резолвер. Все цифры взяты из проверенных прогонов и данных прода на 05.12.2026.</p>
+<div class='grid g4'>
+<div class='card kpi'><b data-count='4.95' data-dec='2'>0</b><span>качество B1–B4 из 5.0 · цель 4.9</span></div>
+<div class='card kpi'><b data-count='98'>0</b><span>тестов зелёные: 84 backend + 14 UI</span></div>
+<div class='card kpi'><b data-count='200' data-suf='M'>0</b><span>токенов в пакете positionapi</span></div>
+<div class='card kpi'><b data-count='6' data-suf=' / 6'>0</b><span>проверок входа verify-auth на проде</span></div>
+</div>
+</section>
+
+<section id='quality' class='reveal'>
+<h2>Качество сотрудников</h2>
+<div class='grid g2'>
+<div class='card'><div style='display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap'><b>Оценка по задачам эталона</b><div id='qtabs'><button class='btn' data-k='baseline'>baseline</button> <button class='btn' data-k='iter1'>итерация 1</button> <button class='btn on' data-k='iter2'>итерация 2</button></div></div>
+<div class='bars' id='qbars'></div><div class='lbls'><span>B1 /analyze</span><span>B2 /cluster</span><span>B3 /brief</span><span>B4 /goal</span></div>
+<p class='sub' id='qavg'></p></div>
+<div class='card'><b>Средний балл по итерациям</b><svg id='qline' viewBox='0 0 320 175' width='100%' height='210'></svg><p class='sub'>Шкала 4.7–5.0. В последнем прогоне «Факты» = 5 во всех задачах, ни одна задача не ниже 4.5.</p></div>
+<div class='card'><b>Время ответа и лимиты эталона</b><div id='dur'></div><p class='sub'>Вертикальная черта — лимит. Превышение у /brief считается дефектом скорости, а не качества.</p></div>
+<div class='card'><b>Что подняло балл</b><ul><li>SEO-аналитик: ответ 750 → 1100 токенов, фактчек по фактам страницы</li><li>Скилл seo-audit: каждое действие опирается на находку</li><li>/goal: резюме 600 → 900 токенов, фактчек сверяется с разбором страницы</li><li>Сводка /goal в чате показывает сам анализ</li><li>Бенчмарк на отдельной БД, кэш выключен</li></ul><p class='sub'>Расход полного прогона B1–B4: <b data-count='45680'>0</b> токенов.</p></div>
+</div>
+</section>
+
+<section id='tokens' class='reveal'>
+<h2>Токены и лимиты</h2>
+<div class='grid g2'>
+<div class='card'><b>Расход по слотам на проде</b><div style='display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-top:8px'><svg id='donut' viewBox='0 0 120 120' width='170' height='170'></svg><div class='legend' id='leg'></div></div><p class='sub'>Крупнейшие строки usage_log с начала учёта. Рабочие слоты отвечают через claude-sonnet-5, оркестрация — через gpt-5.6-sol.</p></div>
+<div class='card'><b>Стоимость одной команды, токенов</b><div id='cost'></div><p class='sub'>Типичные значения по коду и usage_log. 60 000 в сутки ≈ 3 /goal или 6 /brief.</p></div>
+<div class='card'><b>Бесплатный тариф: лимиты в админке</b><div id='lims'></div><p class='sub'>0 — без лимита. Владелец не ограничен. Лимит проверяется до запуска команды.</p></div>
+<div class='card'><b>Запас пакета и кэш</b><div class='kpi'><b data-count='6.7' data-dec='1' data-suf=' мес'>0</b><span>минимальный запас 200M при полном расходе 30M в месяц</span></div><div class='hrow'><div class='t'><span>Повторы из кэша, 7 дней</span><span>8 из 94 · 8.5%</span></div><div class='track'><i data-w='8.5'></i></div></div><div class='hrow'><div class='t'><span>Повторы из кэша, 24 часа</span><span>2 из 14 · 14.3%</span></div><div class='track'><i data-w='14.3'></i></div></div></div>
+</div>
+</section>
+
+<section id='staff' class='reveal'>
+<h2>Штат</h2><p class='sub'>Нажмите на карточку, чтобы раскрыть.</p>
+<div class='grid g4'>
+<div class='card emp'><span class='h'>orchestration</span><h4>Тимлид</h4><div class='sub'>@NeuroMarketLeadBot · /goal /client /pult</div><div class='more'>Разбивает цель на 1–3 шага, запускает сотрудников цепочкой, собирает резюме с редактурой и фактчеком. B4 — 4.9, 280 с.</div></div>
+<div class='card emp'><span class='h'>writing</span><h4>Брифёр</h4><div class='sub'>@Briefsz_Bot · /brief</div><div class='more'>ТЗ из 6 разделов, 5 заголовков с разными углами, неподтверждённое помечено [подтвердить у клиента]. B3 — 4.9, 158 с.</div></div>
+<div class='card emp'><span class='h'>research</span><h4>SEO-аналитик</h4><div class='sub'>@SeoAna1ystBot · /analyze</div><div class='more'>Цитаты из Title, H1–H6 и meta, проблемы в формате «причина → следствие», 3 действия по приоритету. B1 — 5.0, 25 с.</div></div>
+<div class='card emp'><span class='h'>writing</span><h4>Кластеризатор</h4><div class='sub'>@C1usterBot · /cluster</div><div class='more'>Все входные ключи без потерь, это проверяется программно. Кластеры по интенту, риск каннибализации с причиной. B2 — 5.0, 35 с.</div></div>
+<div class='card emp'><span class='h'>служебный</span><h4>Админ-бот</h4><div class='sub'>@AdmnSet_Bot · кнопка «Управление»</div><div class='more'>Вход в админку только для владельца: Telegram подписывает данные, сервер сверяет ID, коды не нужны. Чужим — 403.</div></div>
+</div>
+</section>
+
+<section id='product' class='reveal'>
+<h2>Продукт: досье, пульт, админка</h2>
+<div class='grid g3'>
+<div class='card'><b>Досье клиента</b><div class='kpi'><b>5 → <span data-count='3'>0</span></b><span>вопросов в онбординге</span></div><ul><li>Одной строкой: /client Название — услуги</li><li>Правка одного поля без повторного опроса</li><li>Сайт, телефон, цены — сразу в примечания</li></ul></div>
+<div class='card'><b>Пульт пользователя</b><p class='sub'>Главная, Сотрудники, Клиенты, Профиль. Без версий, токенов и моделей.</p><div class='hrow'><div class='t'><span>Размер страницы</span><span>255.63 KB · 73.16 KB gzip</span></div><div class='track'><i data-w='73'></i></div></div></div>
+<div class='card'><b>Админка владельца</b><p class='sub'>Обзор, Расход, Модели, Клиенты, Настройки, Диагностика. Проверка прав — на сервере.</p><div class='hrow'><div class='t'><span>Размер страницы</span><span>249.35 KB · 72.47 KB gzip</span></div><div class='track'><i data-w='72'></i></div></div></div>
+</div>
+<h2>Релизы 05.12.2026</h2>
+<div class='tl'>
+<div><b>0.7.0</b> — пульт и админка разделены, отдельные API</div>
+<div><b>0.7.1</b> — порог допуска платных сотрудников, честная метрика кэша</div>
+<div><b>0.7.2</b> — сторож запуска страницы, диагностика кнопки меню</div>
+<div><b>0.7.3</b> — график активности, группировка дублей досье</div>
+<div><b>0.7.4–0.7.5</b> — дизайн-система, минимализм, фикс шапки</div>
+<div><b>0.7.6–0.7.7</b> — скрытый админ-бот, подробная админка</div>
+<div><b>0.7.8</b> — вход в админку без кодов, ASCII-домен для ПК</div>
+<div><b>0.7.9</b> — качество 4.95/5, простое досье, лимиты по токенам</div>
+</div>
+</section>
+
+<section id='infra' class='reveal'>
+<h2>Инфраструктура</h2>
+<div class='grid g3'>
+<div class='card'><b>Сервер</b><ul><li>FirstVDS, Ubuntu 24.04, 1 CPU / 956 МБ</li><li>systemd: MemoryMax 256M, CPUQuota 50%</li><li>Node 24, встроенный SQLite</li></ul></div>
+<div class='card'><b>LLM-каналы</b><ul><li>Основной: positionapi.top, приоритеты 1–4</li><li>Резерв: reformboss, приоритеты 5–6</li><li>Опрос по рейтингу, fallback, замена модели без рестарта</li></ul></div>
+<div class='card'><b>Доступ и сеть</b><ul><li>staff.чекгорит.рф, сертификат до 04.03.2027</li><li>Telegram API через DC4</li><li>Вход: подпись initData, затем session-токен</li></ul></div>
+</div>
+</section>
+
+<section id='road' class='reveal'>
+<h2>Открытые вопросы и дорожная карта</h2>
+<div class='grid g4'>
+<div class='card'><h4><span class='pill warn'>Осталось</span></h4><ul><li>/brief — 158 с при лимите 150 с</li><li>Ключ кэша без модели: после смены модели до 24 ч могут приходить старые ответы</li><li>Одиночный ключ «Брянка» в гео-кластере /goal</li><li>Сессия онбординга без срока жизни</li><li>Тестовые ключи лимитов в боевой БД</li></ul></div>
+<div class='card'><h4><span class='pill'>Следующий шаг</span></h4><ul><li>Живая проверка команд в Telegram</li><li>Модель в ключе кэша</li><li>Черновик досье из темы и /goal</li></ul></div>
+<div class='card'><h4><span class='pill'>0.8 → 1.0</span></h4><ul><li>0.8.0 — Копирайтер, первый платный</li><li>0.9.0 — магазин, только просмотр</li><li>1.0 — Stars: $49 «Команда», $19 за сотрудника</li><li>Валидация: 5 разговоров с агентствами</li></ul></div>
+<div class='card'><h4><span class='pill ok'>Цель</span></h4><div class='kpi'><b>$300</b><span>в месяц: 6 команд × $49</span></div><div class='hrow'><div class='t'><span>Порог качества бесплатного штата</span><span>пройден</span></div><div class='track'><i data-w='100'></i></div></div></div>
+</div>
+<footer>Источники: testing/qbench-baseline-079a.md, qbench-iter1-079b.md, qbench-iter2-079c.md, usage_log прода, CHANGELOG 0.7.0–0.7.9, verify-auth. Выдуманных метрик нет.</footer>
+</section>
+</main>
+<script>
+(function(){
+var root=document.documentElement;
+document.getElementById('theme').onclick=function(){root.dataset.theme=root.dataset.theme==='dark'?'':'dark'};
+function fmt(v,d){return v.toLocaleString('ru-RU',{minimumFractionDigits:d,maximumFractionDigits:d})}
+function svg(tag,attrs,p){var e=document.createElementNS('http://www.w3.org/2000/svg',tag);for(var k in attrs)e.setAttribute(k,attrs[k]);p.appendChild(e);return e}
+
+var Q={baseline:[4.8,4.8,5.0,4.8],iter1:[5.0,4.9,5.0,4.8],iter2:[5.0,5.0,4.9,4.9]};
+var A={baseline:'4,85',iter1:'4,93',iter2:'4,95'};
+var qb=document.getElementById('qbars');
+qb.innerHTML=[0,1,2,3].map(function(){return '<div class=bar><em></em><i></i></div>'}).join('');
+function setQ(k){var v=Q[k];qb.querySelectorAll('.bar').forEach(function(b,i){b.querySelector('em').textContent=fmt(v[i],1);b.querySelector('i').style.height=((v[i]-4)*85+10)+'%'});document.getElementById('qavg').textContent='Средний балл: '+A[k]+' из 5,0';document.querySelectorAll('#qtabs .btn').forEach(function(b){b.classList.toggle('on',b.dataset.k===k)})}
+document.querySelectorAll('#qtabs .btn').forEach(function(b){b.onclick=function(){setQ(b.dataset.k)}});
+
+var L=document.getElementById('qline');
+function yOf(v){return 150-(v-4.7)/0.3*120}
+[4.7,4.8,4.9,5.0].forEach(function(g){var y=yOf(g);svg('line',{x1:30,x2:305,y1:y,y2:y,style:'stroke:var(--line)'},L);svg('text',{x:2,y:y+4,style:'fill:var(--muted);font-size:10px'},L).textContent=fmt(g,1)});
+var P=[[60,'baseline',4.85],[170,'итерация 1',4.93],[280,'итерация 2',4.95]];
+svg('polyline',{points:P.map(function(p){return p[0]+','+yOf(p[2])}).join(' '),style:'fill:none;stroke:var(--acc);stroke-width:3;stroke-linecap:round'},L);
+P.forEach(function(p){var y=yOf(p[2]);svg('circle',{cx:p[0],cy:y,r:5,style:'fill:var(--card);stroke:var(--acc);stroke-width:3'},L);svg('text',{x:p[0],y:y-12,'text-anchor':'middle',style:'fill:var(--text);font-size:12px;font-weight:600'},L).textContent=fmt(p[2],2);svg('text',{x:p[0],y:170,'text-anchor':'middle',style:'fill:var(--muted);font-size:10px'},L).textContent=p[1]});
+
+var D=[['B1 /analyze',25,0],['B2 /cluster',35,180],['B3 /brief',158,150],['B4 /goal',280,300]];
+document.getElementById('dur').innerHTML=D.map(function(r){var over=r[2]&&r[1]>r[2];return '<div class=hrow><div class=t><span>'+r[0]+'</span><span>'+r[1]+' с'+(r[2]?' · лимит '+r[2]+' с':'')+'</span></div><div class=track><i data-w='+(r[1]/320*100).toFixed(1)+(over?' style=background:var(--warn)':'')+'></i>'+(r[2]?'<b class=lim style=left:'+(r[2]/320*100).toFixed(1)+'%></b>':'')+'</div></div>'}).join('');
+
+var S=[['writing',75603,'#2481CC'],['research',72823,'#5aa7e0'],['editing',41336,'#9cc8ee'],['orchestration',29275,'#c9def2']];
+var tot=S.reduce(function(a,s){return a+s[1]},0),C=2*Math.PI*46,acc=0,dn=document.getElementById('donut');
+svg('circle',{cx:60,cy:60,r:46,style:'fill:none;stroke:var(--acc2);stroke-width:16'},dn);
+S.forEach(function(s){var len=s[1]/tot*C;svg('circle',{cx:60,cy:60,r:46,transform:'rotate(-90 60 60)','stroke-dasharray':len+' '+(C-len),'stroke-dashoffset':-acc,style:'fill:none;stroke:'+s[2]+';stroke-width:16'},dn);acc+=len});
+svg('text',{x:60,y:58,'text-anchor':'middle',style:'fill:var(--text);font-size:15px;font-weight:700'},dn).textContent=Math.round(tot/1000)+'k';
+svg('text',{x:60,y:73,'text-anchor':'middle',style:'fill:var(--muted);font-size:9px'},dn).textContent='токенов';
+document.getElementById('leg').innerHTML=S.map(function(s){return '<div><span class=dot style=background:'+s[2]+'></span>'+s[0]+' — '+s[1].toLocaleString('ru-RU')+' · '+Math.round(s[1]/tot*100)+'%</div>'}).join('');
+
+var K=[['/goal',15800],['/brief',9600],['/cluster',2500],['/analyze',2400]];
+document.getElementById('cost').innerHTML=K.map(function(r){return '<div class=hrow><div class=t><span>'+r[0]+'</span><span>≈ '+r[1].toLocaleString('ru-RU')+'</span></div><div class=track><i data-w='+(r[1]/16000*100).toFixed(1)+'></i></div></div>'}).join('');
+
+var M=[['На человека в сутки',60000,''],['На человека в месяц',600000,''],['Агентство в сутки',1500000,''],['Агентство в месяц',30000000,'15% пакета 200M']];
+document.getElementById('lims').innerHTML=M.map(function(r){return '<div class=hrow><div class=t><span>'+r[0]+'</span><b>'+r[1].toLocaleString('ru-RU')+'</b></div>'+(r[2]?'<div class=track><i data-w=15></i></div><div class=sub>'+r[2]+'</div>':'')+'</div>'}).join('');
+
+document.querySelectorAll('.emp').forEach(function(e){e.onclick=function(){e.classList.toggle('open')}});
+
+function count(el){var t=parseFloat(el.dataset.count),d=+(el.dataset.dec||0),s=el.dataset.suf||'',t0=performance.now();function f(n){var p=Math.min(1,(n-t0)/900),e=1-Math.pow(1-p,3);el.textContent=fmt(t*e,d)+s;if(p<1)requestAnimationFrame(f)}requestAnimationFrame(f)}
+var shown=false;
+var io=new IntersectionObserver(function(es){es.forEach(function(e){if(!e.isIntersecting)return;var s=e.target;s.classList.add('in');s.querySelectorAll('[data-count]').forEach(count);s.querySelectorAll('[data-w]').forEach(function(i){i.style.width=i.dataset.w+'%'});if(s.id==='quality'&&!shown){shown=true;setTimeout(function(){setQ('iter2')},150)}io.unobserve(s)})},{threshold:.12});
+document.querySelectorAll('.reveal').forEach(function(s){io.observe(s)});
+})();
+</script>
+</body></html>
