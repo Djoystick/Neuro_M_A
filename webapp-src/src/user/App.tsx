@@ -122,9 +122,10 @@ export function App(props: { authed: boolean }) {
             <section className='hero'>
               <div className='hero-row'>
                 <div>
-                  <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}, <span className='serif-accent'>штат на связи</span></h2>
+                  <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
                   <p className='hint'>Что нужно сделать? Выбери действие — штат сделает остальное.</p>
                   <p className='hero-status'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
+                  <div className='progress-track'><span style={{ width: (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0) + '%' }} /></div>
                 </div>
                 <UsageRing used={used} limit={limit} />
               </div>

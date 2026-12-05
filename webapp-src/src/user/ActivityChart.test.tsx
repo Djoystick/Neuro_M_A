@@ -39,8 +39,9 @@ describe('ActivityChart', () => {
     render(<ActivityChart data={data} />);
     expect(screen.getByText('Активность штата')).toBeTruthy();
     expect(screen.getByText(/7 команд за 7 дн\./)).toBeTruthy();
-    expect(document.querySelector('.activity-svg')).toBeTruthy();
-    expect(document.querySelectorAll('.area-dot').length).toBe(7);
+    expect(document.querySelector('.bar-chart')).toBeTruthy();
+    expect(document.querySelectorAll('.bar-col').length).toBe(7);
+    expect(screen.getByText(/понедельник, 7 декабря — 1 команда, 1 клиент/)).toBeTruthy();
   });
 
   it('пустое состояние не выдумывает активность', () => {
