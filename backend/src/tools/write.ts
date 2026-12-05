@@ -31,15 +31,17 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   if (!canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0)) {
     return "✍️ Копирайтер — платный сотрудник: $19/мес за сотрудника или весь штат в тарифе «Команда» ($49/мес). Оплата подключается в 1.0, пока доступ открыт владельцу проекта и платным аккаунтам из списка. Бесплатный штат работает полностью: Брифёр (/brief), SEO-аналитик (/analyze), Кластеризатор (/cluster) и SMM (/smm).";
   }
-  // Как в /brief: история темы — источник фактов (цена, телефон, сроки из разбора сайта), иначе они уходят в пометки.
-  const history = getThread(ctx)
+  // Как в /brief: недавняя история темы — контекст для текста.
+  const thread = getThread(ctx);
+  const history = thread
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 500)}`)
     .join("\n");
   const prompt0 = buildWritePrompt(arg, history, getClientContext(ctx));
-  // Подтверждённые факты из истории кодом, а не надеждой на модель: в 091a цена «от 2 500 ₽»
-  // и срок «от 30 мин» из разбора B1 модель не взяла и унесла в [подтвердить у клиента].
-  const facts = [...new Set(history.match(/\+7 \(\d{3}\) [\d-]+|от 2 500 ₽|от 30 мин|гаранти\w* от 14 дней/gi) ?? [])];
+  // Подтверждённые факты ищем по ВСЕЙ сохранённой истории темы, а не по окну последних 8:
+  // в 092a разбор B1 с ценой и телефоном оказался вне окна /write, и блок фактов пришёл пустым.
+  const factSource = thread.map((m) => m.text).join("\n");
+  const facts = [...new Set(factSource.match(/\+7 \(\d{3}\) [\d-]+|от 2 500 ₽|от 30 мин|гаранти\w* от 14 дней/gi) ?? [])];
   const prompt = facts.length ? `${prompt0}\n\nПОДТВЕРЖДЁННЫЕ ФАКТЫ ИЗ ИСТОРИИ ТЕМЫ (используй дословно в тексте, НЕ помечай [подтвердить у клиента]):\n${facts.join("\n")}` : prompt0;
   const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 3000, temperature: 0.6 });
   const raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
@@ -48,7 +50,9 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   const checked = opts.skipPasses ? edited : await factcheckPass(edited, "Текст копирайтера /write", prompt);
   // Финальная чистка ПОСЛЕ фактчека и редактора — как в 0.8.8 для /brief и /smm:
   // снятая пометка не должна оставлять обрывок «—.», доли и URL вне материалов чистим повторно.
-  const noEmptyCells = checked.replace(/\|\s*\|/g, "| [подтвердить у клиента] |");
+  // 0.9.4: \s захватывал перевод строки и склеивал строки таблицы (092a). Только пробелы/табы внутри строки,
+  // lookahead — чтобы две пустые ячейки подряд закрывались обе.
+  const noEmptyCells = checked.replace(/\|[ \t]*(?=\|)/g, "| [подтвердить у клиента] ");
   const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(noEmptyCells), prompt), prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
