@@ -1,0 +1,119 @@
+// Внутренний бенчмарк качества B1–B4 (testing/quality-benchmark.md).
+// Изолированная БД через APP_DB_PATH и TTL кэша 0: прогон не трогает прод-данные
+// и не повторяет старые ответы из кэша. Запуск из backend/:
+//   APP_DB_PATH=data/qbench-<label>.db node --env-file=.env src/cli/quality-benchmark.ts <label>
+import "../net.ts";
+
+const label = (process.argv[2] ?? "run").replace(/[^a-zA-Z0-9_-]/g, "-");
+process.env.APP_DB_PATH = process.env.APP_DB_PATH ?? `data/qbench-${label}.db`;
+
+const fs: any = await import("node:fs");
+const { setClient }: any = await import("../clients.ts");
+const { updateSettings }: any = await import("../settings.ts");
+const { runAnalyze }: any = await import("../tools/analyze.ts");
+const { runCluster, findMissingKeys }: any = await import("../tools/cluster.ts");
+const { runBrief }: any = await import("../tools/brief.ts");
+const { runGoal }: any = await import("../tools/goal.ts");
+const { getDb }: any = await import("../db.ts");
+
+updateSettings({ cache: { ttl_hours: 0 } });
+
+const THREAD = 990601;
+setClient(THREAD, {
+  name: "Чек-Горит",
+  business: "выездной автоэлектрик (диагностика, генераторы, стартеры, проводка)",
+  region: "Алчевск и пригород до 35 км (Перевальск, Брянка, Стаханов)",
+  tone: "спокойный деловой, на «вы», конкретика и цены",
+  notes: "Сайт: https://чекгорит.рф",
+});
+
+const BANNED = ["в современном мире", "представьте себе", "важно отметить", "играет ключевую роль", "комплексный подход", "индивидуальный подход", "это не просто"];
+const CLUSTER_INPUT = "ремонт генератора, замена стартера, ремонт проводки автомобиля, автоэлектрик с выездом, компьютерная диагностика двигателя, запуск автомобиля зимой";
+
+function textOf(out: any): string { return typeof out === "string" ? out : String(out?.text ?? ""); }
+function bannedIn(text: string): string[] {
+  // Строки, где штамп только НАЗВАН как запрещённый (раздел «Тон и стиль», список запретов), — не нарушение.
+  // Блок после заголовка «Запрещено:» / «Стоп-слова» до пустой строки или следующего заголовка — это список запретов, а не употребление.
+  const lines: string[] = [];
+  let inBan = false;
+  for (const l of text.split("\n")) {
+    if (/запрещ|стоп-слов|ai-штамп|не используем/i.test(l)) { inBan = true; continue; }
+    if (inBan && (!l.trim() || /^\s*(#|\*\*[^*]+\*\*)/.test(l))) inBan = false;
+    if (!inBan) lines.push(l);
+  }
+  const low = lines.join("\n").toLowerCase();
+  return BANNED.filter((b) => low.includes(b));
+}
+function digitLines(text: string): string[] {
+  // Служебные цифры не являются фактами о клиенте: номера разделов (### 1.), уровни заголовков (H1/H2),
+  // нумерация списков и заголовки бенчмарка. Их ручная сверка не нужна.
+  return text.split("\n")
+    .filter((l) => /\d/.test(l) && !l.includes("подтвердить"))
+    .filter((l) => !/^\s*#{1,4}\s/.test(l) && !/^\*\*H\d/.test(l.trim()) && !/^- H\d:/.test(l.trim()) && !/^## B\d/.test(l))
+    .slice(0, 12);
+}
+
+const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: (t: string) => string[] }> = [
+  {
+    id: "B1", title: "/analyze https://чекгорит.рф", run: () => runAnalyze(THREAD, "https://чекгорит.рф"),
+    check: (t) => [
+      `интент: ${/интент/i.test(t) ? "есть" : "НЕТ"}`,
+      `что работает: ${t.includes("Что работает") ? "есть" : "НЕТ"}`,
+      `что теряет: ${t.includes("Что теряет") ? "есть" : "НЕТ"}`,
+      `действия: ${t.includes("Приоритетные действия") ? "есть" : "НЕТ"}`,
+      `цитат «…»: ${(t.match(/«/g) ?? []).length}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
+  {
+    id: "B2", title: `/cluster ${CLUSTER_INPUT}`, run: () => runCluster(THREAD, CLUSTER_INPUT),
+    check: (t) => {
+      const missing = findMissingKeys(CLUSTER_INPUT, t);
+      return [
+        `потеряно ключей: ${missing.length}${missing.length ? " (" + missing.join(", ") + ")" : ""}`,
+        `колонка каннибализации: ${t.includes("Каннибализация") ? "есть" : "НЕТ"}`,
+        `новых ключей с «+»: ${(t.match(/\+/g) ?? []).length}`,
+        `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+      ];
+    },
+  },
+  {
+    id: "B3", title: "/brief выездная диагностика и ремонт автоэлектрика в Алчевске", run: () => runBrief(THREAD, "выездная диагностика и ремонт автоэлектрика в Алчевске"),
+    check: (t) => {
+      const sections = [1, 2, 3, 4, 5, 6].map((i) => (t.includes(`### ${i}`) ? String(i) : `-${i}`)).join(" ");
+      return [
+        `разделы ###1-6: ${sections}`,
+        `строк с цифрами без пометки: ${digitLines(t).length}`,
+        `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+      ];
+    },
+  },
+  {
+    id: "B4", title: "/goal увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца", run: () => runGoal(THREAD, "увеличить количество звонков с сайта чекгорит.рф в 2 раза за 2 месяца"),
+    check: (t) => [
+      `план: ${t.includes("План:") ? "есть" : "НЕТ"}`,
+      `резюме менеджера: ${t.includes("Резюме менеджера") ? "есть" : "НЕТ"}`,
+      `что показал анализ: ${t.includes("Что показал анализ") ? "есть" : "НЕТ"}`,
+      `план действий: ${t.includes("План действий") ? "есть" : "НЕТ"}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
+];
+
+const parts: string[] = [`# Бенчмарк B1–B4 — ${label}`, "", `Дата: ${new Date().toISOString()}`, `БД: ${process.env.APP_DB_PATH} (изолированная, TTL кэша 0)`, ""];
+for (const task of tasks) {
+  const t0 = Date.now();
+  let text = "";
+  let err = "";
+  try { text = textOf(await task.run()); } catch (e: any) { err = String(e?.message ?? e); }
+  const sec = Math.round((Date.now() - t0) / 1000);
+  const checks = err ? [`ОШИБКА: ${err}`] : task.check(text);
+  console.log(`${task.id} ${sec}с :: ${checks.join(" | ")}`);
+  parts.push(`## ${task.id}. ${task.title} — ${sec} с`, "", `Проверки: ${checks.join("; ")}`, "", "Строки с цифрами без пометки (для ручной сверки фактов):", ...digitLines(text).map((l) => `- ${l.slice(0, 200)}`), "", text, "", "---", "");
+}
+const usage = getDb().prepare("SELECT slot, model, COUNT(*) AS calls, SUM(total_tokens) AS total FROM usage_log GROUP BY slot, model ORDER BY total DESC").all();
+parts.push("## Расход прогона", "", ...usage.map((u: any) => `- ${u.slot} / ${u.model}: ${u.calls} вызовов, ${u.total} токенов`));
+fs.mkdirSync("../testing", { recursive: true });
+const path = `../testing/qbench-${label}.md`;
+fs.writeFileSync(path, parts.join("\n"), "utf8");
+console.log(`QBENCH_DONE ${path}`);

@@ -120,7 +120,10 @@ ${digest}`;
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
       if (task.employee === "cluster") { clusterMarkdown = res; clusterArg = taskArg; }
       digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 2000)).slice(-6000);
-      const trimmed = res.length > 1600 ? res.slice(0, 1600) + "\n…" : res;
+      // В чат — только сам анализ: шапка «Что видно» (Title/H1/Description) уже цитируется в резюме
+      // и съедала лимит строк сводки, обрывая разбор на «Что работает:». Полный текст остаётся в HTML-отчёте.
+      const chatBody = task.employee === "analyze" ? (res.split("**Анализ:**")[1] ?? res).trim() : res;
+      const trimmed = chatBody.length > 1600 ? chatBody.slice(0, 1600) + "\n…" : chatBody;
       chatSections.push(`▫️ ${label}\n${trimmed}`);
     } catch (err) {
       sections.push({ label: `${label} — ⚠️ не выполнено`, markdown: (err as Error).message });
@@ -140,14 +143,16 @@ ${getClientContext(threadId)}
 
 МАТЕРИАЛЫ:
 ${digest}`,
-      { maxTokens: 600, temperature: 0.3 },
+      { maxTokens: 900, temperature: 0.3 },
     );
     // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
     if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(threadId));
-    // Q3: фактчек резюме — только против цели и досье. Материалы цепочки источником
-    // НЕ являются: модель переносит из них собственные неподтверждённые детали
-    // (адрес «ул. Ленина, 71» так и отмылся в резюме как факт).
-    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(threadId)}`);
+    // Q3: фактчек резюме — против цели, досье и ФАКТОВ разбора страницы (секция SEO-аналитика:
+    // Title/H1/Description/текст страницы — это данные сайта, а не выдумка цепочки).
+    // Материалы cluster/brief источником НЕ являются: оттуда модель переносит собственные
+    // неподтверждённые детали, и они обязаны остаться с пометкой [подтвердить у клиента].
+    const analyzeFacts = sections.filter((s) => s.label.includes("SEO-аналитик")).map((s) => s.markdown).join("\n");
+    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(threadId)}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}`);
   } catch {
     executive = "";
   }
