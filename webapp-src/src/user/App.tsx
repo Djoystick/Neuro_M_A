@@ -10,11 +10,14 @@ interface Member { tg_user_id: number; role: string; status: string; first_name?
 interface OnboardingStep { id: string; title: string; done: boolean; hint: string; }
 interface UserDash { name: string; personal: Personal | null; employees_count: number; account?: AccountInfo; accounts?: AccountInfo[]; clients_count?: number; groups?: Array<{ chat_id: number }>; onboarding?: { done: number; total: number; steps: OnboardingStep[] }; }
 interface Emp { id: string; username: string; title: string; does: string; command: string; }
-interface Client { id?: number; account_id?: number; chat_id?: number; thread_id?: number; name: string; business: string; region: string; site?: string; contacts?: string; tone?: string; notes?: string; completeness?: { filled: number; total: number; missing: string[] }; }
+interface StaffRole { id: string; title: string; does: string; command: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: string; }
+interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; }
+interface StaffData { catalog: StaffRole[]; presets: StaffPreset[]; limits: { maxActive: number; maxChain: number }; settings: { preset_id: string; enabled: string[] }; }
+interface Client { id?: number; account_id?: number; chat_id?: number; thread_id?: number; name: string; business: string; region: string; site?: string; contacts?: string; smm_platforms?: string; smm_topics?: string; smm_frequency?: string; tone?: string; notes?: string; completeness?: { filled: number; total: number; missing: string[] }; }
 interface UserSettings { display_name: string; appearance: 'system' | 'light' | 'dark'; language: 'ru' | 'en'; compact_mode: boolean; }
 type Tab = 'home' | 'staff' | 'clients' | 'learn' | 'profile';
-const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, tone: 80, notes: 1000 } as const;
-const EMPTY_CLIENT: Client = { name: '', business: '', region: '', site: '', contacts: '', tone: 'деловой, на «вы»', notes: '' };
+const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, smm_platforms: 120, smm_topics: 240, smm_frequency: 80, tone: 80, notes: 1000 } as const;
+const EMPTY_CLIENT: Client = { name: '', business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '' };
 const roleLabel = (r?: string) => r === 'owner' ? 'Владелец аккаунта' : r === 'viewer' ? 'Наблюдатель' : 'Участник команды';
 
 const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: string }> = [
@@ -22,6 +25,7 @@ const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: str
   { match: /бриф|brief/i, icon: 'pen', grad: 'g2', result: 'Готовое ТЗ копирайтеру: структура, ключи и требования' },
   { match: /seo|аналит|analyze/i, icon: 'search', grad: 'g3', result: 'Разбор конкурента: мета, заголовки и точки роста' },
   { match: /кластер|cluster/i, icon: 'layers', grad: 'g4', result: 'Кластеры ключей по интенту и структура страниц' },
+  { match: /smm|смм|соцсет/i, icon: 'message', grad: 'g2', result: 'Контент-план на 2 недели и готовые посты под площадки клиента' },
 ];
 function empMeta(e: Emp) {
   return EMP_META.find((m) => m.match.test(e.id + ' ' + e.title + ' ' + e.command)) ?? { icon: 'spark' as IconName, grad: 'g1', result: e.does };
@@ -77,6 +81,11 @@ export function App(props: { authed: boolean }) {
   const [clientForm, setClientForm] = useState<Client | null>(null);
   const [savingClient, setSavingClient] = useState(false);
   const [accountInfo, setAccountInfo] = useState<{ account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> } | null>(null);
+  const [staff, setStaff] = useState<StaffData | null>(null);
+  const [staffEnabled, setStaffEnabled] = useState<string[]>([]);
+  const [staffPreset, setStaffPreset] = useState('seo');
+  const [savingStaff, setSavingStaff] = useState(false);
+  const [clientStaffPreset, setClientStaffPreset] = useState('');
   const [toast, setToast] = useState('');
   const [showGoal, setShowGoal] = useState(false);
   const [activity, setActivity] = useState<PersonalActivity | null>(null);
@@ -91,6 +100,7 @@ export function App(props: { authed: boolean }) {
       setClients(c.clients);
       setSettings(s.settings);
       try { setAccountInfo(await getJson('/api/me/account') as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }); } catch { setAccountInfo(null); }
+      try { const st = await getJson('/api/me/staff') as StaffData; setStaff(st); setStaffEnabled(st.settings.enabled); setStaffPreset(st.settings.preset_id); } catch { setStaff(null); }
       try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
     } catch (err) {
       setToast((err as Error).message);
@@ -123,13 +133,13 @@ export function App(props: { authed: boolean }) {
   const saveClient = async () => {
     if (!clientForm || savingClient) return;
     setSavingClient(true);
-    const payload = { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site ?? '', contacts: clientForm.contacts ?? '', tone: clientForm.tone ?? '', notes: clientForm.notes ?? '' };
+    const payload = { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site ?? '', contacts: clientForm.contacts ?? '', smm_platforms: clientForm.smm_platforms ?? '', smm_topics: clientForm.smm_topics ?? '', smm_frequency: clientForm.smm_frequency ?? '', tone: clientForm.tone ?? '', notes: clientForm.notes ?? '' };
     try {
       if (clientForm.id) await putJson('/api/me/clients/' + clientForm.id, payload); else await postJson('/api/me/clients', payload);
       setClientForm(null); setOpenClient(null); setToast('Досье сохранено'); haptic('ok'); await load();
     } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingClient(false); }
   };
-  const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', tone: 'деловой, на «вы»', notes: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
+  const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
   const removeClient = async () => {
     if (!clientForm?.id) return;
     if (!confirm('Удалить клиента «' + clientForm.name + '»? Досье будет удалено безвозвратно.')) return;
@@ -137,6 +147,13 @@ export function App(props: { authed: boolean }) {
   };
   const switchAccount = async (id: number) => { try { await putJson('/api/me/account/active', { account_id: id }); setToast('Аккаунт переключён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
   const toggleMember = async (m: Member) => { try { await putJson('/api/me/account/members/' + m.tg_user_id, { status: m.status === 'disabled' ? 'active' : 'disabled' }); setToast('Участник обновлён'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
+  const applyPreset = (p: StaffPreset) => { haptic('tap'); setStaffPreset(p.id); setStaffEnabled([...p.enabled]); };
+  const toggleStaff = (id: string) => { haptic('tap'); setStaffPreset('custom'); setStaffEnabled((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]); };
+  const saveStaff = async () => { if (!staff || savingStaff) return; setSavingStaff(true); try { await putJson('/api/me/staff', { preset_id: staffPreset, enabled: staffEnabled }); setToast('Состав штата сохранён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingStaff(false); } };
+  const openClientForm = async (c: Client) => { setOpenClient(c); setClientForm({ ...c }); if (c.id) { try { const s = await getJson('/api/me/clients/' + c.id + '/staff') as { settings: { preset_id: string } }; setClientStaffPreset(s.settings.preset_id); } catch { setClientStaffPreset(''); } } };
+  const applyClientPreset = async (presetId: string) => { if (!clientForm?.id || !staff) return; const p = staff.presets.find((x) => x.id === presetId); if (!p) return; setClientStaffPreset(presetId); try { await putJson('/api/me/clients/' + clientForm.id + '/staff', { preset_id: presetId, enabled: p.enabled }); setToast('Состав для клиента сохранён'); haptic('ok'); } catch (err) { setToast((err as Error).message); haptic('error'); } };
+  const staffEstimate = staff ? staff.catalog.filter((r) => staffEnabled.includes(r.id)).reduce((acc, r) => ({ seconds: acc.seconds + r.chain_cost.seconds, tokens: acc.tokens + r.chain_cost.tokens }), { seconds: 0, tokens: 0 }) : { seconds: 0, tokens: 0 };
+  const staffWarnings = staff ? staff.catalog.filter((r) => staffEnabled.includes(r.id)).flatMap((r) => r.requires.filter((req) => !staffEnabled.includes(req)).map((req) => r.title + ' работает по брифу: в цепочку автоматически встанет ' + (staff.catalog.find((x) => x.id === req)?.title ?? req))) : [];
   const dossierField = (label: string, key: keyof typeof DOSSIER_LIMITS, placeholder: string, area = false) => clientForm ? (
     <label className='field' key={key}><span>{label} <em className='counter'>{(clientForm[key] ?? '').length}/{DOSSIER_LIMITS[key]}</em></span>{area ? <textarea value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} /> : <input value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} />}</label>
   ) : null;
@@ -196,6 +213,7 @@ export function App(props: { authed: boolean }) {
           <div>
             <h2>Сотрудники</h2>
             <p className='hint'>Команда, которая делает маркетинг за тебя. Нажми на карточку — покажу, что получишь и с чего начать.</p>
+            {staff ? <div className='learn-card'><b>Состав для /goal</b><p className='hint'>Выбери пресет или собери состав сам: максимум {staff.limits.maxActive} сотрудников в составе, в одной цепочке — до {staff.limits.maxChain} шагов. Выключенный сотрудник в работу не встанет. Редактор и фактчек работают всегда и не выключаются.</p><div className='preset-row'>{staff.presets.map((p) => <button key={p.id} className={'preset-btn' + (staffPreset === p.id ? ' active' : '')} onClick={() => applyPreset(p)}>{p.title}</button>)}</div>{staff.catalog.map((r) => <div className='staff-toggle-row' key={r.id}><span><b>{r.title}</b><small>{r.does}</small><small>~{r.chain_cost.seconds} с · {r.command}{r.available ? '' : ' · скоро'}</small></span><input type='checkbox' aria-label={r.title} checked={staffEnabled.includes(r.id)} disabled={!r.available} onChange={() => toggleStaff(r.id)} /></div>)}<p className='hint'>Активно: {staffEnabled.length} из {staff.limits.maxActive}. Оценка полного прохода цепочки: ~{Math.max(1, Math.round(staffEstimate.seconds / 60))} мин. В одном /goal — до {staff.limits.maxChain} шагов: лишнее менеджер не запустит.</p>{staffWarnings.map((w) => <p className='hint' key={w}>⚠ {w}</p>)}<button className='btn' disabled={savingStaff || staffEnabled.length === 0 || staffEnabled.length > staff.limits.maxActive} onClick={() => void saveStaff()}>{savingStaff ? 'Сохраняю…' : 'Сохранить состав'}</button></div> : null}
             <input className='search' value={query} onChange={(e) => setQuery(e.target.value)} placeholder='Поиск по сотрудникам…' />
             <div className='card-list'>
               {filtered.map((e, i) => {
@@ -231,7 +249,7 @@ export function App(props: { authed: boolean }) {
             {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе — черновик досье появится сам, или добавь клиента кнопкой выше. Группа привязывается командой /bind у Тимлида.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
               <div className='card-list'>
                 {visibleClients.map(({ client: c, count }, i) => (
-                  <button className='emp-row client-row' key={c.id ?? c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); setOpenClient(c); setClientForm({ ...c }); }}>
+                  <button className='emp-row client-row' key={c.id ?? c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); void openClientForm(c); }}>
                     <span className={'staff-avatar g' + ((i % 4) + 1)}>{c.name.slice(0, 1)}</span>
                     <span className='emp-copy'><b>{c.name}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{c.completeness ? <span className='meta-chip'>Досье {c.completeness.filled}/{c.completeness.total}</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
                     <span className='chev'><Icon name='chevron' size={18} /></span>
@@ -252,8 +270,12 @@ export function App(props: { authed: boolean }) {
                   {dossierField('География', 'region', 'Город и радиус, например: Алчевск +35 км')}
                   {dossierField('Сайт', 'site', 'example.ru или https://example.ru')}
                   {dossierField('Контакты', 'contacts', 'Телефон, почта, мессенджер')}
+                  {dossierField('Площадки', 'smm_platforms', 'Telegram, ВК, Reels — где публикуем')}
+                  {dossierField('Рубрики', 'smm_topics', 'Советы, кейсы, разборы ошибок', true)}
+                  {dossierField('Частота постов', 'smm_frequency', 'Например: 3 раза в неделю')}
                   {dossierField('Тон общения', 'tone', 'деловой, на «вы»')}
                   {dossierField('Примечания', 'notes', 'Цены, сроки, ограничения — всё, что штат обязан учитывать', true)}
+                  {clientForm.id && staff ? <label className='field'><span>Состав штата для этого клиента</span><select value={clientStaffPreset} onChange={(e) => void applyClientPreset(e.target.value)}><option value='' disabled>Как у аккаунта</option><option value='custom'>Свой состав</option>{staff.presets.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label> : null}
                   <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
                   <div className='sheet-actions'>
                     <button className='btn' disabled={savingClient || !clientForm.name.trim() || !clientForm.business.trim()} onClick={() => void saveClient()}>{savingClient ? 'Сохраняю…' : 'Сохранить'}</button>
@@ -273,7 +295,7 @@ export function App(props: { authed: boolean }) {
             <div className='learn-card'><b>Твой прогресс: {dash?.onboarding?.done ?? 0}/{dash?.onboarding?.total ?? 5}</b>{(dash?.onboarding?.steps ?? []).map((s) => <div className='learn-step' key={s.id}><span className={s.done ? 'step-dot done' : 'step-dot'}>{s.done ? '✓' : '•'}</span><span><b>{s.title}</b><small>{s.hint}</small></span></div>)}</div>
             <div className='learn-card'><b>Как устроен аккаунт</b><p className='hint'>Аккаунт создаётся сам по твоему Telegram ID при первом входе — регистрация не нужна. Одна группа = один аккаунт: владелец привязывает её командой /bind у Тимлида, остальные участники группы становятся командой этого аккаунта. Клиенты, досье, история и расход видны только внутри аккаунта.</p></div>
             <div className='learn-card'><b>Как работать</b><p className='hint'>1. Создай супергруппу с темами и добавь ботов администраторами. 2. Напиши в группе /bind. 3. Создай тему под клиента — черновик досье появится сам. 4. Заполни досье во вкладке «Клиенты»: название и услуги обязательны, сайт поможет анализу. 5. В теме клиента ставь цели и команды штату.</p></div>
-            <div className='learn-card'><b>Команды штата</b>{['/goal увеличить заявки с сайта', '/brief тема статьи', '/analyze https://конкурент.ru', '/cluster ключ1, ключ2', '/client Название — услуги'].map((c) => <button className='cmd-row' key={c} onClick={() => void copy(c)}><code>{c}</code><Icon name='copy' size={15} /></button>)}</div>
+            <div className='learn-card'><b>Команды штата</b>{['/goal увеличить заявки с сайта', '/brief тема статьи', '/analyze https://конкурент.ru', '/cluster ключ1, ключ2', '/smm контент-план на 2 недели', '/client Название — услуги'].map((c) => <button className='cmd-row' key={c} onClick={() => void copy(c)}><code>{c}</code><Icon name='copy' size={15} /></button>)}</div>
             <div className='learn-card'><b>Досье без боли</b><p className='hint'>Полная форма — во вкладке «Клиенты». Можно сохранить частично и дозаполнить позже. В боте остался быстрый вариант: /client Название — услуги. Опросов из вопросов в чате больше нет.</p></div>
           </div>
         ) : null}

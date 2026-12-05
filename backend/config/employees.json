@@ -8,7 +8,29 @@
       "tools": ["search", "parse", "summarize"],
       "permissions": ["research", "send_report"],
       "budget": { "tokens_per_month": 5000 },
-      "memory": ["client_dossiers", "brand_tones"]
+      "memory": ["client_dossiers", "brand_tones"],
+      "command": "analyze",
+      "requires": [],
+      "conflicts": [],
+      "chain_cost": { "seconds": 60, "tokens": 8000 },
+      "available": true,
+      "tier": "free"
+    },
+    {
+      "id": "smm_1",
+      "role": "SMM-контент",
+      "persona": "Ты — SMM-специалист. Строишь контент-план и посты под площадки клиента: рубрики, хуки, CTA. Опираешься только на досье и переданные материалы, цифры без источника помечаешь [подтвердить].",
+      "slot": "writing",
+      "tools": ["generate", "plan"],
+      "permissions": ["draft"],
+      "budget": { "tokens_per_month": 5000 },
+      "memory": ["client_dossiers", "brand_tones"],
+      "command": "smm",
+      "requires": [],
+      "conflicts": [],
+      "chain_cost": { "seconds": 80, "tokens": 10000 },
+      "available": true,
+      "tier": "free"
     },
     {
       "id": "copywriter_1",

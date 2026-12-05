@@ -375,6 +375,7 @@ export function createBot(def: BotDef, token: string): Bot {
         brief: "ТЗ копирайтеру за минуту",
         analyze: "Разбор конкурента по URL",
         cluster: "Кластеры ключей по интенту",
+        smm: "Контент-план и посты под площадки",
         goal: "Делегировать цель менеджеру",
         client: "Досье: быстрый черновик",
       })[c] ?? c,

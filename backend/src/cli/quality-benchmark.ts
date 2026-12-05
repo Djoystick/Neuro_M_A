@@ -1,4 +1,4 @@
-// Внутренний бенчмарк качества B1–B4 (testing/quality-benchmark.md).
+// Внутренний бенчмарк качества B1–B6 (testing/quality-benchmark.md).
 // Изолированная БД через APP_DB_PATH и TTL кэша 0: прогон не трогает прод-данные
 // и не повторяет старые ответы из кэша. Запуск из backend/:
 //   APP_DB_PATH=data/qbench-<label>.db node --env-file=.env src/cli/quality-benchmark.ts <label>
@@ -14,6 +14,7 @@ const { runAnalyze }: any = await import("../tools/analyze.ts");
 const { runCluster, findMissingKeys }: any = await import("../tools/cluster.ts");
 const { runBrief }: any = await import("../tools/brief.ts");
 const { runGoal }: any = await import("../tools/goal.ts");
+const { runSmm }: any = await import("../tools/smm.ts");
 const { getDb }: any = await import("../db.ts");
 const { ensureOwnedAccount }: any = await import("../accounts.ts");
 const { withUsageContext }: any = await import("../llm.ts");
@@ -28,6 +29,9 @@ setClient(CTX, {
   region: "Алчевск и пригород до 35 км (Перевальск, Брянка, Стаханов)",
   tone: "спокойный деловой, на «вы», конкретика и цены",
   site: "https://чекгорит.рф",
+  smm_platforms: "Telegram, ВК",
+  smm_topics: "советы, кейсы, разборы ошибок",
+  smm_frequency: "3 раза в неделю",
 });
 
 const BANNED = ["в современном мире", "представьте себе", "важно отметить", "играет ключевую роль", "комплексный подход", "индивидуальный подход", "это не просто"];
@@ -101,9 +105,27 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
       `штампы: ${bannedIn(t).join(", ") || "нет"}`,
     ],
   },
+  {
+    id: "B5", title: "/smm контент-план на 2 недели", run: () => runSmm(CTX, "контент-план на 2 недели"),
+    check: (t) => [
+      `контент-план: ${t.includes("Контент-план") ? "есть" : "НЕТ"}`,
+      `готовые посты: ${t.includes("Готовые посты") ? "есть" : "НЕТ"}`,
+      `площадки из досье: ${/Telegram|ВК/.test(t) ? "есть" : "НЕТ"}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
+  {
+    id: "B6", title: "/smm 3 поста про зимний запуск автомобиля", run: () => runSmm(CTX, "3 поста про зимний запуск автомобиля"),
+    check: (t) => [
+      `готовые посты: ${t.includes("Готовые посты") ? "есть" : "НЕТ"}`,
+      `зимний запуск: ${/зим/i.test(t) ? "есть" : "НЕТ"}`,
+      `CTA: ${/CTA|позвонить|написать|сайт/i.test(t) ? "есть" : "НЕТ"}`,
+      `штампы: ${bannedIn(t).join(", ") || "нет"}`,
+    ],
+  },
 ];
 
-const parts: string[] = [`# Бенчмарк B1–B4 — ${label}`, "", `Дата: ${new Date().toISOString()}`, `БД: ${process.env.APP_DB_PATH} (изолированная, TTL кэша 0)`, ""];
+const parts: string[] = [`# Бенчмарк B1–B6 — ${label}`, "", `Дата: ${new Date().toISOString()}`, `БД: ${process.env.APP_DB_PATH} (изолированная, TTL кэша 0)`, ""];
 for (const task of tasks) {
   const t0 = Date.now();
   let text = "";

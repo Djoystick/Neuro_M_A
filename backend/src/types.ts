@@ -22,6 +22,13 @@ export interface Employee {
   permissions: string[];
   budget: { tokens_per_month: number };
   memory: string[];
+  // Гибкие цепочки: исполнитель из COMMANDS, зависимости и конфликты проверяются кодом (staff.ts)
+  command?: string;
+  requires?: string[];
+  conflicts?: string[];
+  chain_cost?: { seconds: number; tokens: number };
+  available?: boolean;
+  tier?: "free" | "paid";
 }
 
 export interface EmployeesConfig {

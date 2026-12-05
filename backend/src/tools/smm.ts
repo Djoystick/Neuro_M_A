@@ -1,0 +1,34 @@
+// SMM-контент (/smm) — виртуальный сотрудник каталога staff.ts, а не отдельный Telegram-бот.
+// Контент-план и готовые посты под площадки клиента из досье; факты — только из досье и материалов цепочки.
+import { chat } from "../llm.ts";
+import { addMsg, type ThreadContext } from "../context.ts";
+import { getClientContext } from "../clients.ts";
+import { loadSkill } from "../skills.ts";
+import { editPass } from "../editor.ts";
+import { factcheckPass } from "../factcheck.ts";
+import { buildReport } from "../format.ts";
+import type { WidgetData } from "../widget.ts";
+import type { CommandResult } from "../router.ts";
+
+const smmSystem = (): string => loadSkill("smm-content") || `Ты — SMM-специалист. Составь контент-план на 2 недели (таблица: дата, площадка, рубрика, тема, формат, CTA) и 3 готовых поста. Опора только на досье клиента; цифры без источника помечай [подтвердить у клиента]. На русском, без воды.`;
+
+export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
+  const arg = topic.trim();
+  const prompt = `${getClientContext(ctx)}${arg ? `Задача: ${arg}` : "Задача: контент-план и первые посты для этого клиента по его досье."}`;
+  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 2000, temperature: 0.6 });
+  const edited = opts.skipPasses ? raw : await editPass(raw, "SMM-контент /smm", getClientContext(ctx));
+  const text = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
+  addMsg(ctx, "bot", text.slice(0, 500));
+  if (opts.skipPasses) return text;
+  const report = buildReport({
+    title: `SMM: ${arg.slice(0, 80) || "контент-план"}`,
+    subtitle: "SMM-контент · Нейро-штат агентства — проверьте и отредактируйте перед публикацией (HITL 0–1)",
+    sections: [{ label: "Контент-план и посты", markdown: text }],
+  });
+  const widgetData: WidgetData = {
+    title: `SMM: ${(arg || "контент-план").slice(0, 90)}`,
+    subtitle: "SMM-контент · Нейро-штат",
+    sections: [{ label: "Контент-план и посты", text: text.slice(0, 1200) }],
+  };
+  return { text, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData };
+}

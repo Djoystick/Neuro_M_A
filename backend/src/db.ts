@@ -58,6 +58,15 @@ export function getDb(): any {
       account_id INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS staff_settings (
+      scope TEXT NOT NULL,
+      account_id INTEGER NOT NULL,
+      client_id INTEGER NOT NULL DEFAULT 0,
+      preset_id TEXT NOT NULL DEFAULT 'seo',
+      enabled_json TEXT NOT NULL DEFAULT '[]',
+      updated_at INTEGER NOT NULL,
+      PRIMARY KEY (scope, account_id, client_id)
+    );
     CREATE TABLE IF NOT EXISTS clients (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       account_id INTEGER NOT NULL,
@@ -68,6 +77,9 @@ export function getDb(): any {
       region TEXT NOT NULL DEFAULT '',
       site TEXT,
       contacts TEXT,
+      smm_platforms TEXT,
+      smm_topics TEXT,
+      smm_frequency TEXT,
       tone TEXT NOT NULL DEFAULT '',
       notes TEXT,
       updated_by INTEGER,
@@ -186,6 +198,9 @@ function migrateAccounts(db: any): void {
   } else {
     addColumn(db, 'clients', 'site', 'site TEXT');
     addColumn(db, 'clients', 'contacts', 'contacts TEXT');
+    addColumn(db, 'clients', 'smm_platforms', 'smm_platforms TEXT');
+    addColumn(db, 'clients', 'smm_topics', 'smm_topics TEXT');
+    addColumn(db, 'clients', 'smm_frequency', 'smm_frequency TEXT');
     addColumn(db, 'clients', 'updated_by', 'updated_by INTEGER');
     addColumn(db, 'clients', 'account_id', 'account_id INTEGER');
     addColumn(db, 'clients', 'chat_id', 'chat_id INTEGER');

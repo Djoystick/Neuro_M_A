@@ -41,11 +41,19 @@ export interface ClientRow {
   region: string;
   site?: string;
   contacts?: string;
+  smm_platforms?: string;
+  smm_topics?: string;
+  smm_frequency?: string;
   updated_at: string;
   tone?: string;
   notes?: string;
   completeness?: { filled: number; total: number; missing: string[] };
 }
+
+export interface StaffRole { id: string; title: string; does: string; command: string; slot: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: "free" | "paid"; }
+export interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; }
+export interface StaffSettings { preset_id: string; enabled: string[]; }
+export interface StaffData { catalog: StaffRole[]; presets: StaffPreset[]; limits: { maxActive: number; maxChain: number }; settings: StaffSettings; }
 
 export interface Employee {
   id: string;

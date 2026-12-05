@@ -11,7 +11,8 @@ function goalLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.goal_per_day);
 }
 import { buildReport, intentStatsFromTable } from "../format.ts";
-import { getClientContext, getClientSite } from "../clients.ts";
+import { getClientContext, getClientSite, getClientByKey } from "../clients.ts";
+import { getAccountStaff, getClientStaff, validatePlan } from "../staff.ts";
 import type { ThreadContext } from "../context.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
@@ -19,10 +20,11 @@ import { factcheckPass } from "../factcheck.ts";
 import type { WidgetData } from "../widget.ts";
 
 const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-штата маркетингового агентства.
-Разбей цель клиента на 1–3 подзадачи для сотрудников. Доступные исполнители:
+Разбей цель клиента на 1–4 подзадачи для сотрудников. Доступные исполнители:
 - brief: ТЗ копирайтеру (arg: тема/товар/услуга)
 - cluster: кластеризация ключей (arg: тема или ключи через запятую)
 - analyze: разбор конкурента (arg: URL — ОБЯЗАТЕЛЬНО первым шагом, если в цели есть URL или домен; без анализа сайта план неполный)
+- smm: контент-план и посты (arg: тема или площадки клиента; используй досье: площадки, рубрики, тон)
 ВАЖНОЕ ПРАВИЛО: цель — это РЕЗУЛЬТАТ («увеличить звонки x2»), а НЕ тема для семантики.
 Аргументы строй вокруг БИЗНЕСА КЛИЕНТА из досье/цели (услуги, товары, гео), а не
 вокруг формулировки цели. Плохо: cluster arg «увеличение звонков с сайта». Хорошо:
@@ -40,6 +42,7 @@ const EMPLOYEE_ALIASES: Record<string, string> = {
   brief: "brief", бриф: "brief", briefер: "brief", копирайтер: "brief", брифёр: "brief",
   cluster: "cluster", кластер: "cluster", кластеризатор: "cluster", ключи: "cluster",
   analyze: "analyze", анализ: "analyze", аналитик: "analyze", seo: "analyze", исследователь: "analyze", ресёрч: "analyze",
+  smm: "smm", смм: "smm", соцсети: "smm", контент: "smm", посты: "smm",
 };
 
 /** Толерантный парсер плана: принимает разные имена полей и синонимы исполнителей. */
@@ -56,7 +59,7 @@ export function parsePlan(text: string): Subtask[] {
         return { employee, arg, why: t.why ? String(t.why) : undefined } as Subtask;
       })
       .filter((t) => t.employee && t.arg && COMMANDS[t.employee])
-      .slice(0, 3);
+      .slice(0, 4);
   } catch {
     return [];
   }
@@ -96,7 +99,20 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   // вставляем сами первым шагом, иначе план снова Кластеризатор → Брифёр.
   const siteInGoal = getClientSite(ctx) ?? extractSites(`${goal} ${getClientContext(ctx)}`)[0];
   if (siteInGoal && !plan.some((p) => p.employee === "analyze")) {
-    plan = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ...plan].slice(0, 3);
+    plan = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ...plan].slice(0, 4);
+  }
+  // Валидатор цепочки: только включённые в состав сотрудники, максимум 4 шага,
+  // зависимости — кодом, а не надеждой на план менеджера.
+  const _client = getClientByKey(ctx);
+  const _enabled = _client?.id ? getClientStaff(ctx.accountId, _client.id).enabled : getAccountStaff(ctx.accountId).enabled;
+  const _checked = validatePlan(plan, _enabled);
+  if (!_checked.ok) console.warn(`[goal] план скорректирован: ${_checked.errors.join("; ")}`);
+  plan = _checked.plan;
+  console.log(`[goal] цепочка: ${plan.map((p) => p.employee).join(' -> ')} оценка ~${_checked.estimate.seconds} с, ${_checked.estimate.tokens} токенов`);
+  if (_checked.estimate.seconds > 300) console.warn('[goal] оценка цепочки дольше 300 с — дефект производительности по бенчмарку');
+  if (plan.length === 0) {
+    const _fallback = _enabled[0] ?? "brief";
+    plan = [{ employee: _fallback, arg: goal.slice(0, 120), why: "страховочный план менеджера" }];
   }
 
   // 2. Исполнение ПО ЦЕПОЧКЕ: каждый следующий сотрудник получает материалы
@@ -107,7 +123,7 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   let clusterArg = "";
   let digest = "";
   for (const task of plan) {
-    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик" }[task.employee] ?? task.employee;
+    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент" }[task.employee] ?? task.employee;
     try {
       const taskArg = task.employee === "analyze" && !extractUrls(task.arg).length
         ? getClientSite(ctx) ?? extractUrls(`${goal} ${getClientContext(ctx)}`)[0] ?? task.arg
@@ -159,7 +175,7 @@ ${digest}`,
   }
 
   // 4. Сборка: краткая сводка в чат + полный HTML-отчёт файлом
-  const planChips = plan.map((p) => ({ brief: "Брифёр", cluster: "Кластеризатор", analyze: "SEO-аналитик" })[p.employee] ?? p.employee);
+  const planChips = plan.map((p) => ({ brief: "Брифёр", cluster: "Кластеризатор", analyze: "SEO-аналитик", smm: "SMM-контент" })[p.employee] ?? p.employee);
   const cap = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
   const reportSections = executive
     ? [{ label: "📌 Резюме менеджера", markdown: executive }, ...sections]

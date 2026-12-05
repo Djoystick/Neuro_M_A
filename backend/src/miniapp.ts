@@ -10,6 +10,7 @@ import { loadArmy, loadEmployees } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, type ClientDossier } from "./clients.ts";
 import { loadAccess } from "./access.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
+import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
 import { accountTokenUsage } from "./rate.ts";
 import { getSettings, getStoredSection, updateSettings, resetSettings, getUserSettings, updateUserSettings } from "./settings.ts";
 import { loadModels, sortedEntries } from "./models/resolver.ts";
@@ -241,6 +242,9 @@ function serializeClient(c: ClientDossier, withAccount = false) {
     region: c.region,
     site: c.site ?? "",
     contacts: c.contacts ?? "",
+    smm_platforms: c.smm_platforms ?? "",
+    smm_topics: c.smm_topics ?? "",
+    smm_frequency: c.smm_frequency ?? "",
     tone: c.tone,
     notes: c.notes ?? "",
     updated_at: c.updated_at,
@@ -299,7 +303,10 @@ const EMPLOYEE_CARDS: Record<string, { title: string; does: string; command: str
 
 function employeesData() {
   const army = loadArmy();
-  return army.bots.map((b) => ({ id: b.id, username: b.username, title: EMPLOYEE_CARDS[b.id]?.title ?? b.id, does: EMPLOYEE_CARDS[b.id]?.does ?? "", command: EMPLOYEE_CARDS[b.id]?.command ?? b.commands.map((c) => "/" + c).join(", "), slot: b.role, tier: "free", price_usd: 0, available: true }));
+  const cards = army.bots.map((b) => ({ id: b.id, username: b.username, title: EMPLOYEE_CARDS[b.id]?.title ?? b.id, does: EMPLOYEE_CARDS[b.id]?.does ?? "", command: EMPLOYEE_CARDS[b.id]?.command ?? b.commands.map((c) => "/" + c).join(", "), slot: b.role, tier: "free", price_usd: 0, available: true }));
+  // SMM — виртуальный сотрудник каталога staff.ts: работает через Тимлида, отдельного Telegram-бота нет.
+  cards.push({ id: "smm", username: army.bots.find((b) => b.id === "lead")?.username ?? "NeuroMarketLeadBot", title: "SMM-контент", does: "Контент-план и готовые посты под площадки клиента", command: "/smm", slot: "writing", tier: "free", price_usd: 0, available: true });
+  return cards;
 }
 
 /** Штат для админки: employees.json + реальный расход по слоту за 30 дней из usage_log. */
@@ -434,6 +441,37 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       if (url.pathname === "/api/me/employees" && req.method === "GET") {
         // Карточки без слотов, тарифов и технических статусов.
         return sendJson(res, 200, { employees: employeesData().map(({ id, username, title, does, command }) => ({ id, username, title, does, command })) });
+      }
+      if (url.pathname === "/api/me/staff" && req.method === "GET") {
+        return sendJson(res, 200, { catalog: STAFF_CATALOG, presets: STAFF_PRESETS, limits: STAFF_LIMITS, settings: getAccountStaff(acct.account.id) });
+      }
+      if (url.pathname === "/api/me/staff" && req.method === "PUT") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не меняет состав штата" });
+        try {
+          const body = await readJsonBody(req);
+          const preset = STAFF_PRESETS.find((p) => p.id === String(body.preset_id ?? "")) ?? STAFF_PRESETS[0];
+          const settings = setAccountStaff(acct.account.id, preset.id, Array.isArray(body.enabled) ? body.enabled : preset.enabled);
+          return sendJson(res, 200, { settings, warnings: validateStaffSelection(settings.enabled).warnings });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
+      }
+      const clientStaffMatch = url.pathname.match(/^\/api\/me\/clients\/(\d+)\/staff$/);
+      if (clientStaffMatch) {
+        const id = Number(clientStaffMatch[1]);
+        const client = listClients(acct.account.id).find((c) => c.id === id);
+        if (!client) return sendJson(res, 404, { error: "not_found", detail: "Клиент не найден" });
+        if (req.method === "GET") return sendJson(res, 200, { settings: getClientStaff(acct.account.id, id) });
+        if (req.method === "PUT") {
+          if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не меняет состав штата" });
+          try {
+            const body = await readJsonBody(req);
+            const settings = setClientStaff(acct.account.id, id, String(body.preset_id ?? "custom"), Array.isArray(body.enabled) ? body.enabled : []);
+            return sendJson(res, 200, { settings });
+          } catch (e) {
+            return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+          }
+        }
       }
       if (url.pathname === "/api/me/activity" && req.method === "GET") {
         const raw = Number(url.searchParams.get("days") ?? 7);
