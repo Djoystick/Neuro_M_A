@@ -18,7 +18,7 @@ export function extractClaims(text: string): string[] {
   );
 }
 
-const CLAIM_RE = /\d|гарант|всегда|круглосуточ|без выходных|лучш|перв(ый|ая|ое)|единственн|дешевле всех|скидк|акци|бесплатн/i;
+const CLAIM_RE = /\d|гарант|всегда|круглосуточ|без выходных|лучш|перв(ый|ая|ое)|единственн|дешевле всех|скидк|акци|бесплатн|половин|большинств|%/i;
 
 /** Единицы проверки: строки Markdown с проверяемыми утверждениями (списки и таблицы — построчно). */
 export function extractClaimUnits(text: string): string[] {
@@ -81,7 +81,7 @@ export async function factcheckPass(text: string, label: string, source: string)
     const raw = await chat(
       "research",
       factcheckSystem(),
-      `ИСТОЧНИК (досье и материалы задачи — только это подтверждено):\n${source.slice(0, 4000)}\n\nУТВЕРЖДЕНИЯ ИЗ ТЕКСТА (${label}):\n${units.map((u, n) => `${n + 1}. ${u.trim().slice(0, 320)}`).join("\n")}\n\nВерни СТРОГО JSON-массив вердиктов без пояснений: [{"i":1,"v":"ok"},{"i":2,"v":"mark"}].`,
+      `ИСТОЧНИК (досье и материалы задачи — только это подтверждено):\n${source.slice(0, 9000)}\n\nУТВЕРЖДЕНИЯ ИЗ ТЕКСТА (${label}):\n${units.map((u, n) => `${n + 1}. ${u.trim().slice(0, 320)}`).join("\n")}\n\nВерни СТРОГО JSON-массив вердиктов без пояснений: [{"i":1,"v":"ok"},{"i":2,"v":"mark"}].`,
       { maxTokens: 900, temperature: 0.1 },
     );
     const verdicts = parseClaimVerdicts(raw, units.length);

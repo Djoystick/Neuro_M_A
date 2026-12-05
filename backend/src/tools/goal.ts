@@ -13,7 +13,8 @@ function goalLimitPerDay(): number {
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext, getClientSite, getClientByKey } from "../clients.ts";
 import { getAccountStaff, getClientStaff, validatePlan, staffPreset, applyPresetChain } from "../staff.ts";
-import type { ThreadContext } from "../context.ts";
+import { getThread, type ThreadContext } from "../context.ts";
+import { stripInventedUrls } from "../cleanup.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
@@ -184,7 +185,9 @@ ${digest}`,
     // Материалы cluster/brief источником НЕ являются: оттуда модель переносит собственные
     // неподтверждённые детали, и они обязаны остаться с пометкой [подтвердить у клиента].
     const analyzeFacts = sections.filter((s) => s.label.includes("SEO-аналитик")).map((s) => s.markdown).join("\n");
-    const baseFacts = `${goal}\n${getClientContext(ctx)}\n${analyzeFacts}`;
+    // Прошлые ответы штата в этой теме (например, разбор сайта до /goal) — тоже источник: из них брифёр берёт телефон и цены.
+    const threadFacts = getThread(ctx).filter((m) => m.role === "bot").map((m) => m.text).join("\n");
+    const baseFacts = `${goal}\n${getClientContext(ctx)}\n${analyzeFacts}\n${threadFacts}`;
     const compactFacts = baseFacts.replace(/\s/g, "");
     const confirmedLines = sections
       .filter((s) => !s.label.includes("SEO-аналитик"))
@@ -195,6 +198,7 @@ ${digest}`,
       });
     if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${baseFacts}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}\nПОДТВЕРЖДЁННЫЕ СТРОКИ МАТЕРИАЛОВ ЦЕПОЧКИ (все числа совпадают с разбором страницы или досье):\n${confirmedLines.join("\n")}`);
     if (executive) executive = executive.replace(/\s+—\s*\./g, ".").replace(/\s+—\s*$/gm, ".").replace(/^\s*-\s*—\s*$/gm, "");
+    if (executive) executive = stripInventedUrls(executive, `${baseFacts}\n${digest}`);
   } catch {
     executive = "";
   }

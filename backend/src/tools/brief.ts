@@ -12,6 +12,7 @@ import { getClientContext } from "../clients.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
+import { cleanDangling, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
@@ -47,6 +48,9 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     { maxTokens: 1700, temperature: 0.6 },
   );
   raw = raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
+  // 0.8.6: обрывки «Цифры —.», доли без источника и URL вне материалов чистит код, а не модель.
+  const briefSource = buildBriefPrompt(topic, history, getClientContext(ctx));
+  raw = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), briefSource), briefSource);
   // Q2+Q3: редактор и фактчек — только для самостоятельной команды.
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
   // проходы делаются на резюме менеджера, иначе цепочка платит +2 вызова на шаг.

@@ -10,6 +10,7 @@ const { extractClusterKeys, findClusterDefects, findMissingKeys } = await import
 const { extractClaimUnits, parseClaimVerdicts, applyClaimVerdicts } = await import('../src/factcheck.ts');
 const { needsEdit } = await import('../src/editor.ts');
 const { cleanSmmArtifacts } = await import('../src/tools/smm.ts');
+const { cleanDangling, markUnsourcedStats, stripInventedUrls } = await import('../src/cleanup.ts');
 
 const TABLE = [
   '| Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница |',
@@ -90,4 +91,20 @@ test('smm: пустой заголовок «Что подтвердить» б�
 test('фактчек: вывод о каннибализации не уходит в утверждения', () => {
   const units = extractClaimUnits('Структура готова: хаб + 4 услуги и 3 гео-страницы. Каннибализация низкая, риск только между главной и диагностикой.');
   assert.equal(units.length, 0);
+});
+
+test('чистка: обрывки «—.» и «—:» получают пометку', () => {
+  const out = cleanDangling('Порядок этапов —.\nЦифры —.\nНедостающее —: кейсы');
+  assert.equal(/—\s*[.:]/.test(out), false);
+  assert.equal((out.match(/\[подтвердить у клиента\]/g) ?? []).length, 3);
+});
+
+test('чистка: доля без источника помечается, из источника — нет', () => {
+  assert.ok(markUnsourcedStats('В половине таких выездов причина в контактах.', 'досье').includes('[подтвердить у клиента]'));
+  assert.equal(markUnsourcedStats('В половине таких выездов причина в контактах.', 'в половине таких выездов'), 'В половине таких выездов причина в контактах.');
+});
+
+test('чистка: выдуманный URL сводится к сайту из досье', () => {
+  assert.equal(stripInventedUrls('Статья: https://чекгорит.рф/diagnostika-avto.', 'Сайт: https://чекгорит.рф'), 'Статья: https://чекгорит.рф.');
+  assert.equal(stripInventedUrls('Сайт: https://чекгорит.рф', 'https://чекгорит.рф'), 'Сайт: https://чекгорит.рф');
 });
