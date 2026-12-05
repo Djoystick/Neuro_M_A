@@ -15,24 +15,26 @@ body::before { content:none; }
 .page > div { animation:fadeUp .22s ease-out both; }
 .page h2 { font-size:20px; line-height:1.25; font-weight:700; letter-spacing:-.3px; margin:2px 0 4px; }
 .hint { color:var(--ink-secondary); font-size:13px; margin:0 0 12px; }
-.hero { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-card); box-shadow:var(--shadow-card); padding:14px; margin-bottom:10px; color:var(--ink); }
-.hero h2 { color:var(--ink); margin:0 0 4px; }
-.hero .hint { color:var(--ink-secondary); }
-.hero-status { margin:8px 0 0; font-size:13px; font-weight:600; color:var(--ink-secondary); }
+.hero { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-card); box-shadow:var(--shadow-card); padding:12px 14px; margin-bottom:10px; color:var(--ink); }
+.hero h2 { color:var(--ink); margin:0 0 2px; font-size:19px; line-height:1.2; }
+.hero .hint { color:var(--ink-secondary); margin:0; line-height:1.35; }
+.hero-status { margin:6px 0 0; font-size:13px; font-weight:600; color:var(--ink-secondary); line-height:1.35; }
 .hero-row { display:flex; align-items:center; gap:12px; }
-.hero-row > div { flex:1; min-width:0; }
+.hero-row > div:first-child { flex:1; min-width:0; }
+.hero-row > .usage-ring { flex:0 0 auto; }
+.hero .progress-track { height:5px; margin:10px 0 0; }
 .serif-accent { font-family:inherit; font-style:normal; color:inherit; }
 .stats-row { display:grid; grid-template-columns:repeat(3,1fr); gap:8px; margin-bottom:12px; }
 .stat-card { background:var(--surface); border:1px solid var(--border); border-radius:var(--radius-card); box-shadow:var(--shadow-card); padding:10px 12px; }
 .stat-num { display:block; font-size:18px; line-height:1.2; font-weight:700; }
 .stat-label { display:block; font-size:11px; color:var(--ink-secondary); margin-top:2px; }
-.usage-ring { position:relative; width:64px; height:64px; flex:none; }
-.usage-ring svg { transform:rotate(-90deg); }
+.usage-ring { position:relative; width:56px; height:56px; flex:none; }
+.usage-ring svg { display:block; width:56px; height:56px; transform:rotate(-90deg); }
 .ring-track { fill:none; stroke:#e5e5ea; stroke-width:6; }
 .ring-value { fill:none; stroke-width:6; stroke-linecap:round; }
 .ring-center { position:absolute; inset:0; display:grid; place-content:center; text-align:center; color:var(--ink); }
-.ring-center b { font-size:15px; line-height:1.1; }
-.ring-center small { font-size:9px; color:var(--ink-secondary); }
+.ring-center b { font-size:14px; line-height:1.1; }
+.ring-center small { font-size:9px; line-height:1.1; white-space:nowrap; color:var(--ink-secondary); }
 .activity-card { margin:0 0 12px; padding:14px; border-radius:var(--radius-card); background:var(--surface); border:1px solid var(--border); box-shadow:var(--shadow-card); }
 .activity-head { display:flex; justify-content:space-between; align-items:flex-start; gap:12px; margin-bottom:4px; }
 .activity-head b { display:block; font-size:15px; }
