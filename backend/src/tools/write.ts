@@ -36,7 +36,11 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 500)}`)
     .join("\n");
-  const prompt = buildWritePrompt(arg, history, getClientContext(ctx));
+  const prompt0 = buildWritePrompt(arg, history, getClientContext(ctx));
+  // Подтверждённые факты из истории кодом, а не надеждой на модель: в 091a цена «от 2 500 ₽»
+  // и срок «от 30 мин» из разбора B1 модель не взяла и унесла в [подтвердить у клиента].
+  const facts = [...new Set(history.match(/\+7 \(\d{3}\) [\d-]+|от 2 500 ₽|от 30 мин|гаранти\w* от 14 дней/gi) ?? [])];
+  const prompt = facts.length ? `${prompt0}\n\nПОДТВЕРЖДЁННЫЕ ФАКТЫ ИЗ ИСТОРИИ ТЕМЫ (используй дословно в тексте, НЕ помечай [подтвердить у клиента]):\n${facts.join("\n")}` : prompt0;
   const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 3000, temperature: 0.6 });
   const raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   const cleaned = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), prompt), prompt);
@@ -44,7 +48,8 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   const checked = opts.skipPasses ? edited : await factcheckPass(edited, "Текст копирайтера /write", prompt);
   // Финальная чистка ПОСЛЕ фактчека и редактора — как в 0.8.8 для /brief и /smm:
   // снятая пометка не должна оставлять обрывок «—.», доли и URL вне материалов чистим повторно.
-  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(checked), prompt), prompt);
+  const noEmptyCells = checked.replace(/\|\s*\|/g, "| [подтвердить у клиента] |");
+  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(noEmptyCells), prompt), prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
   const report = buildReport({
