@@ -13,7 +13,7 @@ import { canUse } from "./access.ts";
 import { continueOnboarding } from "./tools/client.ts";
 import { getOnboarding } from "./clients.ts";
 import { allowUser, allowGlobalBudget } from "./rate.ts";
-import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
+import { issueLoginCode } from "./miniapp.ts";
 import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
@@ -151,7 +151,6 @@ export function createBot(def: BotDef, token: string): Bot {
     // Раньше client был исключением из фильтра своих команд — все 3 бота одновременно
     // стартовали диалог и трижды отвечали на каждый ответ пользователя.
     if (cmd === "client" && def.id !== "lead") return;
-    if (cmd === "admin" && def.id !== "lead") return;
     if (!COMMANDS[cmd] && !SERVICE.includes(cmd)) return;
 
     // 1) доступ: закрытая бета / публичный режим
@@ -161,23 +160,6 @@ export function createBot(def: BotDef, token: string): Bot {
     if (cmd === "client") {
       const out = await COMMANDS.client.run(key, arg);
       return void replyInThread(ctx, typeof out === "string" ? out : out.text);
-    }
-
-    // Тимлид: /admin — вход в админку только для владельца проекта.
-    // Ссылку и код в группу не отправляем: админский вход выдаётся только в личке.
-    if (cmd === "admin" && def.id === "lead") {
-      const uid = ctx.from?.id ?? 0;
-      if (!isProjectOwner(uid)) return void replyInThread(ctx, "Админка доступна только владельцу проекта.");
-      if (!isPrivate) return void replyInThread(ctx, "Напиши /admin мне в личные сообщения — ссылку входа в группу не отправляю.");
-      const { code, url: link } = issueLoginCode({ id: uid, first_name: ctx.from?.first_name, username: ctx.from?.username }, "/admin");
-      const text = `🛠 Вход в админку\n\nКод: ${code}\nВведи его на странице управления — или нажми кнопку ниже.\nКод действует 10 минут и срабатывает один раз.`;
-      try {
-        await ctx.reply(text, { reply_markup: new InlineKeyboard().webApp("Открыть админку", link) });
-        return;
-      } catch (e) {
-        console.error(`[admin] webApp-кнопка не прошла: ${(e as Error).message}`);
-      }
-      return void replyInThread(ctx, `${text}\n\nСсылка: ${link}`);
     }
 
     // Тимлид: /pult — одноразовая ссылка входа в пульт. Нужна там, где клиент Telegram

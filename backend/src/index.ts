@@ -52,10 +52,10 @@ if (started === 0) {
   console.log(`[army] Активно ботов: ${started}. Ctrl+C — остановить.`);
 }
 
-const adminToken = process.env.ADMIN_BOT_TOKEN;
+const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
 if (adminToken) {
   const adminBot = createAdminBot(adminToken);
   adminBot.start({ drop_pending_updates: true, onStart: () => console.log("[army] Скрытый админ-бот запущен (только владелец, личка)") }).catch((e: Error) => console.error(`[army] Админ-бот остановился: ${e.message}`));
 } else {
-  console.warn("[army] Скрытый админ-бот НЕ запущен: ADMIN_BOT_TOKEN пуст в .env — создай бота в @BotFather и впиши токен");
+  console.warn("[army] Скрытый админ-бот НЕ запущен: ADMIN_SETTING_BOT пуст в .env — впиши токен @AdmnSet_Bot");
 }

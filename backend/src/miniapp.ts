@@ -42,7 +42,7 @@ export function issueLoginLink(user: TgUser, path = "/"): string {
   const db = getDb();
   db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
   db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
-  const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff.чекгорит.рф";
+  const base = (process.env.MINIAPP_PUBLIC_URL ?? "https://staff.xn--c1adkgvmp7a.xn--p1ai").replace("staff.чекгорит.рф", "staff.xn--c1adkgvmp7a.xn--p1ai");
   const safePath = path === "/admin" ? "/admin" : "/";
   return `${base.replace(/\/$/, "")}${safePath}?token=${code}`;
 }
@@ -90,10 +90,13 @@ function sessionUser(token: string | undefined): TgUser | null {
  * Разбор авторизации запроса: сначала подпись initData (мобильный клиент), затем session-токен.
  * Порядок важен: в 0.5.10 проверка «нет initData → отказ» стояла до валидации и роняла всё.
  */
-export function resolveUser(headers: Record<string, string | string[] | undefined>, botToken: string): TgUser | null {
+export function resolveUser(headers: Record<string, string | string[] | undefined>, botToken: string | string[]): TgUser | null {
   const initData = headers["x-telegram-init-data"];
+  const tokens = (Array.isArray(botToken) ? botToken : [botToken]).filter(Boolean);
   let user: TgUser | null = null;
-  if (typeof initData === "string" && initData && botToken) user = validateInitData(initData, botToken);
+  if (typeof initData === "string" && initData) {
+    for (const t of tokens) { user = validateInitData(initData, t); if (user) break; }
+  }
   if (!user) {
     const t = headers["x-pult-token"];
     user = sessionUser(typeof t === "string" ? t : undefined);
@@ -312,7 +315,8 @@ function modelsMeta() {
 }
 
 export function startMiniAppServer(): ReturnType<typeof createServer> {
-  const token = process.env.LEAD_BOT_TOKEN ?? "";
+  const tokens = [process.env.LEAD_BOT_TOKEN ?? "", process.env.ADMIN_SETTING_BOT ?? "", process.env.ADMIN_BOT_TOKEN ?? ""].filter(Boolean);
+  const token = tokens[0] ?? "";
   const port = Number(process.env.MINIAPP_PORT ?? 8787);
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
@@ -352,7 +356,8 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       // иначе любой, знающий id админа, получил бы его сессию.
       if (url.pathname === "/api/auth/telegram-callback" && req.method === "POST") {
         const payload = await readJsonBody(req);
-        const verified = validateUnsafePayload(payload, token);
+        let verified: TgUser | null = null;
+        for (const t of tokens) { verified = validateUnsafePayload(payload, t); if (verified) break; }
         if (!verified) {
           console.log(`[miniapp] callback: подпись не прошла (user=${(payload.user as TgUser | undefined)?.id ?? "?"})`);
           return sendJson(res, 401, { error: "unauthorized", detail: "Подпись Telegram не прошла проверку" });
@@ -361,7 +366,7 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       }
       // --- auth: СНАЧАЛА подпись initData (мобильный), затем session-токен (десктоп, ссылка /pult) ---
       // Регрессия 0.5.10: проверка «нет initData → 401» стояла до validateInitData и роняла все запросы.
-      let user: TgUser | null = resolveUser(req.headers, token);
+      let user: TgUser | null = resolveUser(req.headers, tokens);
       if (!user && process.env.MINIAPP_DEV === "1") user = { id: 0, first_name: "Dev", username: "dev" };
       if (!user) {
         const ua = String(req.headers["user-agent"] ?? "").slice(0, 70);

@@ -33,7 +33,8 @@ const mockAdmin = () => {
 describe('Админка владельца', () => {
   it('показывает вход неавторизованному', () => {
     render(<App authed={false} />);
-    expect(screen.getByRole('button', { name: 'Войти' })).toBeTruthy();
+    expect(screen.getByText(/@AdmnSet_Bot/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Войти' })).toBeNull();
   });
 
   it('обзор показывает версию и бюджет', async () => {

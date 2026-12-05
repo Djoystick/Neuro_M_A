@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ApiError, deleteJson, getJson, haptic, loginWithCode, postJson, putJson } from '../shared/api';
+import { ApiError, deleteJson, getJson, haptic, postJson, putJson } from '../shared/api';
 import { Icon } from '../shared/icons';
 import { UsageChart, ShareList } from './UsageChart';
 
@@ -24,9 +24,7 @@ const num = (n: number) => n.toLocaleString('ru-RU');
 const SLOT_LABELS: Record<string, string> = { orchestration: 'Управление', research: 'Исследование', writing: 'Тексты', editing: 'Редактирование', reporting: 'Отчёты' };
 
 function Login(props: { onDone: () => void }) {
-  const [code, setCode] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState('');
-  const submit = async () => { setBusy(true); const p = await loginWithCode(code); setBusy(false); if (p) { setErr(p); haptic('error'); return; } haptic('ok'); props.onDone(); };
-  return <div className='login'><h1>Управление</h1><p>Вход только для владельца. Код выдаёт отдельный скрытый бот — напиши ему /start, он пришлёт код входа на 10 минут.</p><label className='field'><input value={code} onChange={(e) => setCode(e.target.value)} placeholder='ABCD-2345' autoComplete='off' autoCapitalize='characters' spellCheck={false} onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} /></label>{err ? <div className='errorbox'>{err}</div> : null}<button className='btn' disabled={busy || code.trim().length < 4} onClick={() => void submit()}>{busy ? 'Проверяю…' : 'Войти'}</button></div>;
+  return <div className='login'><h1>Управление</h1><p>Вход только для владельца. Открой админку кнопкой «Управление» у @AdmnSet_Bot — Telegram подписывает вход, код не нужен.</p><p className='hint'>Если открыл страницу напрямую в браузере — закрой её и зайди через бота.</p></div>;
 }
 
 export function App(props: { authed: boolean }) {
