@@ -26,8 +26,9 @@ export function extractClaimUnits(text: string): string[] {
   for (const line of text.split("\n")) {
     const t = line.trim();
     if (t.length < 8 || /^#{1,6}\s/.test(t)) continue;
+    if (/\(\d+\s*знак/.test(t)) continue;
     if (CLAIM_RE.test(t)) units.push(line);
-    if (units.length >= 40) break;
+    if (units.length >= 90) break;
   }
   return units;
 }
@@ -80,7 +81,7 @@ export async function factcheckPass(text: string, label: string, source: string)
       "research",
       factcheckSystem(),
       `ИСТОЧНИК (досье и материалы задачи — только это подтверждено):\n${source.slice(0, 4000)}\n\nУТВЕРЖДЕНИЯ ИЗ ТЕКСТА (${label}):\n${units.map((u, n) => `${n + 1}. ${u.trim().slice(0, 320)}`).join("\n")}\n\nВерни СТРОГО JSON-массив вердиктов без пояснений: [{"i":1,"v":"ok"},{"i":2,"v":"mark"}].`,
-      { maxTokens: 500, temperature: 0.1 },
+      { maxTokens: 900, temperature: 0.1 },
     );
     const verdicts = parseClaimVerdicts(raw, units.length);
     if (!verdicts.length) {

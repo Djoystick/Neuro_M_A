@@ -10,13 +10,20 @@ import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
+export function cleanSmmArtifacts(text: string): string {
+  return text
+    .replace(/([^.\n]*?(?:Стоимость|Цена)[^.\n]*?)—\s*\./g, "$1— [подтвердить у клиента].")
+    .replace(/—\s*\.\s*$/gm, " — [подтвердить у клиента].");
+}
+
 const smmSystem = (): string => loadSkill("smm-content") || `Ты — SMM-специалист. Составь контент-план на 2 недели (таблица: дата, площадка, рубрика, тема, формат, CTA) и 3 готовых поста. Опора только на досье клиента; цифры без источника помечай [подтвердить у клиента]. На русском, без воды.`;
 
 export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
   const arg = topic.trim();
   const prompt = `${getClientContext(ctx)}${arg ? `Задача: ${arg}` : "Задача: контент-план и первые посты для этого клиента по его досье."}`;
   const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 1700, temperature: 0.6 });
-  const edited = opts.skipPasses ? raw : await editPass(raw, "SMM-контент /smm", getClientContext(ctx));
+  const cleaned = cleanSmmArtifacts(raw);
+  const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "SMM-контент /smm", getClientContext(ctx));
   const text = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;

@@ -150,11 +150,12 @@ ${digest}`;
       const res = await executeResult({ ...task, arg: chainedArg }, ctx);
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
       if (task.employee === "cluster") { clusterMarkdown = res; clusterArg = taskArg; }
-      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 2000)).slice(-6000);
+      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 6000)).slice(-14000);
       // В чат — только сам анализ: шапка «Что видно» (Title/H1/Description) уже цитируется в резюме
       // и съедала лимит строк сводки, обрывая разбор на «Что работает:». Полный текст остаётся в HTML-отчёте.
       const chatBody = task.employee === "analyze" ? (res.split("**Анализ:**")[1] ?? res).trim() : res;
-      const trimmed = chatBody.length > 1600 ? chatBody.slice(0, 1600) + "\n…" : chatBody;
+      const chatLimit = task.employee === "smm" ? 6000 : task.employee === "analyze" ? 1600 : 3500;
+      const trimmed = chatBody.length > chatLimit ? chatBody.slice(0, chatLimit) + "\n…" : chatBody;
       chatSections.push(`▫️ ${label}\n${trimmed}`);
     } catch (err) {
       sections.push({ label: `${label} — ⚠️ не выполнено`, markdown: (err as Error).message });
@@ -183,7 +184,16 @@ ${digest}`,
     // Материалы cluster/brief источником НЕ являются: оттуда модель переносит собственные
     // неподтверждённые детали, и они обязаны остаться с пометкой [подтвердить у клиента].
     const analyzeFacts = sections.filter((s) => s.label.includes("SEO-аналитик")).map((s) => s.markdown).join("\n");
-    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${goal}\n${getClientContext(ctx)}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}`);
+    const baseFacts = `${goal}\n${getClientContext(ctx)}\n${analyzeFacts}`;
+    const compactFacts = baseFacts.replace(/\s/g, "");
+    const confirmedLines = sections
+      .filter((s) => !s.label.includes("SEO-аналитик"))
+      .flatMap((s) => s.markdown.split("\n"))
+      .filter((line) => {
+        const nums = line.replace(/\s/g, "").match(/\d+(?:[.,]\d+)?/g);
+        return !!nums && nums.length > 0 && nums.every((n) => compactFacts.includes(n));
+      });
+    if (executive) executive = await factcheckPass(executive, "резюме менеджера /goal", `${baseFacts}\nФАКТЫ СТРАНИЦЫ ИЗ РАЗБОРА:\n${analyzeFacts}\nПОДТВЕРЖДЁННЫЕ СТРОКИ МАТЕРИАЛОВ ЦЕПОЧКИ (все числа совпадают с разбором страницы или досье):\n${confirmedLines.join("\n")}`);
   } catch {
     executive = "";
   }
@@ -217,7 +227,7 @@ ${digest}`,
     `**План:** ${planChips.join(" → ")}`,
     "",
     ...(executive ? [`📌 Резюме менеджера\n${executive}`, ""] : []),
-    ...chatSections.map((s) => s.split("\n").slice(0, 12).join("\n")),
+    ...chatSections.map((s) => s.split("\n").slice(0, 80).join("\n")),
     "",
     `👤 Проверь и отредактируй перед отправкой клиенту (HITL 0–1).`,
     `📎 Полный визуальный отчёт прилагается (карточкой в личке, файлом в группе).`,

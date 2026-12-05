@@ -9,6 +9,7 @@ process.env.APP_DB_PATH = TEST_DB;
 const { extractClusterKeys, findClusterDefects, findMissingKeys } = await import('../src/tools/cluster.ts');
 const { extractClaimUnits, parseClaimVerdicts, applyClaimVerdicts } = await import('../src/factcheck.ts');
 const { needsEdit } = await import('../src/editor.ts');
+const { cleanSmmArtifacts } = await import('../src/tools/smm.ts');
 
 const TABLE = [
   '| Кластер | Ключи | Интент | Каннибализация-риск | Рекомендуемая страница |',
@@ -62,4 +63,20 @@ test('фактчек: мусор вместо JSON даёт пустые вер�
 test('редактор: штамп требует правки, чистый текст — нет', () => {
   assert.equal(needsEdit('В современном мире это важно для каждого бизнеса и его клиентов.'), true);
   assert.equal(needsEdit('### 1. Цель\nДиагностика генератора на выезде по Алчевску и пригороду.'), false);
+});
+
+test('редактор: штамп в списке запрещённых правки не требует', () => {
+  assert.equal(needsEdit('Запрещено: «в современном мире», «представьте себе».\nТекст про диагностику генератора и стартера на выезде по Алчевску.'), false);
+});
+
+test('фактчек: длины заголовков не занимают лимит утверждений, гарантия в чек-листе проверяется', () => {
+  const units = extractClaimUnits('1. Выездной автоэлектрик в Алчевске — диагностика и ремонт (64 знака)\n- Гарантия на работы и её срок');
+  assert.equal(units.length, 1);
+  assert.ok(units[0].includes('Гарантия'));
+});
+
+test('smm: оборванная цена заменяется пометкой, а не висячим тире', () => {
+  const out = cleanSmmArtifacts('Выездная диагностика по Алчевску. Стоимость диагностики —.');
+  assert.ok(out.includes('Стоимость диагностики — [подтвердить у клиента].'));
+  assert.equal(out.includes('—.'), false);
 });

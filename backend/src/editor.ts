@@ -31,7 +31,8 @@ const BANNED_STAMPS: RegExp[] = [
 
 /** Нужен ли редакторский вызов: штампы, дубли строк или рваная разметка. Чистый текст не трогаем. */
 export function needsEdit(text: string): boolean {
-  if (BANNED_STAMPS.some((r) => r.test(text))) return true;
+  const prose = text.split("\n").filter((l) => !/запрещ|стоп-слов|не используем/i.test(l)).join("\n");
+  if (BANNED_STAMPS.some((r) => r.test(prose))) return true;
   const seen = new Set<string>();
   for (const line of text.split("\n")) {
     const t = line.trim();
