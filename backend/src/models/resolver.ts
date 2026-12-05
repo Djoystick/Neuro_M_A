@@ -6,7 +6,7 @@ import type { ModelEntry, ModelsConfig } from "../types.ts";
 
 const DOWN_MS = 60_000; // сколько держим модель в «down» после сбоя
 const HEALTH_TIMEOUT_MS = 4000;
-const PING_TIMEOUT_MS = 8000; // 1 токен на «ok»; 4с было мало: первый токен топ-моделей часто идёт 5-7с — пинг давал ложные «мёртвые»
+const PING_TIMEOUT_MS = 20000; // 1 токен на «ok»; латентность канала выросла до 6–11 с (проверено 2026-12-05), лимиты 4 с и 8 с давали ложные «мёртвые» при живом канале
 const PROBE_TTL_MS = 120_000; // переиспользуем результат опроса в рамках слота; 20 с было мало для цепочки /goal: каждый шаг заново пинговал все модели
 
 const probeCache = new Map<string, { at: number; alive: Set<string> }>();

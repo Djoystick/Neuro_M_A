@@ -67,7 +67,7 @@ async function callOnce(
   opts: ChatOpts,
 ): Promise<string> {
   const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60_000);
+  const timer = setTimeout(() => ctrl.abort(), 120_000); // 60 с не хватало при латентности канала 2026-12-05: /brief умирал по aborted на всех моделях слота
   try {
     const res = await fetch(`${entry.base_url}/chat/completions`, {
       method: "POST",
