@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
-import { loadArmy } from "./config.ts";
+import { loadArmy, loadEmployees } from "./config.ts";
 import { loadClients } from "./clients.ts";
 import { loadAccess } from "./access.ts";
 import { setClient, deleteClient } from "./clients.ts";
@@ -162,7 +162,13 @@ function usageSummary(days: number) {
   const db = getDb();
   const rows = db.prepare(`SELECT slot, model, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total, COALESCE(SUM(cached),0) AS cache_hits FROM usage_log WHERE created_at >= ? GROUP BY slot, model ORDER BY total DESC`).all(since) as Array<{ slot: string; model: string; calls: number; total: number; cache_hits: number }>;
   const totals = rows.reduce((acc, r) => ({ calls: acc.calls + r.calls, total: acc.total + r.total, cache_hits: acc.cache_hits + r.cache_hits }), { calls: 0, total: 0, cache_hits: 0 });
-  return { days, rows, totals };
+  const daily = db.prepare(`SELECT substr(datetime(created_at / 1000, 'unixepoch'), 1, 10) AS day, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total FROM usage_log WHERE created_at >= ? GROUP BY day ORDER BY day`).all(since) as Array<{ day: string; calls: number; total: number }>;
+  const byDay = new Map(daily.map((d) => [d.day, d]));
+  const start = new Date(); start.setUTCHours(0, 0, 0, 0); start.setUTCDate(start.getUTCDate() - (days - 1));
+  const series = Array.from({ length: days }, (_, i) => { const day = new Date(start.getTime() + i * 86400000).toISOString().slice(0, 10); const row = byDay.get(day); return { day, calls: row?.calls ?? 0, total: row?.total ?? 0 }; });
+  const byProvider = db.prepare(`SELECT provider, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total FROM usage_log WHERE created_at >= ? GROUP BY provider ORDER BY total DESC`).all(since) as Array<{ provider: string | null; calls: number; total: number }>;
+  const bySlot = db.prepare(`SELECT slot, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total, COALESCE(SUM(cached),0) AS cache_hits FROM usage_log WHERE created_at >= ? GROUP BY slot ORDER BY total DESC`).all(since) as Array<{ slot: string; calls: number; total: number; cache_hits: number }>;
+  return { days, rows, totals, series, byProvider, bySlot };
 }
 
 /** Личный расход и остатки: только свои данные, без инфраструктуры проекта. */
@@ -253,6 +259,16 @@ const EMPLOYEE_CARDS: Record<string, { title: string; does: string; command: str
 function employeesData() {
   const army = loadArmy();
   return army.bots.map((b) => ({ id: b.id, username: b.username, title: EMPLOYEE_CARDS[b.id]?.title ?? b.id, does: EMPLOYEE_CARDS[b.id]?.does ?? "", command: EMPLOYEE_CARDS[b.id]?.command ?? b.commands.map((c) => "/" + c).join(", "), slot: b.role, tier: "free", price_usd: 0, available: true }));
+}
+
+/** Штат для админки: employees.json + реальный расход по слоту за 30 дней из usage_log. */
+function staffData() {
+  const emps = loadEmployees().employees;
+  const db = getDb();
+  const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
+  const usage = db.prepare(`SELECT slot, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total FROM usage_log WHERE created_at >= ? GROUP BY slot`).all(since) as Array<{ slot: string; calls: number; total: number }>;
+  const bySlot = new Map(usage.map((u) => [u.slot, u]));
+  return emps.map((e) => ({ id: e.id, role: e.role, slot: e.slot, tools: e.tools, permissions: e.permissions, budget_tokens_per_month: e.budget.tokens_per_month, calls30: bySlot.get(e.slot)?.calls ?? 0, total30: bySlot.get(e.slot)?.total ?? 0, persona: e.persona }));
 }
 
 function sendJson(res: ServerResponse, code: number, data: unknown): void {
@@ -403,6 +419,9 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         const raw = Number(url.searchParams.get("days") ?? 7);
         const days = raw === 1 || raw === 30 ? raw : 7;
         return sendJson(res, 200, usageSummary(days));
+      }
+      if (url.pathname === "/api/admin/staff" && req.method === "GET") {
+        return sendJson(res, 200, { employees: staffData() });
       }
       if (url.pathname === "/api/admin/clients" && req.method === "GET") {
         return sendJson(res, 200, { clients: dashboardData().clients });

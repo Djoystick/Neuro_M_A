@@ -55,6 +55,21 @@ export interface Usage {
   days: number;
   rows: UsageRow[];
   totals: { calls: number; total: number; cache_hits: number };
+  series?: Array<{ day: string; calls: number; total: number }>;
+  byProvider?: Array<{ provider: string | null; calls: number; total: number }>;
+  bySlot?: Array<{ slot: string; calls: number; total: number; cache_hits: number }>;
+}
+
+export interface StaffEmployee {
+  id: string;
+  role: string;
+  slot: string;
+  tools: string[];
+  permissions: string[];
+  budget_tokens_per_month: number;
+  calls30: number;
+  total30: number;
+  persona: string;
 }
 
 export interface Limits {
