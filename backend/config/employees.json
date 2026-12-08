@@ -30,7 +30,7 @@
       "conflicts": [],
       "chain_cost": { "seconds": 80, "tokens": 10000 },
       "available": true,
-      "tier": "free"
+      "tier": "paid"
     },
     {
       "id": "copywriter_1",

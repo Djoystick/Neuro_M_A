@@ -13,14 +13,14 @@ const { checkTokenBudgets } = await import("../src/rate.ts");
 test("токен-лимиты: дефолты бесплатного тарифа заданы", () => {
   const v = validateSettings({ limits: {} });
   assert.equal(v.limits?.user_tokens_daily, 60000);
-  assert.equal(v.limits?.user_tokens_monthly, 600000);
+  assert.equal(v.limits?.user_tokens_monthly, 3000000);
   assert.equal(v.limits?.global_tokens_daily, 1500000);
-  assert.equal(v.limits?.global_tokens_monthly, 30000000);
+  assert.equal(v.limits?.global_tokens_monthly, 1500000000);
 });
 
 test("токен-лимиты: диапазоны валидируются", () => {
   assert.throws(() => validateSettings({ limits: { user_tokens_daily: -1 } }), /Токены на человека в сутки/);
-  assert.throws(() => validateSettings({ limits: { global_tokens_monthly: 200000001 } }), /Глобальные токены в месяц/);
+  assert.throws(() => validateSettings({ limits: { global_tokens_monthly: 2000000001 } }), /Глобальные токены в месяц/);
 });
 
 test("checkTokenBudgets: исчерпавший аккаунт блокируется, другой — нет", () => {

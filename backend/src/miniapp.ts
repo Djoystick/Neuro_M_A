@@ -6,13 +6,13 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
-import { loadArmy, loadEmployees } from "./config.ts";
+import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, type ClientDossier } from "./clients.ts";
-import { loadAccess, listEntitlements } from "./access.ts";
+import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount } from "./access.ts";
 import { createShopInvoiceLink, SHOP_STARS } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
 import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
-import { accountTokenUsage } from "./rate.ts";
+import { accountTokenUsage, allow, quotaStatus } from "./rate.ts";
 import { getSettings, getStoredSection, updateSettings, resetSettings, getUserSettings, updateUserSettings } from "./settings.ts";
 import { loadModels, sortedEntries } from "./models/resolver.ts";
 import { slotsOverview } from "./llm.ts";
@@ -45,7 +45,7 @@ export function issueLoginLink(user: TgUser, path = "/"): string {
   const db = getDb();
   db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
   db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
-  const base = (process.env.MINIAPP_PUBLIC_URL ?? "https://staff.xn--c1adkgvmp7a.xn--p1ai").replace("staff.чекгорит.рф", "staff.xn--c1adkgvmp7a.xn--p1ai");
+  const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff-chekgorit.brawny-starfish.workers.dev";
   const safePath = path === "/admin" ? "/admin" : "/";
   return `${base.replace(/\/$/, "")}${safePath}?token=${code}`;
 }
@@ -312,14 +312,13 @@ function employeesData() {
   return cards;
 }
 
-/** Штат для админки: employees.json + реальный расход по слоту за 30 дней из usage_log. */
+/** Штат для админки: источник правды — STAFF_CATALOG (staff.ts) + реальный расход по слоту за 30 дней из usage_log. employees.json — legacy, не читается. */
 function staffData() {
-  const emps = loadEmployees().employees;
   const db = getDb();
   const since = Date.now() - 30 * 24 * 60 * 60 * 1000;
   const usage = db.prepare(`SELECT slot, COUNT(*) AS calls, COALESCE(SUM(total_tokens),0) AS total FROM usage_log WHERE created_at >= ? GROUP BY slot`).all(since) as Array<{ slot: string; calls: number; total: number }>;
   const bySlot = new Map(usage.map((u) => [u.slot, u]));
-  return emps.map((e) => ({ id: e.id, role: e.role, slot: e.slot, tools: e.tools, permissions: e.permissions, budget_tokens_per_month: e.budget.tokens_per_month, calls30: bySlot.get(e.slot)?.calls ?? 0, total30: bySlot.get(e.slot)?.total ?? 0, persona: e.persona }));
+  return STAFF_CATALOG.map((r) => ({ id: r.id, role: r.title, slot: r.slot, tools: [r.command], permissions: [], budget_tokens_per_month: 0, calls30: bySlot.get(r.slot)?.calls ?? 0, total30: bySlot.get(r.slot)?.total ?? 0, persona: r.does, tier: r.tier, available: r.available, chain_cost: r.chain_cost }));
 }
 
 function sendJson(res: ServerResponse, code: number, data: unknown): void {
@@ -454,13 +453,56 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
           products: all.filter((e) => e.tier === "paid").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command, price_usd: e.price_usd, stars: SHOP_STARS.employee, kind: "employee" })),
           free: all.filter((e) => e.tier === "free").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command })),
           entitlements: listEntitlements(acct.account.id).map((en) => ({ kind: en.kind, employee_id: en.employee_id, expires_at: en.expires_at, status: en.status })),
+          trial_available: !hasUsedTrial(acct.account.id),
         });
+      }
+      if (url.pathname === "/api/me/shop/trial" && req.method === "POST") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не активирует пробный период" });
+        const trial = grantTrial(acct.account.id, user.id);
+        if (!trial) return sendJson(res, 400, { error: "invalid", detail: "Пробный период уже использован для этого аккаунта" });
+        const current = getAccountStaff(acct.account.id);
+        const toAdd = STAFF_CATALOG.filter((r) => r.tier === "paid" && r.available).map((r) => r.id);
+        const enabled = [...current.enabled];
+        for (const id of toAdd) if (!enabled.includes(id)) enabled.push(id);
+        if (enabled.length !== current.enabled.length) { try { setAccountStaff(acct.account.id, current.preset_id, enabled); } catch {} }
+        return sendJson(res, 200, { kind: "trial", expires_at: trial.expires_at });
+      }
+      if (url.pathname === "/api/me/quota" && req.method === "GET") {
+        return sendJson(res, 200, quotaStatus(acct.account.id, user.id));
+      }
+      if (url.pathname === "/api/me/shop/start-choice" && req.method === "POST") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не меняет состав тарифа" });
+        try {
+          const body = await readJsonBody(req);
+          const employeeId = String(body.employee_id ?? "");
+          const role = STAFF_CATALOG.find((r) => r.id === employeeId && r.tier === "paid" && r.available);
+          if (!role) return sendJson(res, 400, { error: "invalid", detail: "Сотрудник не найден в платных" });
+          const old = startEmployeeForAccount(acct.account.id);
+          const switched = switchStartEmployee(acct.account.id, user.id, employeeId);
+          if (old) {
+            const current = getAccountStaff(acct.account.id);
+            const enabled = current.enabled.filter((id) => id !== old);
+            if (!enabled.includes(employeeId)) enabled.push(employeeId);
+            try { setAccountStaff(acct.account.id, current.preset_id, enabled); } catch {}
+          }
+          return sendJson(res, 200, { employee_id: switched.employee_id, switched_at: switched.switched_at });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
       }
       if (url.pathname === "/api/me/shop/invoice" && req.method === "POST") {
         if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не покупает подписки" });
+        const invoiceGate = allow('invoice:' + String(user.id), 10);
+        if (!invoiceGate.ok) return sendJson(res, 429, { error: "rate_limited", detail: "Слишком много запросов на оплату: попробуйте завтра" });
         try {
           const body = await readJsonBody(req);
           const productId = String(body.product_id ?? body.id ?? "");
+          if (productId !== "team") {
+            const plan = planForAccount(acct.account.id, user.id);
+            const currentStart = startEmployeeForAccount(acct.account.id);
+            if (plan === "team") throw new Error("У вас уже «Команда»: все платные сотрудники включены");
+            if (plan === "start" && currentStart && currentStart !== productId) throw new Error("В «Старте» — один сотрудник. Смените выбор (1 раз в 30 дней) или берите «Команду»");
+          }
           const invoice = await createShopInvoiceLink(acct.account.id, user.id, productId);
           return sendJson(res, 200, { invoice_link: invoice.invoice_link, stars: invoice.stars, price_usd: invoice.price_usd, kind: invoice.kind, employee_id: invoice.employee_id, title: invoice.title });
         } catch (e) {

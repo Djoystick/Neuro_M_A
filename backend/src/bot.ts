@@ -11,7 +11,7 @@ import { slotsOverview } from "./llm.ts";
 import { mdToTelegramHtml } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse } from "./access.ts";
-import { activateShopPayment } from "./payments.ts";
+import { activateShopPayment, revokeShopPayment, validateShopPayment } from "./payments.ts";
 import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { resolveBotAccount, type TgUserLike } from "./accounts.ts";
@@ -137,10 +137,18 @@ async function sendPult(ctx: Context, isPrivate: boolean): Promise<void> {
 export function createBot(def: BotDef, token: string): Bot {
   const bot = new Bot(token);
 
-  // 0.9.9: оплата Stars — только Тимлид. pre_checkout подтверждаем всегда: цена фиксирована на сервере.
+  // Оплата Stars — только Тимлид. pre_checkout сверяет payload, сумму XTR и плательщика; успешный платёж записывается в payments и идемпотентен по charge_id.
   bot.on("pre_checkout_query", async (ctx) => {
     if (def.id !== "lead") return;
-    try { await ctx.answerPreCheckoutQuery(true); } catch (e) { console.error(`[pay] pre_checkout: ${(e as Error).message}`); }
+    const q = ctx.preCheckoutQuery;
+    if (!q) return;
+    try {
+      validateShopPayment(q.invoice_payload, q.total_amount, q.currency, q.from.id);
+      await ctx.answerPreCheckoutQuery(true);
+    } catch (e) {
+      console.warn(`[pay] pre_checkout reject: ${(e as Error).message}`);
+      try { await ctx.answerPreCheckoutQuery(false, (e as Error).message.slice(0, 200)); } catch {}
+    }
   });
 
   bot.on("message:successful_payment", async (ctx) => {
@@ -148,7 +156,7 @@ export function createBot(def: BotDef, token: string): Bot {
     const pay = ctx.message.successful_payment;
     if (!pay) return;
     try {
-      const res = await activateShopPayment(pay.invoice_payload, pay.telegram_payment_charge_id);
+      const res = await activateShopPayment(pay.invoice_payload, pay.telegram_payment_charge_id, { amount: pay.total_amount, currency: pay.currency, payerId: ctx.from?.id ?? 0, providerChargeId: pay.provider_payment_charge_id ?? null });
       await ctx.reply(`✅ Оплата получена: ${res.title} — на месяц, до ${new Date(res.expires_at).toLocaleDateString("ru-RU")}. Сотрудник уже в Штате: открой пульт → Штат.`);
     } catch (e) {
       console.error(`[pay] successful_payment: ${(e as Error).message}`);
@@ -158,8 +166,12 @@ export function createBot(def: BotDef, token: string): Bot {
 
   bot.on("message:refunded_payment", async (ctx) => {
     if (def.id !== "lead") return;
-    console.warn(`[pay] refund: ${ctx.message.refunded_payment?.telegram_payment_charge_id ?? "?"}`);
-    await ctx.reply("↩️ Возврат Stars получен. Подписка будет отозвана, сотрудник вернётся в Магазин.");
+    const chargeId = ctx.message.refunded_payment?.telegram_payment_charge_id ?? "";
+    console.warn(`[pay] refund: ${chargeId || "?"}`);
+    if (!chargeId) return;
+    const revoked = revokeShopPayment(chargeId);
+    if (revoked) await ctx.reply(`↩️ Возврат Stars получен. Подписка «${revoked.title}» отозвана, платные сотрудники вернулись в Магазин.`);
+    else await ctx.reply("↩️ Возврат Stars получен. Подписка по этому чеку не найдена — напиши владельцу, проверим вручную.");
   });
 
   bot.on("message", async (ctx) => {
@@ -299,11 +311,10 @@ export function createBot(def: BotDef, token: string): Bot {
     }
 
     // Рабочие команды: токен-бюджет аккаунта, анти-спам на человека, глобальный бюджет.
-    if (!isProjectOwner(uid)) {
-      const tokenGate = checkTokenBudgets(account.id);
-      if (!tokenGate.ok) return void replyInThread(ctx, tokenGate.reason!);
-    }
-    const userGate = allowUser(uid);
+    // Владелец — из резерва 500 млн/мес, подписчики — с приоритетом в глобальном пуле 1,5 млрд.
+    const tokenGate = checkTokenBudgets(account.id, uid);
+    if (!tokenGate.ok) return void replyInThread(ctx, tokenGate.reason!);
+    const userGate = allowUser(uid, account.id);
     if (!userGate.ok) {
       return void replyInThread(ctx, `🛑 Дневной лимит исчерпан: ${userGate.limit} запросов на человека в сутки.\nЗавтра обновится. Подписчикам — без таких ограничений (тариф «Команда»).`);
     }

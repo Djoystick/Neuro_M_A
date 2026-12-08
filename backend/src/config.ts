@@ -8,6 +8,7 @@ export function loadArmy(path = "config/bots.json"): ArmyConfig {
   return cfg;
 }
 
+/** @deprecated Источник правды — STAFF_CATALOG в staff.ts. employees.json — legacy-справка, код его больше не читает. Оставлено для совместимости. */
 export function loadEmployees(path = "config/employees.json"): EmployeesConfig {
   return cachedParse(path, (raw) => JSON.parse(raw) as EmployeesConfig);
 }

@@ -29,9 +29,9 @@ export function defaultSettings(): Settings {
       goal_per_day: Number(process.env.GOAL_LIMIT_PER_DAY ?? 3),
       brief_per_day: Number(process.env.BRIEF_LIMIT_PER_DAY ?? 10),
       user_tokens_daily: Number(process.env.USER_TOKENS_DAILY ?? 60000),
-      user_tokens_monthly: Number(process.env.USER_TOKENS_MONTHLY ?? 600000),
+      user_tokens_monthly: Number(process.env.USER_TOKENS_MONTHLY ?? 3000000),
       global_tokens_daily: Number(process.env.GLOBAL_TOKENS_DAILY ?? 1500000),
-      global_tokens_monthly: Number(process.env.GLOBAL_TOKENS_MONTHLY ?? 30000000),
+      global_tokens_monthly: Number(process.env.GLOBAL_TOKENS_MONTHLY ?? 1500000000),
     },
     access,
     cache: { ttl_hours: 24 },
@@ -111,7 +111,7 @@ export function validateSettings(patch: unknown): Partial<Settings> {
       user_tokens_daily: l.user_tokens_daily === undefined ? base.user_tokens_daily : int(l.user_tokens_daily, 0, 10000000, "Токены на человека в сутки"),
       user_tokens_monthly: l.user_tokens_monthly === undefined ? base.user_tokens_monthly : int(l.user_tokens_monthly, 0, 200000000, "Токены на человека в месяц"),
       global_tokens_daily: l.global_tokens_daily === undefined ? base.global_tokens_daily : int(l.global_tokens_daily, 0, 50000000, "Глобальные токены в сутки"),
-      global_tokens_monthly: l.global_tokens_monthly === undefined ? base.global_tokens_monthly : int(l.global_tokens_monthly, 0, 200000000, "Глобальные токены в месяц"),
+      global_tokens_monthly: l.global_tokens_monthly === undefined ? base.global_tokens_monthly : int(l.global_tokens_monthly, 0, 2000000000, "Глобальные токены в месяц"),
     };
   }
 

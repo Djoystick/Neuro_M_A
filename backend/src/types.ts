@@ -3,7 +3,7 @@
 export interface BotDef {
   id: string;
   username: string;
-  role: string; // роль-сотрудник, см. employees.json
+  role: string; // роль-сотрудник, см. STAFF_CATALOG в staff.ts
   token_env: string; // имя переменной в .env
   commands: string[];
 }
@@ -31,6 +31,7 @@ export interface Employee {
   tier?: "free" | "paid";
 }
 
+/** @deprecated Legacy-тип для employees.json. Источник правды — STAFF_CATALOG в staff.ts. */
 export interface EmployeesConfig {
   employees: Employee[];
 }

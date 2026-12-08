@@ -146,6 +146,22 @@ export function getDb(): any {
       created_at INTEGER NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_entitlements_account ON entitlements(account_id, employee_id, expires_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_entitlements_charge ON entitlements(telegram_payment_charge_id) WHERE telegram_payment_charge_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS payments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      account_id INTEGER NOT NULL,
+      user_id INTEGER NOT NULL,
+      kind TEXT NOT NULL,
+      employee_id TEXT,
+      amount INTEGER NOT NULL,
+      currency TEXT NOT NULL,
+      telegram_payment_charge_id TEXT NOT NULL UNIQUE,
+      provider_payment_charge_id TEXT,
+      payload TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'paid',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
   migrateAccounts(db);
   migrateClientsJson();

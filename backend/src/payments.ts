@@ -1,6 +1,6 @@
 // Оплата Stars (0.9.9): invoice XTR → pre_checkout → successful_payment → entitlement + состав.
 // Цены Stars: $19 = 950, $49 = 2450 (1 Star ≈ $0.02). USD — только для витрины.
-import { grantEntitlement } from "./access.ts";
+import { grantEntitlement, recordPayment, revokeEntitlementByChargeId, listEntitlements } from "./access.ts";
 import { getAccountStaff, setAccountStaff, STAFF_CATALOG } from "./staff.ts";
 
 export const SHOP_STARS = { employee: 950, team: 2450 } as const;
@@ -46,9 +46,31 @@ export async function createShopInvoiceLink(accountId: number, userId: number, p
   return { ...product, invoice_link: data.result };
 }
 
-export async function activateShopPayment(payload: string, chargeId: string): Promise<{ title: string; expires_at: number }> {
+export interface ShopPaymentInfo { amount: number; currency: string; payerId: number; providerChargeId?: string | null; }
+
+export function validateShopPayment(payload: string, amount: number, currency: string, payerId: number): { accountId: number; userId: number; kind: "team" | "employee"; employeeId: string | null; stars: number } {
   const parsed = parseShopPayload(payload);
   if (!parsed) throw new Error("Неизвестный payload оплаты");
+  if (parsed.userId !== payerId) throw new Error("Плательщик не совпадает с получателем подписки");
+  if (currency !== "XTR") throw new Error(`Валюта оплаты не XTR: ${currency}`);
+  const product = shopProduct(parsed.kind === "team" ? "team" : parsed.employeeId ?? "");
+  if (!product || product.kind !== parsed.kind) throw new Error("Товар из payload не найден в каталоге");
+  if (amount !== product.stars) throw new Error(`Сумма оплаты ${amount} не совпадает с ценой ${product.stars} Stars`);
+  return { ...parsed, stars: product.stars };
+}
+
+export async function activateShopPayment(payload: string, chargeId: string, payment?: ShopPaymentInfo): Promise<{ title: string; expires_at: number }> {
+  const parsed = parseShopPayload(payload);
+  if (!parsed) throw new Error("Неизвестный payload оплаты");
+  if (payment) {
+    validateShopPayment(payload, payment.amount, payment.currency, payment.payerId);
+    const fresh = recordPayment({ accountId: parsed.accountId, userId: parsed.userId, kind: parsed.kind, employeeId: parsed.employeeId, amount: payment.amount, currency: payment.currency, telegramChargeId: chargeId, providerChargeId: payment.providerChargeId ?? null, payload });
+    if (!fresh) {
+      const existing = listEntitlements(parsed.accountId).find((e) => e.telegram_payment_charge_id === chargeId);
+      if (existing) { const title = parsed.kind === "team" ? "Команда" : STAFF_CATALOG.find((r) => r.id === parsed.employeeId)?.title ?? "Сотрудник"; return { title, expires_at: existing.expires_at }; }
+      throw new Error("Платёж уже обработан, entitlement не найден");
+    }
+  }
   const ent = grantEntitlement(parsed.accountId, parsed.userId, parsed.kind, parsed.employeeId, 1, chargeId);
   const current = getAccountStaff(parsed.accountId);
   const toAdd = parsed.kind === "team" ? STAFF_CATALOG.filter((r) => r.tier === "paid" && r.available).map((r) => r.id) : parsed.employeeId ? [parsed.employeeId] : [];
@@ -57,4 +79,18 @@ export async function activateShopPayment(payload: string, chargeId: string): Pr
   if (enabled.length !== current.enabled.length) setAccountStaff(parsed.accountId, current.preset_id, enabled);
   const title = parsed.kind === "team" ? "Команда" : STAFF_CATALOG.find((r) => r.id === parsed.employeeId)?.title ?? "Сотрудник";
   return { title, expires_at: ent.expires_at };
+}
+
+export function revokeShopPayment(chargeId: string): { title: string; accountId: number } | null {
+  const ent = revokeEntitlementByChargeId(chargeId);
+  if (!ent) return null;
+  const current = getAccountStaff(ent.account_id);
+  const paidIds = STAFF_CATALOG.filter((r) => r.tier === "paid" && r.available).map((r) => r.id);
+  const stillEntitled = listEntitlements(ent.account_id).some((e) => e.status === "active" && e.expires_at > Date.now());
+  if (!stillEntitled) {
+    const enabled = current.enabled.filter((id) => !paidIds.includes(id));
+    if (enabled.length !== current.enabled.length) { try { setAccountStaff(ent.account_id, current.preset_id, enabled.length ? enabled : ["analyze", "brief"]); } catch {} }
+  }
+  const title = ent.kind === "team" ? "Команда" : STAFF_CATALOG.find((r) => r.id === ent.employee_id)?.title ?? "Сотрудник";
+  return { title, accountId: ent.account_id };
 }

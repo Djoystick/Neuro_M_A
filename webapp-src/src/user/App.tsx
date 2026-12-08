@@ -11,7 +11,8 @@ interface OnboardingStep { id: string; title: string; done: boolean; hint: strin
 interface UserDash { name: string; personal: Personal | null; employees_count: number; account?: AccountInfo; accounts?: AccountInfo[]; clients_count?: number; groups?: Array<{ chat_id: number }>; onboarding?: { done: number; total: number; steps: OnboardingStep[] }; }
 interface Emp { id: string; username: string; title: string; does: string; command: string; tier?: 'free' | 'paid'; price_usd?: number; available?: boolean; }
 interface ShopProduct { id: string; title: string; does: string; command: string; price_usd: number; stars?: number; kind: 'employee' | 'team'; }
-interface ShopData { team: ShopProduct; products: ShopProduct[]; free: Array<{ id: string; title: string; does: string; command: string }>; entitlements?: Array<{ kind: string; employee_id: string | null; expires_at: number; status: string }>; }
+interface ShopData { team: ShopProduct; products: ShopProduct[]; free: Array<{ id: string; title: string; does: string; command: string }>; entitlements?: Array<{ kind: string; employee_id: string | null; expires_at: number; status: string }>; trial_available?: boolean; }
+interface QuotaData { plan: string; used_month: number; quota: number; pct: number; warn: boolean; hard_stop: boolean; }
 interface StaffRole { id: string; title: string; does: string; command: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: string; }
 interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 const DOSSIER_LABELS: Record<string, string> = { site: 'сайт', business: 'услуги', region: 'география', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов' };
@@ -76,6 +77,9 @@ export function App(props: { authed: boolean }) {
   const [dash, setDash] = useState<UserDash | null>(null);
   const [employees, setEmployees] = useState<Emp[]>([]);
   const [shop, setShop] = useState<ShopData | null>(null);
+  const [quota, setQuota] = useState<QuotaData | null>(null);
+  const [trialBusy, setTrialBusy] = useState(false);
+  const [switchBusy, setSwitchBusy] = useState('');
   const [shopFilter, setShopFilter] = useState<'all' | 'team' | 'paid' | 'free'>('all');
   const [cart, setCart] = useState<string[]>([]);
   const [openShop, setOpenShop] = useState('');
@@ -109,6 +113,7 @@ export function App(props: { authed: boolean }) {
       setClients(c.clients);
       setSettings(s.settings);
       try { setShop(await getJson('/api/me/shop') as ShopData); } catch { setShop(null); }
+      try { setQuota(await getJson('/api/me/quota') as QuotaData); } catch { setQuota(null); }
       try { setAccountInfo(await getJson('/api/me/account') as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }); } catch { setAccountInfo(null); }
       try { const st = await getJson('/api/me/staff') as StaffData; setStaff(st); setStaffEnabled(st.settings.enabled); setStaffPreset(st.settings.preset_id); } catch { setStaff(null); }
       try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
@@ -183,6 +188,16 @@ export function App(props: { authed: boolean }) {
       else { setToast('Счёт открыт в Telegram: оплати Stars, сотрудник появится в Штате'); setCart([]); }
     } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setPaying(false); }
   };
+  const activateTrial = async () => {
+    if (trialBusy) return;
+    setTrialBusy(true);
+    try { await postJson('/api/me/shop/trial', {}); setToast('Пробный период включён на 7 дней: все платные сотрудники уже в Штате'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setTrialBusy(false); }
+  };
+  const switchStart = async (id: string) => {
+    if (switchBusy) return;
+    setSwitchBusy(id);
+    try { await postJson('/api/me/shop/start-choice', { employee_id: id }); setToast('Сотрудник в «Старте» сменён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSwitchBusy(''); }
+  };
   const shopFreeAlt = (id: string) => id === 'copywriter' ? 'Брифёр (/brief) — готовый текст пишешь сам.' : id === 'cluster' ? 'Брифёр (/brief) — ТЗ по теме без семантики.' : 'Брифёр (/brief) — ТЗ на статью, посты по нему пишешь сам.';
   return (
     <div className='app'>
@@ -199,6 +214,7 @@ export function App(props: { authed: boolean }) {
                   <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
                   <p className='hint'>Что нужно сделать? Выбери действие — штат сделает остальное.</p>
                   <p className='hero-status'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
+                {quota ? <div className='intro-card'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : quota.plan === 'trial' ? 'Пробный период' : 'Бесплатный'}</b><small>{quota.used_month.toLocaleString('ru-RU')} из {quota.quota.toLocaleString('ru-RU')} токенов за месяц</small><div className='progress-track'><span style={{ width: Math.min(100, Math.round(quota.pct * 100)) + '%' }} /></div>{quota.warn ? <small>{quota.hard_stop ? 'Квота исчерпана' : 'Квота почти исчерпана'}</small> : null}</div> : null}
                 </div>
                 <UsageRing used={used} limit={limit} />
               </div>
@@ -273,6 +289,9 @@ export function App(props: { authed: boolean }) {
           <div>
             <h2>Магазин</h2>
             <p className='hint'>Сотрудники по подписке, на месяц. После оплаты они сами появятся во вкладке «Штат».</p>
+            {shop?.trial_available ? <button className='btn' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Попробовать бесплатно 7 дней'}</button> : null}
+            {quota ? <div className='intro-card'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : quota.plan === 'trial' ? 'Пробный период' : 'Бесплатный'}</b><small>{quota.used_month.toLocaleString('ru-RU')} из {quota.quota.toLocaleString('ru-RU')} токенов за месяц</small><div className='progress-track'><span style={{ width: Math.min(100, Math.round(quota.pct * 100)) + '%' }} /></div>{quota.warn ? <small>{quota.hard_stop ? 'Квота исчерпана' : 'Квота почти исчерпана'}</small> : null}</div> : null}
+            {(() => { const current = shop?.entitlements?.find((en) => en.kind === 'employee' && en.status === 'active')?.employee_id ?? null; if (!current || !shop) return null; const others = shop.products.filter((p) => p.id !== current); if (!others.length) return null; return <div className='intro-card'><b>«Старт»: сейчас {shop.products.find((p) => p.id === current)?.title ?? current}</b><p className='hint'>Бесплатная смена сотрудника — 1 раз в 30 дней.</p>{others.map((p) => <button key={p.id} className='btn ghost' disabled={switchBusy === p.id} onClick={() => void switchStart(p.id)}>{switchBusy === p.id ? 'Меняю…' : 'Сменить на ' + p.title}</button>)}</div>; })()}
             {shop?.entitlements?.length ? <div className='intro-card'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
             <div className='chip-row'>
               <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
@@ -283,12 +302,13 @@ export function App(props: { authed: boolean }) {
             {shop ? (
               <div className='shop-grid'>
                 {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const open = openShop === p.id; const inCart = cart.includes(p.id); return (
-                  <div className='shop-card' key={p.id}>
+                  <div className='shop-card featured' key={p.id}>
+                    <span className='shop-badge'><Icon name='star' size={13} /> Рекомендуем</span>
                     <button className='emp-row' onClick={() => { haptic('tap'); setOpenShop(open ? '' : p.id); }}>
                       <span className={'staff-avatar ' + m.grad}><Icon name='star' size={22} /></span>
                       <span className='emp-copy'><b>{p.title}</b><small>{p.does}</small></span>
-                      <span className='meta-chip warn'>{'$' + p.price_usd + '/мес'}</span>
                     </button>
+                    <div className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес · все платные сотрудники</span></div>
                     {open ? <div className='emp-detail'><p className='result-line'><Icon name='check' size={16} /><span><b>Что входит:</b> все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.</span></p></div> : null}
                     <button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор — $49/мес'}</button>
                   </div>
@@ -298,8 +318,8 @@ export function App(props: { authed: boolean }) {
                     <button className='emp-row' onClick={() => { haptic('tap'); setOpenShop(open ? '' : p.id); }}>
                       <span className={'staff-avatar ' + m.grad}><Icon name={m.icon} size={22} /></span>
                       <span className='emp-copy'><b>{p.title}</b><small>{p.does}</small></span>
-                      <span className='meta-chip warn'>{'$' + p.price_usd + '/мес'}</span>
                     </button>
+                    <div className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></div>
                     {open ? <div className='emp-detail'><p className='result-line'><Icon name='check' size={16} /><span><b>Что получишь:</b> {m.result}</span></p><p className='hint'>Бесплатная альтернатива: {shopFreeAlt(p.id)}</p></div> : null}
                     <button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор — $19/мес'}</button>
                   </div>

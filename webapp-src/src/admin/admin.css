@@ -1,5 +1,5 @@
 /* Админка 0.7.7: те же токены, что у пульта 0.7.5 (Дизайн 1), плюс плотные компоненты для глубины. */
-:root { color-scheme: light dark; --app-bg:#f8f8fa; --surface:#ffffff; --surface-subtle:#f2f2f4; --border:#e5e5ea; --rule:#e4e4e8; --ink:#181818; --ink-secondary:#6e6e73; --ink-muted:#8e8e93; --accent:#2481CC; --accent-soft:rgba(36,129,204,.12); --accent-tint:rgba(36,129,204,.18); --success:#62a77e; --success-soft:rgba(98,167,126,.14); --warning:#d9936b; --warning-soft:rgba(217,147,107,.16); --danger:#e45738; --danger-soft:rgba(228,87,56,.12); --shadow-card:0 2px 10px rgba(0,0,0,.04); --radius-card:16px; --font:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; --canvas:var(--app-bg); --text:var(--ink); --muted:var(--ink-secondary); --line:var(--border); --accent-foreground:#fff; }
+:root { color-scheme: light dark; --app-bg:#f8f8fa; --surface:#ffffff; --surface-subtle:#f2f2f4; --border:#e5e5ea; --rule:#e4e4e8; --ink:#181818; --ink-secondary:#6e6e73; --ink-muted:#8e8e93; --accent:#2481CC; --accent-soft:rgba(36,129,204,.12); --accent-tint:rgba(36,129,204,.18); --success:#62a77e; --success-soft:rgba(98,167,126,.14); --warning:#d9936b; --warning-soft:rgba(217,147,107,.16); --danger:#e45738; --danger-soft:rgba(228,87,56,.12); --shadow-card:0 1px 2px rgba(0,0,0,.05); --radius:10px; --radius-card:14px; --radius-sm:6px; --radius-md:8px; --radius-lg:10px; --radius-xl:14px; --ease-out:cubic-bezier(0.22,1,0.36,1); --ease-sheet:cubic-bezier(0.32,0.72,0,1); --dur-fast:150ms; --dur:220ms; --dur-sheet:320ms; --font:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif; --canvas:var(--app-bg); --text:var(--ink); --muted:var(--ink-secondary); --line:var(--border); --accent-foreground:#fff; }
 @media (prefers-color-scheme: dark) { :root { --app-bg:#141414; --surface:#202020; --surface-subtle:#242424; --border:#2e2e30; --rule:#292929; --ink:#ffffff; --ink-secondary:#bbbbbb; --ink-muted:#888888; --accent:#2ea0f5; --accent-soft:rgba(46,160,245,.16); --accent-tint:rgba(46,160,245,.22); --shadow-card:0 4px 16px rgba(0,0,0,.28); } }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: var(--font); font-size: 14px; line-height: 1.45; font-variant-numeric: tabular-nums; background: var(--app-bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
@@ -23,7 +23,14 @@ body { margin: 0; font-family: var(--font); font-size: 14px; line-height: 1.45; 
 .table { border: 1px solid var(--border); border-radius: var(--radius-card); overflow: hidden; background: var(--surface); box-shadow: var(--shadow-card); }
 .trow { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; padding: 9px 12px; background: var(--surface); color: var(--ink); border: 0; text-align: left; font: inherit; }
 .trow + .trow { border-top: 1px solid var(--border); }
-button.trow { cursor: pointer; }
+button.trow { cursor: pointer; transition:background var(--dur-fast) var(--ease-out); }
+button.trow:hover { background:var(--accent-soft); }
+.btn, .chip, .segmented button, .seg-mini button, .mobile-nav button, .sidebar nav button { transition:background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out), transform var(--dur-fast) var(--ease-out); }
+.btn:active, .segmented button:active, .mobile-nav button:active, .sidebar nav button:active { transform:scale(.98); }
+.sheet { animation:overlayIn var(--dur) var(--ease-out) both; }
+.sheet-card { animation:sheetUp var(--dur-sheet) var(--ease-sheet) both; }
+@keyframes overlayIn { from { opacity:0; } to { opacity:1; } }
+@keyframes sheetUp { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:none; } }
 .muted { color: var(--ink-secondary); font-size: 12px; }
 .segmented { display: flex; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-subtle); margin-bottom: 12px; }
 .segmented button { flex: 1; min-height: 30px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-secondary); cursor: pointer; font: inherit; font-size: 13px; }

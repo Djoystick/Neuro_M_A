@@ -74,7 +74,7 @@ describe('Пульт пользователя', () => {
     render(<App authed />);
     fireEvent.click(await screen.findByRole('button', { name: 'Магазин' }));
     expect(await screen.findByText('Команда')).toBeTruthy();
-    expect(screen.getAllByText('$19/мес').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('$19').length).toBeGreaterThan(0);
     expect(screen.getByText('Бесплатные')).toBeTruthy();
     fireEvent.click(screen.getAllByRole('button', { name: /В набор — \$19\/мес/ })[0]);
     expect(await screen.findByText(/Мой набор: 1/)).toBeTruthy();
