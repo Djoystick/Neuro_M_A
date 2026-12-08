@@ -38,11 +38,11 @@ slots:
       api_key_env: REFORMBOSS_KEY
       priority: 6
   research:
-    - model: claude-sonnet-5
-      base_url: https://positionapi.top/v1
-      api_key_env: POSITIONAPI_KEY
+    - model: qwen-max
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
       priority: 1
-    - model: deepseek-v4-pro
+    - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 2
@@ -50,15 +50,15 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 3
-    - model: gpt-5.6-sol
+    - model: deepseek-v4-pro
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 4
-    - model: deepseek-v4-flash
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
+    - model: gpt-5.6-sol
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
       priority: 5
-    - model: qwen-max
+    - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 6
