@@ -101,11 +101,11 @@ slots:
       api_key_env: REFORMBOSS_KEY
       priority: 4
   orchestration:
-    - model: gpt-5.6-sol
+    - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 1
-    - model: claude-sonnet-5
+    - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 2
