@@ -500,7 +500,7 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
           if (productId !== "team") {
             const plan = planForAccount(acct.account.id, user.id);
             const currentStart = startEmployeeForAccount(acct.account.id);
-            if (plan === "team") throw new Error("У вас уже «Команда»: все платные сотрудники включены");
+            if (plan === "team" && process.env.OWNER_TEST_BUY !== "1") throw new Error("У вас уже «Команда»: все платные сотрудники включены");
             if (plan === "start" && currentStart && currentStart !== productId) throw new Error("В «Старте» — один сотрудник. Смените выбор (1 раз в 30 дней) или берите «Команду»");
           }
           const invoice = await createShopInvoiceLink(acct.account.id, user.id, productId);

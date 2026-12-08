@@ -118,7 +118,7 @@ export const PLAN_QUOTAS = { free: 3000000, start: 20000000, team: 60000000, tri
 export type PlanId = keyof typeof PLAN_QUOTAS;
 
 export function planForAccount(accountId: number, userId: number): PlanId {
-  if (userId === ownerId()) return 'team';
+  if (userId === ownerId() && process.env.OWNER_TEST_BUY !== "1") return 'team';
   const cfg = loadAccess();
   if ((cfg.paid_accounts ?? []).includes(accountId) || (cfg.paid_users ?? []).includes(userId)) return 'team';
   try {
@@ -152,7 +152,7 @@ export function switchStartEmployee(accountId: number, userId: number, newEmploy
 }
 
 export function canUsePaidEmployee(accountId: number, userId: number, employeeId?: string, path?: string): boolean {
-  if (userId === ownerId()) return true;
+  if (userId === ownerId() && process.env.OWNER_TEST_BUY !== "1") return true;
   const cfg = loadAccess(path);
   if ((cfg.paid_users ?? []).includes(userId) || (cfg.paid_accounts ?? []).includes(accountId)) return true;
   return hasEntitlement(accountId, userId, employeeId);
