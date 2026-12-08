@@ -13,29 +13,29 @@
 # Hot-swap: npm run model:set -- --slot writing --model ... --base-url ... ; обзор: npm run model:health
 slots:
   writing:
-    - model: qwen-max
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
+    - model: gemini-3.8-flash
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
       priority: 1
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 2
+    - model: qwen-max
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 3
     - model: gpt-6-astra
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 3
+      priority: 4
     - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 4
+      priority: 5
     - model: deepseek-v4-pro
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 5
-    - model: deepseek-v4-flash
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
       priority: 6
   research:
     - model: qwen-max
