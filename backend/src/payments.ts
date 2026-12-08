@@ -3,7 +3,7 @@
 import { grantEntitlement, recordPayment, revokeEntitlementByChargeId, listEntitlements } from "./access.ts";
 import { getAccountStaff, setAccountStaff, STAFF_CATALOG } from "./staff.ts";
 
-export const SHOP_STARS = { employee: 950, team: 2450 } as const;
+export const SHOP_STARS = { employee: 1, team: 2450 } as const;
 
 export interface ShopInvoice { kind: "team" | "employee"; employee_id: string | null; title: string; price_usd: number; stars: number; invoice_link: string; }
 

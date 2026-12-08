@@ -12,9 +12,9 @@ const { hasEntitlement, listEntitlements, grantTrial, hasUsedTrial } = await imp
 const { getAccountStaff } = await import('../src/staff.ts');
 
 test('каталог: цены Stars фиксированы', () => {
-  assert.equal(SHOP_STARS.employee, 950);
+  assert.equal(SHOP_STARS.employee, 1);
   assert.equal(SHOP_STARS.team, 2450);
-  assert.equal(shopProduct('copywriter')?.stars, 950);
+  assert.equal(shopProduct('copywriter')?.stars, 1);
   assert.equal(shopProduct('team')?.stars, 2450);
   assert.equal(shopProduct('analyze'), null);
   assert.equal(shopProduct('nope'), null);
@@ -53,21 +53,21 @@ test('invoice: ссылка создаётся через createInvoiceLink', as
   try {
     const inv = await createShopInvoiceLink(1, 555, 'smm');
     assert.equal(inv.invoice_link, 'https://t.me/$invoice-link');
-    assert.equal(inv.stars, 950);
+    assert.equal(inv.stars, 1);
   } finally { (globalThis as any).fetch = origFetch; }
 });
 
 test('validateShopPayment: отклоняет чужую сумму, валюту и плательщика', () => {
   const p = shopPayload(3, 111, 'employee', 'cluster');
   assert.throws(() => validateShopPayment(p, 900, 'XTR', 111), /Сумма оплаты/);
-  assert.throws(() => validateShopPayment(p, 950, 'RUB', 111), /Валюта оплаты/);
-  assert.throws(() => validateShopPayment(p, 950, 'XTR', 999), /Плательщик/);
-  assert.equal(validateShopPayment(p, 950, 'XTR', 111).stars, 950);
+  assert.throws(() => validateShopPayment(p, 1, 'RUB', 111), /Валюта оплаты/);
+  assert.throws(() => validateShopPayment(p, 1, 'XTR', 999), /Плательщик/);
+  assert.equal(validateShopPayment(p, 1, 'XTR', 111).stars, 1);
 });
 
 test('повторная доставка successful_payment: тот же charge_id — один entitlement', async () => {
   const payload = shopPayload(4, 222, 'employee', 'cluster');
-  const pay = { amount: 950, currency: 'XTR', payerId: 222 };
+  const pay = { amount: 1, currency: 'XTR', payerId: 222 };
   const r1 = await activateShopPayment(payload, 'charge-dup', pay);
   const r2 = await activateShopPayment(payload, 'charge-dup', pay);
   assert.equal(r1.expires_at, r2.expires_at);
@@ -77,15 +77,15 @@ test('повторная доставка successful_payment: тот же charge
 
 test('продление: вторая оплата другим charge_id продлевает, а не дублирует', async () => {
   const payload = shopPayload(5, 333, 'employee', 'smm');
-  const r1 = await activateShopPayment(payload, 'charge-ext-1', { amount: 950, currency: 'XTR', payerId: 333 });
-  const r2 = await activateShopPayment(payload, 'charge-ext-2', { amount: 950, currency: 'XTR', payerId: 333 });
+  const r1 = await activateShopPayment(payload, 'charge-ext-1', { amount: 1, currency: 'XTR', payerId: 333 });
+  const r2 = await activateShopPayment(payload, 'charge-ext-2', { amount: 1, currency: 'XTR', payerId: 333 });
   assert.ok(r2.expires_at > r1.expires_at);
   assert.equal(listEntitlements(5).filter((e) => e.status === 'active').length, 1);
 });
 
 test('возврат: revoke отзывает entitlement и убирает платного из состава', async () => {
   const payload = shopPayload(6, 444, 'employee', 'cluster');
-  await activateShopPayment(payload, 'charge-ref-1', { amount: 950, currency: 'XTR', payerId: 444 });
+  await activateShopPayment(payload, 'charge-ref-1', { amount: 1, currency: 'XTR', payerId: 444 });
   assert.equal(hasEntitlement(6, 444, 'cluster'), true);
   assert.ok(getAccountStaff(6).enabled.includes('cluster'));
   const revoked = revokeShopPayment('charge-ref-1');
