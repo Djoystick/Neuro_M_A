@@ -6,7 +6,7 @@ import type { ModelEntry, ModelsConfig } from "../types.ts";
 
 const DOWN_MS = 60_000; // сколько держим модель в «down» после сбоя
 const HEALTH_TIMEOUT_MS = 4000;
-const PING_TIMEOUT_MS = 20000; // 1 токен на «ok»; латентность канала выросла до 6–11 с (проверено 2026-12-05), лимиты 4 с и 8 с давали ложные «мёртвые» при живом канале
+const PING_TIMEOUT_MS = 10000; // проверка живости — через GET /models (0.2 с), а не генерацию: positionapi отвечает на 1 токен за ~70 с, пинг генерацией даёт ложные «мёртвые»
 const PROBE_TTL_MS = 120_000; // переиспользуем результат опроса в рамках слота; 20 с было мало для цепочки /goal: каждый шаг заново пинговал все модели
 
 const probeCache = new Map<string, { at: number; alive: Set<string> }>();
@@ -67,18 +67,18 @@ export async function isHealthy(entry: ModelEntry): Promise<boolean> {
   return !entry.down;
 }
 
-/** Быстрый пинг: 1 токен. 503/429/таймаут = недоступна, 200 = жива. */
+/** Быстрый пинг: GET /models + модель в списке разрешённых. Канал живой — 200 за 0.2 с, генерация на 1 токен висит ~70 с и для health не годится. */
 export async function pingEntry(entry: ModelEntry): Promise<boolean> {
   const key = apiKeyFor(entry);
   if (!key) return false;
   try {
-    const res = await fetch(`${entry.base_url}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({ model: entry.model, messages: [{ role: "user", content: "ok" }], max_tokens: 1 }),
+    const res = await fetch(`${entry.base_url}/models`, {
+      headers: { Authorization: `Bearer ${key}` },
       signal: AbortSignal.timeout(PING_TIMEOUT_MS),
     });
-    return res.ok;
+    if (!res.ok) return false;
+    const j = await res.json() as { data?: Array<{ id?: string }> };
+    return (j.data ?? []).some((d) => d.id === entry.model);
   } catch {
     return false;
   }

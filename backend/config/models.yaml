@@ -29,11 +29,11 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 4
-    - model: zminimax-m27
+    - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 5
-    - model: qwen3.8-flash
+    - model: qwen-max
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 6
@@ -54,11 +54,11 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 4
-    - model: gpt-6-luna
+    - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 5
-    - model: deepseek-v4.1-flash
+    - model: qwen-max
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 6
@@ -79,7 +79,7 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 4
-    - model: qwen3.8-flash
+    - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 5
@@ -96,7 +96,7 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 3
-    - model: gpt-6-luna
+    - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
@@ -113,11 +113,11 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 3
-    - model: qwen3.8-flash
+    - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
-    - model: deepseek-v4.1-flash
+    - model: qwen-max
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 5

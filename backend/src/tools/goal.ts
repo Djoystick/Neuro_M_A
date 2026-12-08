@@ -116,16 +116,21 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   // Программная страховка Q6: домен без https:// (например, «чекгорит.рф»)
   // LLM в плане пропускает, а extractUrls его не видит — поэтому analyze
   // вставляем сами первым шагом, иначе план снова Кластеризатор → Брифёр.
-  const siteInGoal = getClientSite(ctx) ?? extractSites(`${goal} ${getClientContext(ctx)}`)[0];
-  if (siteInGoal && !plan.some((p) => p.employee === "analyze")) {
-    plan = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ...plan].slice(0, 4);
-  }
+  // ВАЖНО: вставка — ПОСЛЕ applyPresetChain, иначе шаблон пресета её вырезает
+  // (в том /goal 10:12 analyze был вставлен, но пресет «Семантика и ТЗ»
+  // chain=[cluster, brief] его отбросил, и аудит сайта не произошёл).
   // Валидатор цепочки: только включённые в состав сотрудники, максимум 4 шага,
   // зависимости — кодом, а не надеждой на план менеджера.
   const _enabled = _staffSettings.enabled;
   const _paidDropped: string[] = [];
   const _accessibleEnabled = _enabled.filter((id) => { const role = staffRole(id); if (!role || role.tier !== "paid") return true; const ok = canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0, id); if (!ok) _paidDropped.push(role.title); return ok; });
-  const _checked = validatePlan(applyPresetChain(plan, _staffSettings.preset_id), _accessibleEnabled);
+  const _presetPlan = applyPresetChain(plan, _staffSettings.preset_id);
+  const siteInGoal = getClientSite(ctx) ?? extractSites(`${goal} ${getClientContext(ctx)}`)[0];
+  let _planWithAnalyze = _presetPlan;
+  if (siteInGoal && !_presetPlan.some((p) => p.employee === "analyze")) {
+    _planWithAnalyze = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ..._presetPlan].slice(0, 4);
+  }
+  const _checked = validatePlan(_planWithAnalyze, [..._accessibleEnabled, "analyze"]);
   if (!_checked.ok) console.warn(`[goal] план скорректирован: ${_checked.errors.join("; ")}`);
   plan = _checked.plan;
   console.log(`[goal] цепочка: ${plan.map((p) => p.employee).join(' -> ')} оценка ~${_checked.estimate.seconds} с, ${_checked.estimate.tokens} токенов`);

@@ -63,8 +63,8 @@ export async function chat(
 // 0.9.6: мягкий порог 60 с — первая модель, не ответившая за 60 с, уступает место следующей по рейтингу.
 // Жёсткие 120 с остаются только для последней модели слота: 60 с не хватало при латентности канала 2026-12-05,
 // /brief умирал по aborted на всех моделях слота, если резать все попытки под 60 с.
-const SOFT_TIMEOUT_MS = 60_000;
-const HARD_TIMEOUT_MS = 120_000;
+const SOFT_TIMEOUT_MS = 90_000;
+const HARD_TIMEOUT_MS = 180_000;
 
 async function callOnce(
   entry: ModelEntry,
