@@ -40,6 +40,13 @@ export function formatDraft(r: EnrichResult): string {
     `Сайт: ${d.site || "—"}`,
     `Контакты: ${d.contacts || "—"}${low("contacts")}`,
     `Площадки: ${d.smm_platforms || "—"}${low("smm_platforms")}`,
+    ...(r.socials?.length ? ['', '🌐 Соцсети — что внутри:', ...(r.socials ?? []).flatMap((s) => [
+      '• ' + s.platform + ': ' + (s.title || s.url) + (s.followers ? ' — ' + s.followers : ''),
+      '  ' + s.url,
+      ...(s.description ? ['  ' + s.description.slice(0, 600)] : []),
+      ...(s.contacts ? ['  Контакты на странице: ' + s.contacts] : []),
+      ...((s as { posts?: string[] }).posts?.length ? ['  Последние посты:', ...((s as { posts?: string[] }).posts ?? []).map((p) => '  — ' + p.slice(0, 200))] : []),
+    ])] : []),
     d.notes ? `Примечания: ${d.notes}` : "",
     "",
     "Всё верно? Жми «Верно» — создам клиента и предложу первую цель.",

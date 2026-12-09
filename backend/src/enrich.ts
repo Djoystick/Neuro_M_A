@@ -8,11 +8,14 @@ export interface DdgResult { title: string; url: string; snippet: string }
 
 export interface EnrichInput { site?: string; name?: string; city?: string }
 
+export interface SocialProfile { platform: string; url: string; title: string; description: string; followers: string; contacts?: string; posts?: string[] }
+
 export interface EnrichResult {
   dossier: { name: string; business: string; region: string; site?: string; contacts?: string; smm_platforms?: string; smm_topics?: string; tone: string; notes?: string };
   confidence: Record<string, number>;
   sources: string[];
   searchResults: DdgResult[];
+  socials: SocialProfile[];
 }
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
@@ -132,22 +135,141 @@ function extractSiteFacts(html: string): SiteFacts {
   return { title, description, h1s, bodyText, socials, phones };
 }
 
-const SYSTEM = `Ты извлекаешь досье клиента из фактов сайта и поисковой выдачи. Отвечай ТОЛЬКО валидным JSON, без markdown и пояснений. Поля: name (название компании), business (чем занимается, 1-2 предложения), region (город офиса/штаб-квартиры, НЕ города выезда, доставки или обслуживания; если город офиса в фактах не найден — пустая строка), site (URL), contacts (телефон и/или email), smm_platforms (все найденные площадки с URL через запятую), smm_topics (рубрики, если видны на сайте), tone (деловой, на «вы»), notes (важные факты: год основания, рейтинг, статус — одной строкой). confidence — уверенность 0..1 по каждому заполненному полю. Не выдумывай: нет данных — пустая строка и confidence 0. Адрес и телефон — только дословно из фактов.`;
+function platformOf(url: string): string {
+  const u = url.toLowerCase();
+  if (u.includes('vk.ru') || u.includes('vk.com')) return 'VK';
+  if (u.includes('t.me') || u.includes('telegram.me') || u.includes('tg.me')) return 'Telegram';
+  if (u.includes('ok.ru')) return 'OK';
+  if (u.includes('max.ru')) return 'MAX';
+  if (u.includes('youtube.com')) return 'YouTube';
+  if (u.includes('instagram.com')) return 'Instagram';
+  return 'Соцсеть';
+}
+
+/** Нормализует ссылку на профиль и отбрасывает корневые/generic/служебные URL. */
+function meaningfulSocialUrl(raw: string): string | null {
+  let u = raw.trim().replace(/\s+/g, '').replace(/[),.;]+$/, '');
+  if (!/^https?:\/\//i.test(u)) u = 'https://' + u.replace(/^\/\//, '');
+  try {
+    const url = new URL(u);
+    let host = url.hostname.replace(/^www\./, '').toLowerCase();
+    let path = url.pathname.replace(/\/+$/, '');
+    if (!path || path === '/') return null;
+    if (host === 'telegram.me' || host === 'tg.me') host = 't.me';
+    if (host === 'vk.com') host = 'vk.ru';
+    const allowed = ['vk.ru', 't.me', 'ok.ru', 'max.ru', 'instagram.com', 'youtube.com'];
+    if (!allowed.includes(host)) return null;
+    if (host === 't.me' && path.startsWith('/s/')) path = path.slice(2);
+    const segments = path.split('/').filter(Boolean);
+    const slug = segments[segments.length - 1] ?? '';
+    const badSlugs = new Set(['help', 'ask', 'im', 'blog', 'contacts', 'about', 'login', 'join', 'share', 'web', 'api', 'search']);
+    if (badSlugs.has(slug.toLowerCase())) return null;
+    if (host === 't.me') {
+      if (segments.length !== 1 || !/^[a-z0-9_]{5,}$/i.test(slug)) return null;
+    } else if (host === 'vk.ru') {
+      const okVk = segments.length === 1 && /^[a-z0-9_.]{3,}$/i.test(slug) || /^\/(club|public|group)[0-9]+$/i.test(path);
+      if (!okVk) return null;
+    } else if (host === 'ok.ru') {
+      const okOk = segments.length === 1 && /^[a-z0-9_.]{3,}$/i.test(slug) || segments[0] === 'group' && segments.length === 2 && /^[a-z0-9_.]{3,}$/i.test(slug) || segments[0] === 'profile' && segments.length === 2;
+      if (!okOk) return null;
+    } else if (host === 'max.ru') {
+      if (segments.length !== 1 || !/^[a-z0-9_.]{3,}$/i.test(slug)) return null;
+    } else if (host === 'instagram.com') {
+      if (segments.length !== 1 || !/^[a-z0-9_.]{3,}$/i.test(slug)) return null;
+    }
+    return 'https://' + host + path;
+  } catch { return null; }
+}
+
+function brandTokens(input: EnrichInput, siteUrl?: string): string[] {
+  const tokens = new Set<string>();
+  const host = siteUrl ? siteUrl.replace(/^https?:\/\//i, '').replace(/^www\./i, '').split('/')[0] : '';
+  const stem = host.split('.')[0]?.toLowerCase();
+  if (stem && stem.length >= 3) {
+    tokens.add(stem);
+    const tr: Record<string, string> = { a: 'а', b: 'б', c: 'к', d: 'д', e: 'е', f: 'ф', g: 'г', h: 'х', i: 'и', j: 'й', k: 'к', l: 'л', m: 'м', n: 'н', o: 'о', p: 'п', r: 'р', s: 'с', t: 'т', u: 'у', v: 'в', y: 'й', z: 'з' };
+    tokens.add(stem.split('').map((c) => tr[c] ?? c).join(''));
+  }
+  if (host) tokens.add(host.toLowerCase());
+  if (input.name) tokens.add(input.name.toLowerCase());
+  return [...tokens];
+}
+
+function isRelevantSocial(url: string, haystack: string, tokens: string[]): boolean {
+  if (!tokens.length) return true;
+  const slug = url.toLowerCase();
+  const text = haystack.toLowerCase();
+  return tokens.some((t) => slug.includes(t) || text.includes(t));
+}
+
+/** Достаёт ссылки на профили из текста сниппетов/описаний, включая разбитые пробелами вида «https :// vk .ru/...». */
+function extractSocialUrls(text: string): string[] {
+  const normalized = text
+    .replace(/https?\s*:\s*\/\/\s*/gi, 'https://')
+    .replace(/\b(vk|ok|max)\s*\.\s*(ru|com)\b/gi, '$1.$2')
+    .replace(/\bt\s*\.\s*me\b/gi, 't.me');
+  const found = [...normalized.matchAll(/(?:https?:\/\/)?(?:www\.)?(?:vk\.(?:ru|com)|t\.me|telegram\.me|ok\.ru|max\.ru|instagram\.com)\/[A-Za-z0-9_\-./]+/gi)]
+    .map((m) => meaningfulSocialUrl(m[0]))
+    .filter((u): u is string => Boolean(u));
+  return [...new Set(found)];
+}
+
+function ogMeta(html: string, prop: string): string {
+  const tagM = html.match(new RegExp('<meta[^>]*' + prop + '[^>]*>', 'i'));
+  if (!tagM) return '';
+  const parts = tagM[0].split('content=');
+  if (parts.length < 2) return '';
+  const after = parts[1].trim();
+  const q = after[0];
+  return decode(after.slice(1).split(q)[0]);
+}
+
+export async function fetchSocialProfile(url: string): Promise<SocialProfile | null> {
+  const platform = platformOf(url);
+  const fetchUrl = platform === 'Telegram' ? url.replace('t.me/', 't.me/s/').replace('telegram.me/', 't.me/s/') : url;
+  try {
+    const res = await fetch(fetchUrl, { headers: { 'User-Agent': UA, 'Accept-Language': 'ru-RU,ru;q=0.9' }, signal: AbortSignal.timeout(10_000) });
+    if (!res.ok) return null;
+    const html = await res.text();
+    const decodedHtml = html.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\n/g, String.fromCharCode(10));
+    let title = ogMeta(html, 'og:title');
+    if (!title) { const tm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i); if (tm) title = decode(strip(tm[1])).replace(/\s*\|\s*ВКонтакте.*$/i, '').trim(); }
+    let description = ogMeta(html, 'og:description');
+    if (description.includes('View in Telegram')) description = description.split('View in Telegram')[0].trim();
+    if (description.startsWith('Наш сайт:')) description = '';
+    const plain = strip(decodedHtml);
+    const folM = (description + ' ' + plain).match(/([0-9][0-9\s.,]*)\s*(подписчиков|участников)/i);
+    const followers = folM ? folM[0].replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const phoneM = plain.match(/\+7[\s\-()\d]{10,}/g) ?? [];
+    const seenPhones = new Set<string>();
+    const contacts = phoneM.map((p) => p.replace(/\s+/g, ' ').trim()).filter((p) => { const d = p.replace(/\D/g, ''); if (seenPhones.has(d)) return false; seenPhones.add(d); return true; }).slice(0, 2).join(', ') || undefined;
+    // Последние посты: режем видимый текст страницы на фрагменты и берём содержательные — это темы, а не огрызок описания.
+    const chunks = plain.split(/(?=\b\d{1,2}[:.]\d{2}\b)|\n+/).map((s) => s.trim()).filter((s) => s.length >= 60 && s.length <= 400 && /[А-Яа-я]/.test(s));
+    const posts = [...new Set(chunks)].filter((s) => s !== description).slice(0, 5);
+    if (!title && !description && !followers && !posts.length) return null;
+    if (!description && posts.length) description = posts[0].slice(0, 800);
+    return { platform, url, title, description: description.slice(0, 800), followers, contacts, posts };
+  } catch { return null; }
+}
+
+const SYSTEM = `Ты извлекаешь досье клиента из фактов сайта и поисковой выдачи. Отвечай ТОЛЬКО валидным JSON, без markdown и пояснений. Поля: name (название компании), business (чем занимается, 1-2 предложения), region (город офиса/штаб-квартиры, НЕ города выезда, доставки или обслуживания; если город офиса в фактах не найден — пустая строка), site (URL), contacts (телефон и/или email), smm_platforms (все найденные площадки с URL через запятую), smm_topics (рубрики, если видны на сайте), tone (деловой, на «вы»), notes (важные факты: год основания, рейтинг, статус — одной строкой; плюс по каждой площадке из блока СОЦСЕТИ одной строкой: платформа — описание, подписчики). confidence — уверенность 0..1 по каждому заполненному полю. Не выдумывай: нет данных — пустая строка и confidence 0. Адрес и телефон — только дословно из фактов.`;
 
 /** Сайт и/или название+город -> черновик досье с уверенностью по полям. */
 export async function enrichDossier(input: EnrichInput): Promise<EnrichResult> {
   const site = input.site ? (input.site.startsWith("http") ? input.site : "https://" + input.site) : undefined;
   const nameQuery = [input.name, input.city].filter(Boolean).join(" ");
-  // Один запрос на клиента: 3 быстрых запроса подряд ловят anomaly-modal/429 по IP.
-  // Комбинированный запрос покрывает адрес, телефон и соцсети разом.
+  // Запрос «URL + ключевые слова» уводит DDG в generic-выдачу. Работает: домен отдельно,
+  // соцсети и контакты — отдельными запросами с паузой (полные заголовки сняли anomaly-modal).
+  const domain = site ? site.replace(/^https?:\/\//i, '').replace(/\/$/, '') : '';
   const queries = site
-    ? [`${site} адрес телефон VK Telegram OK MAX`]
+    ? [domain, `${domain} VK Telegram OK MAX`, `${domain} адрес телефон`]
     : nameQuery
-      ? [`${nameQuery} адрес телефон сайт VK Telegram`]
+      ? [nameQuery, `${nameQuery} адрес телефон`, `${nameQuery} VK Telegram OK MAX`]
       : [];
   const searchResults: DdgResult[] = [];
   for (const q of queries) {
     try { for (const r of await ddgSearch(q)) if (!searchResults.some((x) => x.url === r.url)) searchResults.push(r); } catch (e) { console.log(`[enrich] search fail ${q}: ${(e as Error).message}`); }
+    await sleep(1500);
   }
   let siteUrl = site;
   let facts: SiteFacts | null = null;
@@ -163,26 +285,96 @@ export async function enrichDossier(input: EnrichInput): Promise<EnrichResult> {
   } else if (siteUrl) {
     try { facts = extractSiteFacts(await fetchSiteHtml(siteUrl)); } catch (e) { console.log(`[enrich] fetch fail ${siteUrl}: ${(e as Error).message}`); }
   }
+  const tokens = brandTokens(input, siteUrl);
+  const socialUrls: string[] = [];
+  const pushSocial = (raw: string, haystack = ''): void => {
+    const full = meaningfulSocialUrl(raw);
+    if (!full) return;
+    if (!isRelevantSocial(full, haystack + ' ' + raw, tokens)) return;
+    const same = socialUrls.findIndex((x) => platformOf(x) === platformOf(full));
+    if (same >= 0) { if (full.length < socialUrls[same].length) socialUrls[same] = full; return; }
+    socialUrls.push(full);
+  };
+  if (facts) for (const s of facts.socials) pushSocial(s, facts.title + ' ' + facts.description);
+  for (const r of searchResults) {
+    pushSocial(r.url, r.title + ' ' + r.snippet);
+    for (const u of extractSocialUrls(r.title + ' ' + r.snippet)) pushSocial(u, r.title + ' ' + r.snippet);
+  }
+  const socials: SocialProfile[] = [];
+  const fetchOne = async (u: string): Promise<void> => {
+    const snip = searchResults.find((r) => r.url === u) ?? searchResults.find((r) => meaningfulSocialUrl(r.url) === u && !r.snippet.includes('Наш сайт:')) ?? searchResults.find((r) => meaningfulSocialUrl(r.url) === u);
+    const p = await fetchSocialProfile(u);
+    if (p) {
+      if ((!p.description || p.title.startsWith('Telegram:')) && snip) p.description = snip.snippet.slice(0, 500);
+      if (!p.followers && snip) { const fm = snip.snippet.match(/([0-9][0-9\s.,]*)\s*(подписчиков|участников)/i); if (fm) p.followers = fm[0].trim(); }
+      if (!isRelevantSocial(p.url, p.title + ' ' + p.description + ' ' + (snip?.title ?? '') + ' ' + (snip?.snippet ?? ''), tokens)) return;
+      socials.push(p);
+    } else if (snip) {
+      socials.push({ platform: platformOf(u), url: u, title: snip.title, description: snip.snippet.slice(0, 500), followers: '' });
+    }
+  };
+  for (const u of socialUrls.slice(0, 5)) await fetchOne(u);
+  // Второй проход: реальные профили часто указаны только в описаниях уже открытых площадок.
+  for (const s of [...socials]) for (const u of extractSocialUrls(s.title + ' ' + s.description)) pushSocial(u, s.title + ' ' + s.description);
+  for (const u of socialUrls) {
+    if (socials.length >= 5) break;
+    if (!socials.some((s) => s.url === u)) await fetchOne(u);
+  }
+  // Чистка соцсетей перед контекстом: маркет-обрывки VK — не посты.
+  for (const s of socials) {
+    s.posts = (s.posts ?? []).filter((p) => p.length >= 80 && /[А-Яа-я]/.test(p) && !p.includes("market") && !p.includes("Программа тура")).slice(0, 3);
+    if (s.description.includes("market") || s.description.includes("Программа тура")) s.description = s.posts[0] ?? "";
+    s.description = s.description.split('View in Telegram')[0].trim();
+    if (s.description.startsWith('Наш сайт:')) s.description = '';
+    if (!s.title || s.title === 'ВКонтакте' || s.title.startsWith('Telegram:')) { const t = searchResults.find((r) => r.url === s.url); if (t) s.title = t.title; }
+    if (!s.followers || !s.description) { const slug = s.url.split("/").filter(Boolean).pop() ?? ""; const platRe = s.platform === 'VK' ? /vk\.(ru|com)/i : s.platform === 'Telegram' ? /(t\.me|tg\.me|telegram\.me)/i : s.platform === 'OK' ? /ok\.ru/i : s.platform === 'MAX' ? /max\.ru/i : /./; const sn = searchResults.find((r) => r.url === s.url) ?? searchResults.find((r) => platRe.test(r.url) && r.url.includes(slug)); if (sn && !s.description) s.description = sn.snippet.split('View in Telegram')[0].trim().slice(0, 800); const fm = [sn?.snippet ?? '', ...searchResults.filter((r) => platRe.test(r.url)).map((r) => r.snippet)].join(' ').match(/([0-9][0-9\s.,]*)\s*(подписчиков|участников)/i); if (fm && !s.followers) s.followers = fm[0].replace(/\s+/g, " ").trim(); }
+  }
   const context = [
     input.name ? `Название от пользователя: ${input.name}` : "",
     input.city ? `Город от пользователя: ${input.city}` : "",
     siteUrl ? `Сайт: ${siteUrl}` : "",
     facts ? [`Title: ${facts.title || "—"}`, `Description: ${facts.description || "—"}`, `H1: ${facts.h1s.join(" | ") || "—"}`, `Телефоны на сайте: ${facts.phones.join(", ") || "—"}`, `Соцсети на сайте: ${facts.socials.join(", ") || "—"}`, `Текст сайта (фрагмент): ${facts.bodyText.slice(0, 2500)}`].join("\n") : "Сайт не загрузился.",
+    socials.length ? ['СОЦСЕТИ (просмотрены напрямую, включая последние посты):', ...socials.map((s) => '- ' + s.platform + ': ' + s.url + ' | ' + s.title + ' | ' + s.description + ' | ' + s.followers + (s.contacts ? ' | контакты: ' + s.contacts : '') + (s.posts?.length ? '\n  Последние посты: ' + s.posts.slice(0, 3).map((p) => p.slice(0, 200)).join(' /// ') : ''))].join('\n') : 'Соцсети напрямую не открылись — только сниппеты из выдачи.',
     "ПОИСКОВАЯ ВЫДАЧА:",
     ...searchResults.slice(0, 12).map((r) => `- ${r.title} | ${r.url} | ${r.snippet}`),
   ].filter(Boolean).join("\n");
-  const raw = await chat("research", SYSTEM, context, { maxTokens: 800, temperature: 0.2 });
-  const m = raw.match(/\{[\s\S]*\}/);
-  if (!m) throw new Error("enrich: модель вернула не JSON");
-  const parsed = JSON.parse(m[0]) as Record<string, unknown>;
+  let raw = "";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      raw = await chat("research", SYSTEM, context, { maxTokens: 1500, temperature: 0.2 });
+    } catch (e) {
+      console.log(`[enrich] chat fail, попытка ${attempt}/3: ${(e as Error).message}`);
+      raw = "";
+    }
+    console.log(`[enrich] попытка ${attempt}/3: raw len=${raw.length}`);
+    if (raw.includes('{')) break;
+    if (attempt < 3) await sleep(3000 * attempt);
+  }
+  if (!raw.includes('{')) {
+    console.log('[enrich] research не дал JSON, пробую writing-слот');
+    try { raw = await chat('writing', SYSTEM, context, { maxTokens: 1500, temperature: 0.2 }); console.log(`[enrich] writing: raw len=${raw.length}`); } catch (e) { console.log(`[enrich] writing fail: ${(e as Error).message}`); }
+  }
+  const cleaned = raw.replace("```json", "").replace("```", "").trim();
+  const start = cleaned.indexOf("{");
+  const end = cleaned.lastIndexOf("}");
+  let parsed: Record<string, unknown> = {};
+  if (start >= 0 && end > start) {
+    try { parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>; } catch { console.log("[enrich] raw parse fail:", raw.slice(0, 800)); }
+  } else {
+    console.log("[enrich] raw no JSON, fallback из фактов:", raw.slice(0, 500));
+  }
+  if (!String(parsed.name ?? "") && !String(parsed.business ?? "")) {
+    const titleName = (facts?.title || "").split(" - ")[0].replace(/^Туристическая компания /i, "").trim();
+    parsed = { ...parsed, name: titleName || input.name || "", business: facts?.description || facts?.title || "", notes: socials.map((s) => `${s.platform} — ${s.description || s.title}${s.followers ? `; ${s.followers}` : ""}`).join("\n") };
+  }
   const str = (k: string, limit: number): string => cut(String(parsed[k] ?? ""), limit);
   const dossier = {
     name: str("name", DOSSIER_LIMITS.name) || input.name || "",
     business: str("business", DOSSIER_LIMITS.business),
     region: str("region", DOSSIER_LIMITS.region) || input.city || "",
     site: str("site", DOSSIER_LIMITS.site) || siteUrl || undefined,
-    contacts: str("contacts", DOSSIER_LIMITS.contacts) || (facts?.phones[0] ?? undefined),
-    smm_platforms: cut(facts?.socials.length ? facts.socials.join(", ") : str("smm_platforms", DOSSIER_LIMITS.smm_platforms), DOSSIER_LIMITS.smm_platforms) || undefined,
+    contacts: facts?.phones[0] ?? (str("contacts", DOSSIER_LIMITS.contacts).split(",")[0]?.trim() || undefined),
+    smm_platforms: cut(socials.length ? socials.map((s) => s.url.replace(/^https?:\/\/(www\.)?/, '')).join(', ') : str("smm_platforms", DOSSIER_LIMITS.smm_platforms), DOSSIER_LIMITS.smm_platforms) || undefined,
     smm_topics: str("smm_topics", DOSSIER_LIMITS.smm_topics) || undefined,
     tone: str("tone", DOSSIER_LIMITS.tone) || "деловой, на «вы»",
     notes: str("notes", DOSSIER_LIMITS.notes) || undefined,
@@ -193,5 +385,5 @@ export async function enrichDossier(input: EnrichInput): Promise<EnrichResult> {
     const v = Number(confRaw[k] ?? 0);
     confidence[k] = Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0;
   }
-  return { dossier, confidence, sources: searchResults.map((r) => r.url), searchResults };
+  return { dossier, confidence, sources: searchResults.map((r) => r.url), searchResults, socials };
 }
