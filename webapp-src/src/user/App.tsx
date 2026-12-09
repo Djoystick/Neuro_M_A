@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react';
 import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson, openInvoiceLink } from '../shared/api';
 import { Icon, type IconName } from '../shared/icons';
 import { ActivityChart, UsageRing } from './ActivityChart';
+import leadAvatar from './assets/01-lead.png';
+import brieferAvatar from './assets/02-briefer.png';
+import seoAvatar from './assets/03-seo-analyst.png';
+import clusterAvatar from './assets/04-cluster.png';
 import type { PersonalActivity } from '../shared/types';
 
 interface Personal { used_today: number; limit: number; left: number; goal_limit: number; brief_limit: number; tokens_today?: number; tokens_month?: number; tokens_daily_limit?: number; tokens_monthly_limit?: number; }
@@ -35,6 +39,15 @@ const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: str
 function empMeta(e: Emp) {
   return EMP_META.find((m) => m.match.test(e.id + ' ' + e.title + ' ' + e.command)) ?? { icon: 'spark' as IconName, grad: 'g1', result: e.does };
 }
+function avatarFor(id: string, title = ''): string {
+  const k = (id + ' ' + title).toLowerCase();
+  if (/lead|тимлид|team|команд/.test(k)) return leadAvatar;
+  if (/brief|бриф/.test(k)) return brieferAvatar;
+  if (/analyze|seo|аналит/.test(k)) return seoAvatar;
+  if (/cluster|кластер/.test(k)) return clusterAvatar;
+  return '';
+}
+function shortText(s: string, n = 76): string { return s.length > n ? s.slice(0, n - 1).trim() + '…' : s; }
 function clientSubtitle(c: Client): string {
   if (c.business && c.business !== c.name) return c.business;
   if (c.tone && c.tone !== c.name) return c.tone;
@@ -90,6 +103,7 @@ export function App(props: { authed: boolean }) {
   const [clientQuery, setClientQuery] = useState('');
   const [saving, setSaving] = useState(false);
   const [openEmp, setOpenEmp] = useState('');
+  const [info, setInfo] = useState<{ title: string; body: string; command?: string } | null>(null);
   const [openClient, setOpenClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState<Client | null>(null);
   const [savingClient, setSavingClient] = useState(false);
@@ -163,6 +177,12 @@ export function App(props: { authed: boolean }) {
   const switchAccount = async (id: number) => { try { await putJson('/api/me/account/active', { account_id: id }); setToast('Аккаунт переключён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
   const toggleMember = async (m: Member) => { try { await putJson('/api/me/account/members/' + m.tg_user_id, { status: m.status === 'disabled' ? 'active' : 'disabled' }); setToast('Участник обновлён'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
   const applyPreset = (p: StaffPreset) => { haptic('tap'); setStaffPreset(p.id); setStaffEnabled([...p.enabled]); };
+  const showPresetInfo = () => {
+    const p = staff?.presets.find((x) => x.id === staffPreset);
+    if (!p || !staff) { setInfo({ title: 'Свой состав', body: 'Состав собран вручную переключателями ниже.\n\nВ одной цепочке /goal — до ' + (staff?.limits.maxChain ?? 0) + ' шагов, лишнее менеджер не запустит. Редактор и фактчек работают всегда.' }); return; }
+    const chain = p.chain.map((id) => staff.catalog.find((r) => r.id === id)?.title ?? id).join(' → ');
+    setInfo({ title: p.title, body: p.hint + '\n\nЦепочка: ' + chain + '\nНа выходе: ' + p.deliverable + '\nНужно в досье: ' + p.requires_dossier.map((f) => DOSSIER_LABELS[f] ?? f).join(', ') + '\nПример цели: /goal ' + p.goal_example });
+  };
   const toggleStaff = (id: string) => { haptic('tap'); setStaffPreset('custom'); setStaffEnabled((prev) => prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]); };
   const saveStaff = async () => { if (!staff || savingStaff) return; setSavingStaff(true); try { await putJson('/api/me/staff', { preset_id: staffPreset, enabled: staffEnabled }); setToast('Состав штата сохранён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingStaff(false); } };
   const openClientForm = async (c: Client) => { setOpenClient(c); setClientForm({ ...c }); if (c.id) { try { const s = await getJson('/api/me/clients/' + c.id + '/staff') as { settings: { preset_id: string } }; setClientStaffPreset(s.settings.preset_id); } catch { setClientStaffPreset(''); } } };
@@ -254,45 +274,47 @@ export function App(props: { authed: boolean }) {
         ) : null}
         {tab === 'staff' ? (
           <div>
-            <h2>Сотрудники</h2>
-            <p className='hint'>Команда, которая делает маркетинг за тебя. Нажми на карточку — покажу, что получишь и с чего начать.</p>
-            {staff ? <div className='learn-card'><b>Состав для /goal</b><p className='hint'>Выбери пресет или собери состав сам: максимум {staff.limits.maxActive} сотрудников в составе, в одной цепочке — до {staff.limits.maxChain} шагов. Выключенный сотрудник в работу не встанет. Редактор и фактчек работают всегда и не выключаются.</p><div className='preset-cards'>{staff.presets.map((p) => { const chainRoles = p.chain.map((id) => staff.catalog.find((r) => r.id === id)).filter(Boolean); const secs = chainRoles.reduce((a, r) => a + (r ? r.chain_cost.seconds : 0), 0); const active = staffPreset === p.id; return <button key={p.id} className={'preset-card' + (active ? ' active' : '')} aria-pressed={active} onClick={() => applyPreset(p)}><span className='preset-card-head'><b>{p.title}</b>{active ? <span className='meta-chip'>выбран</span> : null}</span><small>{p.hint}</small><small><b>Цепочка:</b> {chainRoles.map((r) => r ? r.title : '').join(' → ') || '—'} · ~{Math.max(1, Math.round(secs / 60))} мин</small><small><b>На выходе:</b> {p.deliverable}</small><small><b>Нужно в досье:</b> {p.requires_dossier.map((f) => DOSSIER_LABELS[f] ?? f).join(', ')}</small><small><b>Пример цели:</b> /goal {p.goal_example}</small></button>; })}</div>{staff.catalog.map((r) => <div className='staff-toggle-row' key={r.id}><span><b>{r.title}</b><small>{r.does}</small><small>~{r.chain_cost.seconds} с · {r.command}{r.available ? '' : ' · скоро'}</small></span><input type='checkbox' aria-label={r.title} checked={staffEnabled.includes(r.id)} disabled={!r.available} onChange={() => toggleStaff(r.id)} /></div>)}<p className='hint'>Активно: {staffEnabled.length} из {staff.limits.maxActive}. Оценка полного прохода цепочки: ~{Math.max(1, Math.round(staffEstimate.seconds / 60))} мин. В одном /goal — до {staff.limits.maxChain} шагов: лишнее менеджер не запустит.</p>{staffWarnings.map((w) => <p className='hint' key={w}>⚠ {w}</p>)}<button className='btn' disabled={savingStaff || staffEnabled.length === 0 || staffEnabled.length > staff.limits.maxActive} onClick={() => void saveStaff()}>{savingStaff ? 'Сохраняю…' : 'Сохранить состав'}</button></div> : null}
-            <input className='search' value={query} onChange={(e) => setQuery(e.target.value)} placeholder='Поиск по сотрудникам…' />
-            <div className='card-list'>
-              {filtered.map((e, i) => {
-                const m = empMeta(e);
-                const open = openEmp === e.id;
-                return (
-                  <div className={'emp-card' + (open ? ' open' : '')} key={e.id} style={{ animationDelay: i * 70 + 'ms' }}>
-                    <button className='emp-row' aria-expanded={open} onClick={() => { haptic('tap'); setOpenEmp(open ? '' : e.id); }}>
-                      <span className={'staff-avatar ' + m.grad}><Icon name={m.icon} size={22} /></span>
-                      <span className='emp-copy'><b>{e.title}</b><small>{e.does}</small></span>
-                      {e.tier ? <span className={'meta-chip' + (e.tier === 'paid' ? ' warn' : '')}>{e.tier === 'paid' ? '$' + (e.price_usd ?? 19) + '/мес' : 'бесплатно'}</span> : null}
-                      <span className='cmd-chip'>{e.command.split(' ')[0]}</span>
-                      <span className='chev'><Icon name='chevron' size={18} /></span>
-                    </button>
-                    {open ? (
-                      <div className='emp-detail'>
-                        <p className='result-line'><Icon name='check' size={16} /><span><b>Что получишь:</b> {m.result}</span></p>
-                        {e.tier === 'paid' ? <div className='intro-card'><b>Платный сотрудник: ${e.price_usd ?? 19}/мес</b><p className='hint'>Или весь платный штат в тарифе «Команда» — $49/мес. Оплата прямо в пульте появится в версии 1.0, сейчас доступ открывает владелец проекта.</p><p className='hint'>Бесплатная альтернатива: Брифёр (/brief) — готовое ТЗ, по которому текст можно написать самому.</p></div> : null}
-                        <div className='cmd-box'><code>{e.command}</code><button className='copy-btn' onClick={() => void copy(e.command.split(',')[0].trim())}><Icon name='copy' size={15} /> Копировать</button></div>
+            <h2>Штат</h2>
+            <p className='hint'>Кто работает в цепочке /goal. Подробности о сотруднике — по кнопке «?».</p>
+            {staff ? (
+              <div className='panel'>
+                <div className='panel-head'><b>Состав для /goal</b><span>{staffEnabled.length} из {staff.limits.maxActive} выбрано</span></div>
+                <div className='preset-strip'>
+                  {staff.presets.map((p) => <button key={p.id} className={'preset-chip' + (staffPreset === p.id ? ' active' : '')} aria-pressed={staffPreset === p.id} onClick={() => applyPreset(p)}>{staffPreset === p.id ? '✓ ' : ''}{p.title}</button>)}
+                  <button className='info-btn' aria-label='Подробнее о пресете' onClick={showPresetInfo}>?</button>
+                </div>
+                <div className='staff-list'>
+                  {staff.catalog.map((r) => {
+                    const selected = staffEnabled.includes(r.id);
+                    const av = avatarFor(r.id, r.title);
+                    const m = empMeta({ id: r.id, username: '', title: r.title, does: r.does, command: r.command } as Emp);
+                    return (
+                      <div className={'staff-row' + (selected ? ' selected' : '')} key={r.id}>
+                        <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
+                        <span className='emp-copy'><b>{r.title}</b><small>{shortText(r.does)}</small><span className={'status-pill' + (selected ? ' on' : '')}>{selected ? '● Выбран' : '○ Не выбран'}{r.available ? '' : ' · скоро'}{r.tier === 'paid' ? ' · платный' : ''}</span></span>
+                        <button className='info-btn' aria-label={'Подробнее: ' + r.title} onClick={() => setInfo({ title: r.title, body: r.does + '\n\nЧто получишь: ' + m.result + '\nВремя шага: ~' + r.chain_cost.seconds + ' с\n' + (r.tier === 'paid' ? 'Платный сотрудник: входит в тариф «Команда» или покупается поштучно в магазине.' : 'Бесплатный сотрудник.'), command: r.command })}>?</button>
+                        <button className={'switch' + (selected ? ' on' : '')} role='switch' aria-checked={selected} aria-label={r.title} disabled={!r.available} onClick={() => toggleStaff(r.id)}><span /></button>
                       </div>
-                    ) : null}
-                  </div>
-                );
-              })}
-            </div>
-            {filtered.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : null}
+                    );
+                  })}
+                </div>
+                <div className='staff-foot'>
+                  <p className='hint'>Оценка полного прохода: ~{Math.max(1, Math.round(staffEstimate.seconds / 60))} мин · в одном /goal до {staff.limits.maxChain} шагов.</p>
+                  {staffWarnings.map((w) => <p className='hint' key={w}>⚠ {w}</p>)}
+                  <button className='btn' disabled={savingStaff || staffEnabled.length === 0 || staffEnabled.length > staff.limits.maxActive} onClick={() => void saveStaff()}>{savingStaff ? 'Сохраняю…' : 'Сохранить состав'}</button>
+                </div>
+              </div>
+            ) : <div className='empty'>Загружаю штат…</div>}
           </div>
         ) : null}
         {tab === 'shop' ? (
           <div>
             <h2>Магазин</h2>
-            <p className='hint'>Сотрудники по подписке, на месяц. После оплаты они сами появятся во вкладке «Штат».</p>
-            {shop?.trial_available ? <button className='btn' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Попробовать бесплатно 7 дней'}</button> : null}
-            {quota ? <div className='intro-card'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : quota.plan === 'trial' ? 'Пробный период' : 'Бесплатный'}</b><small>{quota.used_month.toLocaleString('ru-RU')} из {quota.quota.toLocaleString('ru-RU')} токенов за месяц</small><div className='progress-track'><span style={{ width: Math.min(100, Math.round(quota.pct * 100)) + '%' }} /></div>{quota.warn ? <small>{quota.hard_stop ? 'Квота исчерпана' : 'Квота почти исчерпана'}</small> : null}</div> : null}
-            {(() => { const current = shop?.entitlements?.find((en) => en.kind === 'employee' && en.status === 'active')?.employee_id ?? null; if (!current || !shop) return null; const others = shop.products.filter((p) => p.id !== current); if (!others.length) return null; return <div className='intro-card'><b>«Старт»: сейчас {shop.products.find((p) => p.id === current)?.title ?? current}</b><p className='hint'>Бесплатная смена сотрудника — 1 раз в 30 дней.</p>{others.map((p) => <button key={p.id} className='btn ghost' disabled={switchBusy === p.id} onClick={() => void switchStart(p.id)}>{switchBusy === p.id ? 'Меняю…' : 'Сменить на ' + p.title}</button>)}</div>; })()}
-            {shop?.entitlements?.length ? <div className='intro-card'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
+            <p className='hint'>Сотрудники по подписке на месяц. Подробности — по кнопке «?».</p>
+            {shop?.trial_available ? <button className='btn add-client' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Попробовать бесплатно 7 дней'}</button> : null}
+            {quota ? <div className='panel'><div className='panel-head'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : quota.plan === 'trial' ? 'Пробный период' : 'Бесплатный'}</b><span>{quota.used_month.toLocaleString('ru-RU')} / {quota.quota.toLocaleString('ru-RU')} токенов</span></div><div className='progress-track'><span style={{ width: Math.min(100, Math.round(quota.pct * 100)) + '%' }} /></div>{quota.warn ? <small>{quota.hard_stop ? 'Квота исчерпана' : 'Квота почти исчерпана'}</small> : null}</div> : null}
+            {(() => { const current = shop?.entitlements?.find((en) => en.kind === 'employee' && en.status === 'active')?.employee_id ?? null; if (!current || !shop) return null; const others = shop.products.filter((p) => p.id !== current); if (!others.length) return null; return <div className='panel'><b>«Старт»: сейчас {shop.products.find((p) => p.id === current)?.title ?? current}</b><p className='hint'>Бесплатная смена сотрудника — 1 раз в 30 дней.</p>{others.map((p) => <button key={p.id} className='btn ghost small' disabled={switchBusy === p.id} onClick={() => void switchStart(p.id)}>{switchBusy === p.id ? 'Меняю…' : 'Сменить на ' + p.title}</button>)}</div>; })()}
+            {shop?.entitlements?.length ? <div className='panel'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
             <div className='chip-row'>
               <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
               <button className={'chip' + (shopFilter === 'team' ? ' active' : '')} onClick={() => setShopFilter('team')}>Команда $49</button>
@@ -301,38 +323,32 @@ export function App(props: { authed: boolean }) {
             </div>
             {shop ? (
               <div className='shop-grid'>
-                {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const open = openShop === p.id; const inCart = cart.includes(p.id); return (
-                  <div className='shop-card featured' key={p.id}>
-                    <span className='shop-badge'><Icon name='star' size={13} /> Рекомендуем</span>
-                    <button className='emp-row' onClick={() => { haptic('tap'); setOpenShop(open ? '' : p.id); }}>
-                      <span className={'staff-avatar ' + m.grad}><Icon name='star' size={22} /></span>
-                      <span className='emp-copy'><b>{p.title}</b><small>{p.does}</small></span>
-                    </button>
+                {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const inCart = cart.includes(p.id); return (
+                  <div className='shop-tile featured' key={p.id}>
+                    <div className='shop-top'><span className='staff-avatar'><img src={leadAvatar} alt='' /></span><span className='shop-badge'><Icon name='star' size={12} /> Рекомендуем</span></div>
+                    <h3>{p.title}</h3><p>{shortText(p.does, 90)}</p>
                     <div className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес · все платные сотрудники</span></div>
-                    {open ? <div className='emp-detail'><p className='result-line'><Icon name='check' size={16} /><span><b>Что входит:</b> все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.</span></p></div> : null}
-                    <button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор — $49/мес'}</button>
+                    <div className='shop-actions'><button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто входит: все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.' })}>?</button><button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button></div>
                   </div>
                 ); })}
-                {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const open = openShop === p.id; const inCart = cart.includes(p.id); return (
-                  <div className='shop-card' key={p.id}>
-                    <button className='emp-row' onClick={() => { haptic('tap'); setOpenShop(open ? '' : p.id); }}>
-                      <span className={'staff-avatar ' + m.grad}><Icon name={m.icon} size={22} /></span>
-                      <span className='emp-copy'><b>{p.title}</b><small>{p.does}</small></span>
-                    </button>
+                {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const av = avatarFor(p.id, p.title); const inCart = cart.includes(p.id); return (
+                  <div className='shop-tile' key={p.id}>
+                    <div className='shop-top'><span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span><span className='meta-chip warn'>платный</span></div>
+                    <h3>{p.title}</h3><p>{shortText(p.does, 64)}</p>
                     <div className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></div>
-                    {open ? <div className='emp-detail'><p className='result-line'><Icon name='check' size={16} /><span><b>Что получишь:</b> {m.result}</span></p><p className='hint'>Бесплатная альтернатива: {shopFreeAlt(p.id)}</p></div> : null}
-                    <button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор — $19/мес'}</button>
+                    <div className='shop-actions'><button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button><button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button></div>
                   </div>
                 ); })}
-                {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => (
-                  <div className='shop-card' key={f.id}>
-                    <span className='emp-copy'><b>{f.title}</b><small>{f.does}</small></span>
-                    <span className='meta-chip'>бесплатно</span>
+                {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => { const m = empMeta({ id: f.id, username: '', title: f.title, does: f.does, command: f.command } as Emp); const av = avatarFor(f.id, f.title); return (
+                  <div className='shop-tile' key={f.id}>
+                    <div className='shop-top'><span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span><span className='meta-chip'>бесплатно</span></div>
+                    <h3>{f.title}</h3><p>{shortText(f.does, 64)}</p>
+                    <div className='shop-actions'><button className='info-btn' aria-label={'Подробнее: ' + f.title} onClick={() => setInfo({ title: f.title, body: f.does + '\n\nЧто получишь: ' + m.result, command: f.command })}>?</button></div>
                   </div>
-                ))}
+                ); })}
               </div>
             ) : <div className='empty'>Загружаю каталог…</div>}
-            {cart.length ? <div className='cart-bar'><span><b>{'Мой набор: ' + cart.length}</b><small>{' · $' + cartTotal + '/мес'}</small></span><button className='btn' disabled={paying} onClick={() => void checkout()}>{paying ? 'Открываю счёт…' : 'Оформить подписку · $' + cartTotal + '/мес'}</button></div> : null}
+            {cart.length ? <div className='cart-bar'><span><b>{'Мой набор: ' + cart.length}</b><small>{' · $' + cartTotal + '/мес'}</small></span><button className='btn' disabled={paying} onClick={() => void checkout()}>{paying ? 'Открываю счёт…' : 'Оформить · $' + cartTotal + '/мес'}</button></div> : null}
           </div>
         ) : null}
         {tab === 'clients' ? (
@@ -412,6 +428,15 @@ export function App(props: { authed: boolean }) {
           </div>
         ) : null}
       </main>
+      {info ? (
+        <div className='sheet' onClick={() => setInfo(null)}>
+          <div className='sheet-card' role='dialog' aria-modal='true' aria-label={info.title} onClick={(e) => e.stopPropagation()}>
+            <div className='sheet-head'><h3>{info.title}</h3><button className='iconbtn' aria-label='Закрыть' onClick={() => setInfo(null)}><Icon name='close' size={18} /></button></div>
+            <p className='info-body'>{info.body}</p>
+            {info.command ? <div className='cmd-box'><code>{info.command}</code><button className='copy-btn' onClick={() => void copy(info.command.split(',')[0].trim())}><Icon name='copy' size={15} /> Копировать</button></div> : null}
+          </div>
+        </div>
+      ) : null}
       {toast ? <div className='toast' onClick={() => setToast('')}>{toast}</div> : null}
       <nav className='tabbar'>
         <button aria-selected={tab === 'home'} onClick={() => { haptic('tap'); setTab('home'); }}><span className='tab-icon'><Icon name='home' /></span><span className='tab-label'>Главная</span></button>

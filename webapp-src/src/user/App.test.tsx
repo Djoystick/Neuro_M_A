@@ -49,23 +49,25 @@ describe('Пульт пользователя', () => {
     expect(screen.queryByText(/модел/)).toBeNull();
   });
 
-  it('поиск фильтрует сотрудников', async () => {
+  it('штат компактный: статус выбран/не выбран и «?» с подробностями', async () => {
     mockUser();
     render(<App authed />);
     fireEvent.click(await screen.findByRole('button', { name: 'Штат' }));
-    fireEvent.change(screen.getByPlaceholderText('Поиск по сотрудникам…'), { target: { value: 'конкурентов' } });
-    expect(screen.getAllByText('SEO-аналитик').length).toBeGreaterThan(0);
-    expect(screen.queryByText('Тимлид')).toBeNull();
+    expect(await screen.findByText('Состав для /goal')).toBeTruthy();
+    expect(screen.getAllByText('● Выбран').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('○ Не выбран').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Копирайтер' }));
+    expect(await screen.findByText(/Что получишь:/)).toBeTruthy();
   });
 
-  it('витрина: платный сотрудник показывает цену, тариф и бесплатную альтернативу', async () => {
+  it('витрина: платный сотрудник показывает цену и бесплатную альтернативу', async () => {
     mockUser();
     render(<App authed />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Штат' }));
-    expect(screen.getAllByText('$19/мес').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('бесплатно').length).toBeGreaterThan(0);
-    fireEvent.click(screen.getByRole('button', { name: /Копирайтер/ }));
-    expect(screen.getByText(/тарифе «Команда»/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', { name: 'Магазин' }));
+    expect(await screen.findByText('Команда')).toBeTruthy();
+    expect(screen.getAllByText('$19').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Копирайтер' }));
+    expect(await screen.findByText(/Что получишь:/)).toBeTruthy();
     expect(screen.getByText(/Бесплатная альтернатива/)).toBeTruthy();
   });
 
@@ -76,9 +78,9 @@ describe('Пульт пользователя', () => {
     expect(await screen.findByText('Команда')).toBeTruthy();
     expect(screen.getAllByText('$19').length).toBeGreaterThan(0);
     expect(screen.getByText('Бесплатные')).toBeTruthy();
-    fireEvent.click(screen.getAllByRole('button', { name: /В набор — \$19\/мес/ })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'В набор' })[1]);
     expect(await screen.findByText(/Мой набор: 1/)).toBeTruthy();
-    expect(screen.getByText(/Оформить подписку · \$19\/мес/)).toBeTruthy();
+    expect(screen.getByText(/Оформить · \$19\/мес/)).toBeTruthy();
   });
 
   it('клиент открывается формой досье со своими полями', async () => {
@@ -104,8 +106,8 @@ describe('Пульт пользователя', () => {
     expect(await screen.findByText('Состав для /goal')).toBeTruthy();
     expect(screen.getAllByText(/до 4 шагов/).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: /Соцсети/ }));
-    expect((screen.getByLabelText('SMM-контент') as HTMLInputElement).checked).toBe(true);
-    expect((screen.getByLabelText('SEO-аналитик') as HTMLInputElement).checked).toBe(false);
+    expect(screen.getByRole('switch', { name: 'SMM-контент' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('switch', { name: 'SEO-аналитик' }).getAttribute('aria-checked')).toBe('false');
     expect(screen.getByRole('button', { name: 'Сохранить состав' })).toBeTruthy();
   });
 
