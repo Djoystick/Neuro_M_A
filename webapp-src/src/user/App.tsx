@@ -324,26 +324,28 @@ export function App(props: { authed: boolean }) {
             {shop ? (
               <div className='shop-grid'>
                 {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const inCart = cart.includes(p.id); return (
-                  <div className='shop-tile featured' key={p.id}>
-                    <div className='shop-top'><span className='staff-avatar'><img src={leadAvatar} alt='' /></span><span className='shop-badge'><Icon name='star' size={12} /> Рекомендуем</span></div>
-                    <h3>{p.title}</h3><p>{shortText(p.does, 90)}</p>
-                    <div className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес · все платные сотрудники</span></div>
-                    <div className='shop-actions'><button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто входит: все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.' })}>?</button><button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button></div>
+                  <div className='shop-row featured' key={p.id}>
+                    <span className='staff-avatar'><img src={leadAvatar} alt='' /></span>
+                    <span className='emp-copy'><b>{p.title}</b><small>{shortText(p.does, 56)}</small><span className='status-pill on'>★ Рекомендуем</span></span>
+                    <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
+                    <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто входит: все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.' })}>?</button>
+                    <button className={'btn small' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
                   </div>
                 ); })}
                 {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const av = avatarFor(p.id, p.title); const inCart = cart.includes(p.id); return (
-                  <div className='shop-tile' key={p.id}>
-                    <div className='shop-top'><span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span><span className='meta-chip warn'>платный</span></div>
-                    <h3>{p.title}</h3><p>{shortText(p.does, 64)}</p>
-                    <div className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></div>
-                    <div className='shop-actions'><button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button><button className={'btn' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button></div>
+                  <div className='shop-row' key={p.id}>
+                    <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
+                    <span className='emp-copy'><b>{p.title}</b><small>{shortText(p.does, 56)}</small><span className='status-pill'>платный</span></span>
+                    <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
+                    <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button>
+                    <button className={'btn small' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
                   </div>
                 ); })}
                 {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => { const m = empMeta({ id: f.id, username: '', title: f.title, does: f.does, command: f.command } as Emp); const av = avatarFor(f.id, f.title); return (
-                  <div className='shop-tile' key={f.id}>
-                    <div className='shop-top'><span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span><span className='meta-chip'>бесплатно</span></div>
-                    <h3>{f.title}</h3><p>{shortText(f.does, 64)}</p>
-                    <div className='shop-actions'><button className='info-btn' aria-label={'Подробнее: ' + f.title} onClick={() => setInfo({ title: f.title, body: f.does + '\n\nЧто получишь: ' + m.result, command: f.command })}>?</button></div>
+                  <div className='shop-row' key={f.id}>
+                    <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
+                    <span className='emp-copy'><b>{f.title}</b><small>{shortText(f.does, 56)}</small><span className='status-pill on'>бесплатно</span></span>
+                    <button className='info-btn' aria-label={'Подробнее: ' + f.title} onClick={() => setInfo({ title: f.title, body: f.does + '\n\nЧто получишь: ' + m.result, command: f.command })}>?</button>
                   </div>
                 ); })}
               </div>

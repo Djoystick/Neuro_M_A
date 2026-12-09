@@ -117,18 +117,13 @@ button{font:inherit}
 .switch span{display:block;width:23px;height:23px;border-radius:50%;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.25);transition:transform var(--dur-fast) var(--ease)}
 .switch.on{background:var(--success)}.switch.on span{transform:translateX(19px)}.switch:disabled{opacity:.4;cursor:default}
 .staff-foot{margin-top:10px}.staff-foot .hint{margin:0 0 10px}.staff-foot .btn{width:100%}
-/* Compact shop */
-.shop-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-.shop-tile{position:relative;background:var(--surface);border:1px solid var(--border);border-radius:18px;box-shadow:var(--shadow-card);padding:13px;display:grid;gap:8px;align-content:start}
-.shop-tile.featured{grid-column:1/-1;border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:linear-gradient(135deg,var(--accent-soft),var(--surface) 58%)}
-.shop-tile .staff-avatar{width:44px;height:44px}
-.shop-tile h3{margin:0;font-size:15px;letter-spacing:-.01em;line-height:1.25}
-.shop-tile p{margin:0;color:var(--ink-secondary);font-size:12px;line-height:1.4;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:34px}
-.shop-tile.featured p{-webkit-line-clamp:1;min-height:0}
-.shop-top{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
-.shop-badge{display:inline-flex;align-items:center;gap:4px;height:23px;padding:0 8px;border-radius:999px;background:var(--ink);color:var(--surface);font-size:11px;font-weight:700}
-.shop-price{display:flex;align-items:baseline;gap:4px}.shop-price b{font-size:24px;line-height:1;font-weight:800;letter-spacing:-.04em}.shop-price span{color:var(--ink-secondary);font-size:12px}
-.shop-actions{display:flex;gap:7px;align-items:center}.shop-actions .btn{flex:1;height:40px;border-radius:11px;font-size:14px}
+/* Compact shop: строки как в «Штате», не плитки */
+.shop-grid{display:grid;grid-template-columns:1fr;gap:8px}
+.shop-row{display:flex;align-items:center;gap:11px;padding:11px 12px;background:var(--surface);border:1px solid var(--border);border-radius:16px;box-shadow:var(--shadow-card);min-height:62px}
+.shop-row.featured{border-color:color-mix(in srgb,var(--accent) 55%,var(--border));background:linear-gradient(135deg,var(--accent-soft),var(--surface) 62%)}
+.shop-row .emp-copy small{display:-webkit-box;-webkit-line-clamp:1;-webkit-box-orient:vertical;overflow:hidden}
+.shop-row .btn.small{flex:none}
+.shop-price{display:flex;align-items:baseline;gap:3px;flex:none}.shop-price b{font-size:17px;line-height:1;font-weight:800;letter-spacing:-.03em}.shop-price span{color:var(--ink-secondary);font-size:11px}
 .cart-bar{position:fixed;left:12px;right:12px;bottom:76px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px;border-radius:16px;background:var(--ink);color:var(--surface);z-index:40;box-shadow:0 16px 36px rgba(0,0,0,.22)}
 .cart-bar .btn{background:var(--accent);color:#fff;height:42px}
 /* Sheets, forms, misc */
