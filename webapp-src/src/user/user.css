@@ -1,4 +1,4 @@
-:root { color-scheme: light dark; --canvas: var(--tg-theme-secondary-bg-color, #f5f6f8); --surface: var(--tg-theme-bg-color, #fff); --text: var(--tg-theme-text-color, #17191c); --muted: var(--tg-theme-hint-color, #737982); --line: var(--tg-theme-section-separator-color, #e6e8ec); --accent: var(--tg-theme-button-color, #20242b); --accent-foreground: var(--tg-theme-button-text-color, #fff); }
+:root { color-scheme: light dark; --canvas: #f5f6f8; --surface: #fff; --text: #17191c; --muted: #737982; --line: #e6e8ec; --accent: #20242b; --accent-foreground: #fff; }
 * { box-sizing: border-box; }
 body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, sans-serif; font-size: 16px; line-height: 1.5; background: var(--canvas); color: var(--text); }
 .app { min-height: 100vh; padding-bottom: 72px; }
