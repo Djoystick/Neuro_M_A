@@ -3,6 +3,7 @@
 import { chat } from "../llm.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
 import { getClientContext } from "../clients.ts";
+import { gatherWebContext } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
 
@@ -113,6 +114,7 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
   }
   const { html } = await fetchPage(url);
   const meta = extractMeta(html);
+  const web = await gatherWebContext([meta.title || url, `${meta.title || url} конкурент`, url]);
   const facts = [
     `URL: ${url.trim()}`,
     `Title: ${meta.title || "—"}`,
@@ -123,6 +125,7 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
     `Canonical: ${meta.canonical || "—"}`,
     `OG title: ${meta.og.title || "—"}`,
     `Текст страницы (фрагмент): ${meta.bodyText.slice(0, 2500)}`,
+    web ? web : "Веб-поиск по конкурентам: ничего не найдено.",
     getClientContext(ctx),
   ].join("\n");
 

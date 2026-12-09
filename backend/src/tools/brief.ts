@@ -8,7 +8,8 @@ import { getSettings, limitOrInfinity } from "../settings.ts";
 function briefLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.brief_per_day);
 }
-import { getClientContext } from "../clients.ts";
+import { getClientContext, getClientByKey } from "../clients.ts";
+import { gatherWebContext } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
@@ -41,15 +42,17 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 300)}`)
     .join("\n");
+  const dossier = getClientByKey(ctx);
+  const web = await gatherWebContext([topic.trim(), `${topic.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()]);
   let raw = await chat(
     "writing",
     briefSystem(),
-    buildBriefPrompt(topic, history, getClientContext(ctx)),
+    buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : "")),
     { maxTokens: 1700, temperature: 0.6 },
   );
   raw = unwrapModelJson(raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   // 0.8.6: обрывки «Цифры —.», доли без источника и URL вне материалов чистит код, а не модель.
-  const briefSource = buildBriefPrompt(topic, history, getClientContext(ctx));
+  const briefSource = buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
   raw = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), briefSource), briefSource);
   // Q2+Q3: редактор и фактчек — только для самостоятельной команды.
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные

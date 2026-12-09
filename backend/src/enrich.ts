@@ -95,7 +95,30 @@ async function braveSearch(query: string, limit: number): Promise<DdgResult[]> {
   return out;
 }
 
-/** Поиск без ключа: DDG POST с ретраем -> Brave. DDG прерывисто блочит по IP при быстрых запросах, Bing отдаёт 0 результатов. */
+/** Bing HTML как fallback без ключа: на проде DDG и Brave заблокированы по IP, а Bing отдаёт b_algo (проверено 09.12.2026 с prod). */
+async function bingSearch(query: string, limit: number): Promise<DdgResult[]> {
+  const res = await fetch(`https://www.bing.com/search?q=${encodeURIComponent(query)}&setlang=ru&cc=RU`, {
+    headers: { "User-Agent": UA, "Accept-Language": "ru-RU,ru;q=0.9" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`Bing HTTP ${res.status}`);
+  const html = await res.text();
+  const out: DdgResult[] = [];
+  for (const m of html.matchAll(/<li class="b_algo"[\s\S]*?<\/li>/gi)) {
+    const block = m[0];
+    const a = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
+    if (!a) continue;
+    const url = decode(a[1]);
+    if (!url.startsWith("http") || /bing\.com\/(aclick|ck\/a)/i.test(url)) continue;
+    const p = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
+    out.push({ url, title: decode(strip(a[2])), snippet: p ? decode(strip(p[1])) : "" });
+    if (out.length >= limit) break;
+  }
+  if (!out.length) throw new Error("Bing: 0 результатов");
+  return out;
+}
+
+/** Поиск без ключа: DDG POST с ретраем -> Brave -> Bing. На проде DDG и Brave блокируются по IP, Bing — рабочий fallback. */
 export async function ddgSearch(query: string, limit = 8): Promise<DdgResult[]> {
   const errors: string[] = [];
   for (let attempt = 1; attempt <= 3; attempt++) {
@@ -104,6 +127,7 @@ export async function ddgSearch(query: string, limit = 8): Promise<DdgResult[]> 
   // Brave после паузы: сразу после блока DDG он тоже отдаёт 429.
   await sleep(5000);
   try { return await braveSearch(query, limit); } catch (e) { errors.push((e as Error).message); }
+  try { return await bingSearch(query, limit); } catch (e) { errors.push((e as Error).message); }
   throw new Error(errors.join("; "));
 }
 
