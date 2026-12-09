@@ -134,9 +134,32 @@ let braveBlockedUntil = 0;
 const BLOCK_MS = 30 * 60_000;
 const isBlock = (msg: string): boolean => /anomaly|403|429/i.test(msg);
 
-/** Поиск без ключа: DDG POST с ретраем -> Brave -> Bing. Заблокированный провайдер пропускается 30 минут. */
+let googleBlockedUntil = 0;
+
+/** Google Custom Search: первый источник, если в .env заданы GOOGLE_SEARCH_API_KEY и GOOGLE_SEARCH_CX. */
+async function googleSearch(query: string, limit: number): Promise<DdgResult[]> {
+  const key = process.env.GOOGLE_SEARCH_API_KEY?.trim();
+  const cx = process.env.GOOGLE_SEARCH_CX?.trim();
+  if (!key || !cx) throw new Error('Google: нет GOOGLE_SEARCH_API_KEY/CX в .env');
+  const params = new URLSearchParams({ key, cx, q: query, num: String(Math.min(Math.max(limit, 1), 10)), hl: 'ru', lr: 'lang_ru', safe: 'active' });
+  const res = await fetch('https://www.googleapis.com/customsearch/v1?' + params.toString(), { signal: AbortSignal.timeout(15_000) });
+  const data = await res.json().catch(() => ({})) as { items?: Array<{ link?: string; title?: string; snippet?: string }>; error?: { message?: string } };
+  if (!res.ok) throw new Error('Google HTTP ' + res.status + ': ' + (data.error?.message ?? 'ошибка запроса'));
+  const out = (data.items ?? []).filter((i) => i.link && i.title).map((i) => ({ url: i.link as string, title: decode(i.title as string), snippet: decode(i.snippet ?? '') }));
+  if (!out.length) throw new Error('Google: 0 результатов');
+  return out.slice(0, limit);
+}
+
+/** Поиск: Google (если настроен) -> DDG POST с ретраем -> Brave -> Bing. Заблокированный провайдер пропускается. */
 export async function ddgSearch(query: string, limit = 8): Promise<DdgResult[]> {
   const errors: string[] = [];
+  if (Date.now() >= googleBlockedUntil) {
+    try { return await googleSearch(query, limit); } catch (e) {
+      const msg = (e as Error).message;
+      errors.push(msg);
+      if (/403|429|quota|dailyLimit/i.test(msg)) { googleBlockedUntil = Date.now() + 60 * 60_000; console.log('[search] Google недоступен/лимит, пропускаю 60 мин'); }
+    }
+  } else errors.push('Google: пропуск (лимит/блок)');
   if (Date.now() >= ddgBlockedUntil) {
     for (let attempt = 1; attempt <= 3; attempt++) {
       try { return await ddgSearchOnce(query, limit); } catch (e) {
