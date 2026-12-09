@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson, openInvoiceLink } from '../shared/api';
+import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson, openInvoiceLink, tg } from '../shared/api';
 import { Icon, type IconName } from '../shared/icons';
 import { ActivityChart, UsageRing } from './ActivityChart';
 import leadAvatar from './assets/01-lead.png';
@@ -219,6 +219,30 @@ export function App(props: { authed: boolean }) {
     try { await postJson('/api/me/shop/start-choice', { employee_id: id }); setToast('Сотрудник в «Старте» сменён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSwitchBusy(''); }
   };
   const shopFreeAlt = (id: string) => id === 'copywriter' ? 'Брифёр (/brief) — готовый текст пишешь сам.' : id === 'cluster' ? 'Брифёр (/brief) — ТЗ по теме без семантики.' : 'Брифёр (/brief) — ТЗ на статью, посты по нему пишешь сам.';
+  const goTab = (t: Tab) => { haptic('tap'); setTab(t); };
+  const openNewClient = () => { haptic('tap'); setTab('clients'); setClientForm({ ...EMPTY_CLIENT }); };
+  const openFirstClient = () => { const c = clients[0]; if (c) { setTab('clients'); void openClientForm(c); } else openNewClient(); };
+  const openTelegram = (url: string) => { haptic('tap'); const w = tg(); if (w?.openTelegramLink) w.openTelegramLink(url); else window.open(url, '_blank'); };
+  const groupBound = (accountInfo?.groups.length ?? dash?.groups?.length ?? 0) > 0;
+  const selectedPreset = staff?.presets.find((p) => p.id === staffPreset);
+  const learnSteps: Array<{ id: string; title: string; done: boolean; what: string; where: string; copyText?: string; goLabel: string; go: () => void; result: string }> = [
+    { id: 'bind', title: 'Привяжи группу к аккаунту', done: groupBound, what: 'Без привязки штат не знает, какая группа твоя, и клиенты не появятся в пульте.', where: 'В Telegram: открой свою группу, вставь команду в General и отправь.', copyText: '/bind', goLabel: 'Открыть Тимлида', go: () => openTelegram('https://t.me/NeuroMarketLeadBot'), result: 'Группа станет аккаунтом, участники группы — твоей командой.' },
+    { id: 'client', title: 'Создай первого клиента', done: clients.length > 0, what: 'Один клиент — одна тема в группе и одно досье. Начни с названия и услуг, остальное можно дозаполнить позже.', where: 'Здесь в пульте: кнопка справа откроет форму нового клиента. Или в теме группы — командой /client.', copyText: '/client Название — услуги', goLabel: 'Открыть форму клиента', go: openNewClient, result: 'Клиент появится во вкладке «Клиенты», штат будет знать, о ком идёт речь.' },
+    { id: 'dossier', title: 'Заполни досье клиента', done: clients.some((c) => c.business && c.business !== c.name), what: 'Досье читают все сотрудники. Чем точнее услуги, город, сайт и контакты — тем точнее результат. Сайт особенно важен для SEO-аналитика.', where: 'Здесь в пульте: кнопка справа откроет досье первого клиента. Шаблон ниже вставь в поле «Примечания» и замени точки своими данными.', copyText: 'Цены: … Сроки: … Ограничения: …', goLabel: 'Открыть досье клиента', go: openFirstClient, result: 'Штат перестанет задавать лишние вопросы и не будет выдумывать факты.' },
+    { id: 'staff', title: 'Выбери состав штата', done: staffEnabled.length > 0, what: 'Состав — это кто будет работать над целью. Для старта хватит пресета «Аудит и главная»: SEO-аналитик и Брифёр бесплатны.', where: 'Здесь в пульте: вкладка «Штат». Выбери пресет сверху, проверь переключатели и нажми «Сохранить состав».', copyText: selectedPreset ? '/goal ' + selectedPreset.goal_example : '/goal увеличить заявки с сайта', goLabel: 'Открыть Штат', go: () => goTab('staff'), result: 'В цепочке /goal будут работать только выбранные сотрудники.' },
+    { id: 'goal', title: 'Поставь первую цель', done: used > 0, what: 'Цель — это задача штату обычными словами. Тимлид сам разложит её на шаги и вернётся с результатом в ту же тему.', where: 'В Telegram: открой тему клиента в группе, вставь цель ниже и отправь. Кнопка справа откроет Тимлида — оттуда перейди в свою группу.', copyText: '/goal увеличить заявки с сайта', goLabel: 'Открыть Тимлида', go: () => openTelegram('https://t.me/NeuroMarketLeadBot'), result: 'Штат начнёт работу: анализ, ТЗ и следующие шаги появятся в теме клиента.' },
+    { id: 'shop', title: 'Подключи платных, если нужны', done: quota?.plan === 'team' || quota?.plan === 'start' || quota?.plan === 'trial', what: 'Бесплатный штат работает полностью. Платные сотрудники добавляют следующий уровень: кластеры ключей, соцсети и готовые тексты.', where: 'Здесь в пульте: вкладка «Магазин». Сначала попробуй бесплатные 7 дней, потом решай про оплату.', goLabel: 'Открыть Магазин', go: () => goTab('shop'), result: 'Платные сотрудники сами появятся во вкладке «Штат».' },
+  ];
+  const learnDoneCount = learnSteps.filter((s) => s.done).length;
+  const nextLearnStep = learnSteps.find((s) => !s.done);
+  const learnCommands: Array<{ text: string; hint: string; goLabel: string; go: () => void }> = [
+    { text: '/goal увеличить заявки с сайта', hint: 'Главная команда: штат сам выберет сотрудников под цель.', goLabel: 'Тимлид', go: () => openTelegram('https://t.me/NeuroMarketLeadBot') },
+    { text: '/client Название — услуги', hint: 'Быстро создать или уточнить досье прямо в теме клиента.', goLabel: 'Форма клиента', go: openNewClient },
+    { text: '/brief тема статьи', hint: 'Брифёр сделает ТЗ копирайтеру: структура, ключи, требования.', goLabel: 'Штат', go: () => goTab('staff') },
+    { text: '/analyze https://конкурент.ru', hint: 'SEO-аналитик разберёт страницу конкурента и точки роста.', goLabel: 'Штат', go: () => goTab('staff') },
+    { text: '/cluster ключ1, ключ2', hint: 'Кластеризатор соберёт кластеры ключей и структуру страниц.', goLabel: 'Магазин', go: () => goTab('shop') },
+    { text: '/smm контент-план на 2 недели', hint: 'SMM-контент сделает план и посты под площадки клиента.', goLabel: 'Магазин', go: () => goTab('shop') },
+  ];
   return (
     <div className='app'>
       <header className='topbar'>
@@ -404,12 +428,51 @@ export function App(props: { authed: boolean }) {
         {tab === 'learn' ? (
           <div>
             <h2>Обучение</h2>
-            <p className='hint'>Всё обучение — здесь, в пульте. Боты в Telegram только выполняют маркетинговые команды.</p>
-            <div className='learn-card'><b>Твой прогресс: {dash?.onboarding?.done ?? 0}/{dash?.onboarding?.total ?? 5}</b>{(dash?.onboarding?.steps ?? []).map((s) => <div className='learn-step' key={s.id}><span className={s.done ? 'step-dot done' : 'step-dot'}>{s.done ? '✓' : '•'}</span><span><b>{s.title}</b><small>{s.hint}</small></span></div>)}</div>
-            <div className='learn-card'><b>Как устроен аккаунт</b><p className='hint'>Аккаунт создаётся сам по твоему Telegram ID при первом входе — регистрация не нужна. Одна группа = один аккаунт: владелец привязывает её командой /bind у Тимлида, остальные участники группы становятся командой этого аккаунта. Клиенты, досье, история и расход видны только внутри аккаунта.</p></div>
-            <div className='learn-card'><b>Как работать</b><p className='hint'>1. Создай супергруппу с темами и добавь ботов администраторами. 2. Напиши в группе /bind. 3. Создай тему под клиента — черновик досье появится сам. 4. Заполни досье во вкладке «Клиенты»: название и услуги обязательны, сайт поможет анализу. 5. В теме клиента ставь цели и команды штату.</p></div>
-            <div className='learn-card'><b>Команды штата</b>{['/goal увеличить заявки с сайта', '/brief тема статьи', '/analyze https://конкурент.ru', '/cluster ключ1, ключ2', '/smm контент-план на 2 недели', '/client Название — услуги'].map((c) => <button className='cmd-row' key={c} onClick={() => void copy(c)}><code>{c}</code><Icon name='copy' size={15} /></button>)}</div>
-            <div className='learn-card'><b>Досье без боли</b><p className='hint'>Полная форма — во вкладке «Клиенты». Можно сохранить частично и дозаполнить позже. В боте остался быстрый вариант: /client Название — услуги. Опросов из вопросов в чате больше нет.</p></div>
+            <p className='hint'>Иди по шагам сверху вниз. У каждого шага есть готовый текст для вставки и кнопка перехода туда, где его нужно вставить.</p>
+            <div className='learn-hero'>
+              <b>Твой прогресс: {dash?.onboarding?.done ?? learnDoneCount}/{dash?.onboarding?.total ?? learnSteps.length}</b>
+              <p>{nextLearnStep ? 'Следующий шаг: ' + nextLearnStep.title : 'Все шаги готовы — можно ставить цели штату.'}</p>
+              <div className='progress-track'><span style={{ width: Math.round((learnDoneCount / learnSteps.length) * 100) + '%' }} /></div>
+            </div>
+            {learnSteps.map((s, i) => {
+              const current = !s.done && learnSteps.slice(0, i).every((x) => x.done);
+              return (
+                <div className={'learn-step-card' + (s.done ? ' done' : '') + (current ? ' current' : '')} key={s.id}>
+                  <div className='learn-step-head'>
+                    <span className='learn-num'>{s.done ? <Icon name='check' size={15} /> : i + 1}</span>
+                    <span className='emp-copy'><b>{s.title}</b><small>{s.done ? 'Готово' : current ? 'Сделай сейчас' : 'Потом'}</small></span>
+                    <span className={'status-pill' + (s.done ? ' on' : '')}>{s.done ? '● Готово' : '○ Не готово'}</span>
+                  </div>
+                  <p className='learn-what'>{s.what}</p>
+                  <p className='learn-where'><b>Где делать:</b> {s.where}</p>
+                  {s.copyText ? <div className='cmd-box learn-copy'><code>{s.copyText}</code><button className='copy-btn' onClick={() => void copy(s.copyText as string)}><Icon name='copy' size={15} /> Копировать</button></div> : null}
+                  <div className='learn-actions'><button className='btn small' onClick={s.go}>{s.goLabel} <Icon name='chevron' size={15} /></button></div>
+                  <p className='hint learn-result'>Что будет: {s.result}</p>
+                </div>
+              );
+            })}
+            <div className='panel'>
+              <div className='panel-head'><b>Команды штата</b><span>вставляй в тему клиента</span></div>
+              {learnCommands.map((c) => (
+                <div className='learn-cmd' key={c.text}>
+                  <code>{c.text}</code>
+                  <small>{c.hint}</small>
+                  <div className='learn-actions'>
+                    <button className='copy-btn' onClick={() => void copy(c.text)}><Icon name='copy' size={15} /> Копировать</button>
+                    <button className='btn ghost small' onClick={c.go}>{c.goLabel} <Icon name='chevron' size={15} /></button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className='panel'>
+              <b>Как устроен аккаунт</b>
+              <div className='learn-facts'>
+                <div><b>Аккаунт</b><small>Создаётся сам по твоему Telegram ID при первом входе. Регистрация не нужна.</small></div>
+                <div><b>Группа</b><small>Одна группа = один аккаунт. Владелец привязывает её командой /bind, участники группы становятся командой.</small></div>
+                <div><b>Клиент</b><small>Один клиент = одна тема в группе. Контексты клиентов не смешиваются.</small></div>
+                <div><b>Досье</b><small>Общая память о клиенте: услуги, город, сайт, контакты. Его читают все сотрудники перед работой.</small></div>
+              </div>
+            </div>
           </div>
         ) : null}
         {tab === 'profile' ? (

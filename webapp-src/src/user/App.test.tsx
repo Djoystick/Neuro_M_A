@@ -111,13 +111,24 @@ describe('Пульт пользователя', () => {
     expect(screen.getByRole('button', { name: 'Сохранить состав' })).toBeTruthy();
   });
 
-  it('обучение живёт в пульте: шаги, аккаунт и команды', async () => {
+  it('обучение: шаги с копированием и переходом к месту ввода', async () => {
     mockUser();
     render(<App authed />);
     fireEvent.click(await screen.findByRole('button', { name: 'Обучение' }));
     expect(await screen.findByText(/Твой прогресс: 4\/5/)).toBeTruthy();
     expect(screen.getByText('Как устроен аккаунт')).toBeTruthy();
     expect(screen.getAllByText(/\/bind/).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: /Копировать/ }).length).toBeGreaterThan(0);
+    expect(screen.getByRole('button', { name: /Открыть форму клиента/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Открыть Штат/ })).toBeTruthy();
+  });
+
+  it('обучение: кнопка перехода открывает форму клиента', async () => {
+    mockUser();
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Обучение' }));
+    fireEvent.click(await screen.findByRole('button', { name: /Открыть форму клиента/ }));
+    expect(await screen.findByText('Новый клиент')).toBeTruthy();
   });
 
   it('график активности показывает реальные данные', async () => {
