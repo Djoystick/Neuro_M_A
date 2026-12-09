@@ -108,25 +108,52 @@ async function bingSearch(query: string, limit: number): Promise<DdgResult[]> {
     const block = m[0];
     const a = block.match(/<h2[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/i);
     if (!a) continue;
-    const url = decode(a[1]);
+    let url = decode(a[1]);
+    if (/bing\.com\/ck\/a/i.test(url)) {
+      try {
+        const uParam = new URL(url).searchParams.get("u") ?? "";
+        const b64 = uParam.replace(/^a1/, "").replace(/-/g, "+").replace(/_/g, "/");
+        url = Buffer.from(b64, "base64").toString("utf8");
+      } catch { continue; }
+    }
     if (!url.startsWith("http") || /bing\.com\/(aclick|ck\/a)/i.test(url)) continue;
     const p = block.match(/<p[^>]*>([\s\S]*?)<\/p>/i);
     out.push({ url, title: decode(strip(a[2])), snippet: p ? decode(strip(p[1])) : "" });
     if (out.length >= limit) break;
   }
-  if (!out.length) throw new Error("Bing: 0 результатов");
-  return out;
+  const toks = query.toLowerCase().replace('www.', '').split(/[^a-zа-яё0-9]+/i).filter((t) => t.length >= 4);
+  const relevant = toks.length ? out.filter((r) => { const h = (r.title + ' ' + r.snippet + ' ' + r.url).toLowerCase(); return toks.some((t) => h.includes(t)); }) : out;
+  if (!relevant.length) throw new Error('Bing: 0 релевантных результатов');
+  return relevant;
 }
 
-/** Поиск без ключа: DDG POST с ретраем -> Brave -> Bing. На проде DDG и Brave блокируются по IP, Bing — рабочий fallback. */
+// Circuit breaker: на проде DDG (anomaly/403) и Brave (429) заблокированы по IP.
+// Без него каждый сотрудник тратит ~минуту на ретраи мёртвого поиска перед Bing/прямыми источниками.
+let ddgBlockedUntil = 0;
+let braveBlockedUntil = 0;
+const BLOCK_MS = 30 * 60_000;
+const isBlock = (msg: string): boolean => /anomaly|403|429/i.test(msg);
+
+/** Поиск без ключа: DDG POST с ретраем -> Brave -> Bing. Заблокированный провайдер пропускается 30 минут. */
 export async function ddgSearch(query: string, limit = 8): Promise<DdgResult[]> {
   const errors: string[] = [];
-  for (let attempt = 1; attempt <= 3; attempt++) {
-    try { return await ddgSearchOnce(query, limit); } catch (e) { errors.push((e as Error).message); if (attempt < 3) await sleep(4000 * attempt); }
-  }
-  // Brave после паузы: сразу после блока DDG он тоже отдаёт 429.
-  await sleep(5000);
-  try { return await braveSearch(query, limit); } catch (e) { errors.push((e as Error).message); }
+  if (Date.now() >= ddgBlockedUntil) {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try { return await ddgSearchOnce(query, limit); } catch (e) {
+        const msg = (e as Error).message;
+        errors.push(msg);
+        if (isBlock(msg)) { ddgBlockedUntil = Date.now() + BLOCK_MS; console.log('[search] DDG заблокирован, пропускаю 30 мин'); break; }
+        if (attempt < 3) await sleep(4000 * attempt);
+      }
+    }
+  } else errors.push('DDG: пропуск (блок по IP)');
+  if (Date.now() >= braveBlockedUntil) {
+    try { return await braveSearch(query, limit); } catch (e) {
+      const msg = (e as Error).message;
+      errors.push(msg);
+      if (isBlock(msg)) { braveBlockedUntil = Date.now() + BLOCK_MS; console.log('[search] Brave заблокирован, пропускаю 30 мин'); }
+    }
+  } else errors.push('Brave: пропуск (блок по IP)');
   try { return await bingSearch(query, limit); } catch (e) { errors.push((e as Error).message); }
   throw new Error(errors.join("; "));
 }
@@ -258,18 +285,29 @@ export async function fetchSocialProfile(url: string): Promise<SocialProfile | n
     const decodedHtml = html.replace(/\\u([0-9a-fA-F]{4})/g, (_, h) => String.fromCharCode(parseInt(h, 16))).replace(/\\n/g, String.fromCharCode(10));
     let title = ogMeta(html, 'og:title');
     if (!title) { const tm = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i); if (tm) title = decode(strip(tm[1])).replace(/\s*\|\s*ВКонтакте.*$/i, '').trim(); }
+    if (!title || title === 'ВКонтакте') { const nm = decodedHtml.match(/"name"\s*:\s*"([А-ЯЁа-яё][^"]{2,80})"/); if (nm) title = decode(nm[1]); }
     let description = ogMeta(html, 'og:description');
     if (description.includes('View in Telegram')) description = description.split('View in Telegram')[0].trim();
     if (description.startsWith('Наш сайт:')) description = '';
-    const plain = strip(decodedHtml);
-    const folM = (description + ' ' + plain).match(/([0-9][0-9\s.,]*)\s*(подписчиков|участников)/i);
-    const followers = folM ? folM[0].replace(/\s+/g, ' ').trim().slice(0, 40) : '';
+    const plain = strip(decodedHtml.replace(/<script[\s\S]*?<\/script>/gi, ' ').replace(/<style[\s\S]*?<\/style>/gi, ' '));
+    const folText = description + ' ' + decodedHtml + ' ' + plain;
+    const folM = folText.match(/([0-9][0-9\s.,]*[KM]?)\s*(подписчиков|участников|subscribers|participants)/i) ?? folText.match(/(?:Участники|Подписчики|Subscribers|Participants)\s*[:—-]?\s*([0-9][0-9\s.,]*[KM]?)/i) ?? folText.match(/(?:members_count|membersCount|followers_count|followersCount|subscribers_count|subscribersCount)["']?\s*[:=]\s*["']?([0-9][0-9\s.,]*)/i);
+    const followers = folM ? (folM[2] ? `${folM[1].replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim()} ${folM[2]}` : `${folM[1].replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim()} подписчиков`).slice(0, 40) : '';
     const phoneM = plain.match(/\+7[\s\-()\d]{10,}/g) ?? [];
     const seenPhones = new Set<string>();
     const contacts = phoneM.map((p) => p.replace(/\s+/g, ' ').trim()).filter((p) => { const d = p.replace(/\D/g, ''); if (seenPhones.has(d)) return false; seenPhones.add(d); return true; }).slice(0, 2).join(', ') || undefined;
-    // Последние посты: режем видимый текст страницы на фрагменты и берём содержательные — это темы, а не огрызок описания.
-    const chunks = plain.split(/(?=\b\d{1,2}[:.]\d{2}\b)|\n+/).map((s) => s.trim()).filter((s) => s.length >= 60 && s.length <= 400 && /[А-Яа-я]/.test(s));
-    const posts = [...new Set(chunks)].filter((s) => s !== description).slice(0, 5);
+    // Последние посты: plain — одна строка, поэтому собираем содержательные фрагменты из предложений и временных меток.
+    // Отсекаем служебный мусор страниц: навигацию OK, шапку профиля Telegram/MAX, JS-обрывки.
+    const isJunk = (s: string): boolean => /Свернуть поиск|Сменить язык|Левая колонка|Правая колонка|Показать еще|Скрыть информацию|Фото из альбомов|Download Telegram|About Blog Apps|в мессенджере MAX|subscribers.*photos|window\.|function\(|Гороскопы|ТВ программа/i.test(s);
+    const sentences = plain.split(/(?<=[.!?…])\s+(?=[А-ЯЁA-Z0-9])/).map((s) => s.trim()).filter((s) => s.length >= 25 && /[А-Яа-я]/.test(s) && !isJunk(s) && !/Вход|Регистрация|Забыли пароль|captcha/i.test(s));
+    const chunks: string[] = [];
+    let buf = '';
+    for (const s of sentences) { if ((buf + ' ' + s).length > 350) { if (buf.length >= 80) chunks.push(buf.trim()); buf = s; } else buf = buf ? buf + ' ' + s : s; }
+    if (buf.length >= 80) chunks.push(buf.trim());
+    const timeChunks = plain.split(/(?=\b\d{1,2}[:.]\d{2}\b)/).map((s) => s.trim()).filter((s) => s.length >= 60 && s.length <= 400 && /[А-Яа-я]/.test(s) && !isJunk(s));
+    // VK: посты лежат в JSON внутри HTML, в plain они теряются — достаём поля text напрямую.
+    const vkTexts = platform === 'VK' ? [...decodedHtml.matchAll(/"text":"([^"]{80,400})"/g)].map((m) => decode(m[1])).filter((s) => /[А-Яа-я]/.test(s) && !isJunk(s)) : [];
+    const posts = [...new Set([...timeChunks, ...vkTexts, ...chunks])].filter((s) => s !== description && (!description || !s.startsWith(description.slice(0, 60))) && !isJunk(s)).slice(0, 5);
     if (!title && !description && !followers && !posts.length) return null;
     if (!description && posts.length) description = posts[0].slice(0, 800);
     return { platform, url, title, description: description.slice(0, 800), followers, contacts, posts };
@@ -344,6 +382,38 @@ export async function enrichDossier(input: EnrichInput): Promise<EnrichResult> {
     if (socials.length >= 5) break;
     if (!socials.some((s) => s.url === u)) await fetchOne(u);
   }
+  // Прямое обнаружение соцсетей по стему домена: на проде поиск заблокирован, а площадки открываются напрямую.
+  // Кандидат принимается только если ссылается на сайт клиента или бренд стоит в заголовке профиля.
+  if (socials.length < 3) {
+    const hostOf = (u: string): string => u.replace('https://', '').replace('http://', '').replace('www.', '').split('/')[0].toLowerCase();
+    const host = siteUrl ? hostOf(siteUrl) : '';
+    const stem0 = host.split('.')[0] ?? '';
+    const tried = new Set<string>(socials.map((s) => s.url));
+    const tryCand = async (c: string): Promise<void> => {
+      if (socials.length >= 5 || tried.has(c)) return;
+      tried.add(c);
+      const p = await fetchSocialProfile(c);
+      if (!p) return;
+      const hay = (p.title + ' ' + p.description + ' ' + (p.posts ?? []).join(' ')).toLowerCase();
+      const titleLow = p.title.toLowerCase();
+      if ((host && hay.includes(host)) || tokens.some((t) => titleLow.includes(t))) socials.push(p);
+    };
+    const secondPass = async (): Promise<void> => {
+      for (const s of [...socials]) for (const u of extractSocialUrls(s.title + ' ' + s.description)) pushSocial(u, s.title + ' ' + s.description);
+      for (const u of socialUrls) { if (socials.length >= 5) break; if (!socials.some((s) => s.url === u)) await fetchOne(u); }
+    };
+    if (stem0) await tryCand('https://t.me/' + stem0);
+    await secondPass();
+    const stems = new Set<string>();
+    if (stem0) stems.add(stem0);
+    for (const s of socials) { const slug = s.url.split('/').filter(Boolean).pop() ?? ''; if (slug) stems.add(slug); }
+    for (const stem of [...stems]) {
+      const cands = ['https://vk.ru/' + stem, 'https://max.ru/' + stem, 'https://ok.ru/group/' + stem.replace(/_/g, '.'), 'https://ok.ru/group/' + stem, 'https://t.me/' + stem];
+      for (const c of cands) { if (!socials.some((s) => s.platform === platformOf(c))) await tryCand(c); }
+    }
+    await secondPass();
+    for (const s of [...socials]) { const slug = s.url.split('/').filter(Boolean).pop() ?? ''; if (slug.includes('_')) { const okUrl = 'https://ok.ru/group/' + slug.replace(/_/g, '.'); if (!socials.some((x) => x.platform === 'OK') && socials.length < 5) await fetchOne(okUrl); } }
+  }
   // Чистка соцсетей перед контекстом: маркет-обрывки VK — не посты.
   for (const s of socials) {
     s.posts = (s.posts ?? []).filter((p) => p.length >= 80 && /[А-Яа-я]/.test(p) && !p.includes("market") && !p.includes("Программа тура")).slice(0, 3);
@@ -392,10 +462,13 @@ export async function enrichDossier(input: EnrichInput): Promise<EnrichResult> {
     parsed = { ...parsed, name: titleName || input.name || "", business: facts?.description || facts?.title || "", notes: socials.map((s) => `${s.platform} — ${s.description || s.title}${s.followers ? `; ${s.followers}` : ""}`).join("\n") };
   }
   const str = (k: string, limit: number): string => cut(String(parsed[k] ?? ""), limit);
+  const cityHay = [facts?.bodyText ?? '', ...socials.map((s) => s.description + ' ' + (s.posts ?? []).join(' '))].join(' ');
+  const cityM = cityHay.match(/г\.\s*([А-ЯЁ][а-яё]+)/);
+  const cityFromSources = cityM ? cityM[1] : '';
   const dossier = {
     name: str("name", DOSSIER_LIMITS.name) || input.name || "",
     business: str("business", DOSSIER_LIMITS.business),
-    region: str("region", DOSSIER_LIMITS.region) || input.city || "",
+    region: str("region", DOSSIER_LIMITS.region) || input.city || cityFromSources,
     site: str("site", DOSSIER_LIMITS.site) || siteUrl || undefined,
     contacts: facts?.phones[0] ?? (str("contacts", DOSSIER_LIMITS.contacts).split(",")[0]?.trim() || undefined),
     smm_platforms: cut(socials.length ? socials.map((s) => s.url.replace(/^https?:\/\/(www\.)?/, '')).join(', ') : str("smm_platforms", DOSSIER_LIMITS.smm_platforms), DOSSIER_LIMITS.smm_platforms) || undefined,

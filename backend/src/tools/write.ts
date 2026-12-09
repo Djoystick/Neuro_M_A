@@ -4,7 +4,7 @@
 import { chat } from "../llm.ts";
 import { addMsg, getThread, type ThreadContext } from "../context.ts";
 import { getClientContext, getClientByKey } from "../clients.ts";
-import { gatherWebContext } from "../research.ts";
+import { gatherWebContext, dossierUrls } from "../research.ts";
 import { canUsePaidEmployee } from "../access.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
@@ -39,7 +39,7 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 500)}`)
     .join("\n");
   const dossier = getClientByKey(ctx);
-  const web = await gatherWebContext([arg, `${arg} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()]);
+  const web = await gatherWebContext([arg, `${arg} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   const prompt0 = buildWritePrompt(arg, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
   // Подтверждённые факты ищем по ВСЕЙ сохранённой истории темы, а не по окну последних 8:
   // в 092a разбор B1 с ценой и телефоном оказался вне окна /write, и блок фактов пришёл пустым.

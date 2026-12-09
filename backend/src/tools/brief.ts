@@ -9,7 +9,7 @@ function briefLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.brief_per_day);
 }
 import { getClientContext, getClientByKey } from "../clients.ts";
-import { gatherWebContext } from "../research.ts";
+import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
@@ -43,7 +43,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 300)}`)
     .join("\n");
   const dossier = getClientByKey(ctx);
-  const web = await gatherWebContext([topic.trim(), `${topic.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()]);
+  const web = await gatherWebContext([topic.trim(), `${topic.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   let raw = await chat(
     "writing",
     briefSystem(),
@@ -58,7 +58,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   // Внутри /goal (skipPasses) это материалы, а не финальная выдача: финальные
   // проходы делаются на резюме менеджера, иначе цепочка платит +2 вызова на шаг.
   const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(ctx));
-  const checked = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", buildBriefPrompt(topic, history, getClientContext(ctx)));
+  const checked = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", briefSource);
   // Финальная чистка ПОСЛЕ фактчека: снятая пометка не должна оставлять обрывок «—.».
   const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(checked), briefSource), briefSource);
   addMsg(ctx, "bot", text.slice(0, 500));

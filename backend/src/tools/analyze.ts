@@ -114,7 +114,7 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
   }
   const { html } = await fetchPage(url);
   const meta = extractMeta(html);
-  const web = await gatherWebContext([meta.title || url, `${meta.title || url} конкурент`, url]);
+  const web = await gatherWebContext([meta.title || url, `${meta.h1s[0] || meta.title || url} услуги цены конкуренты`, `${meta.title || url} отзывы`]);
   const facts = [
     `URL: ${url.trim()}`,
     `Title: ${meta.title || "—"}`,
