@@ -16,6 +16,7 @@ import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { resolveBotAccount, type TgUserLike } from "./accounts.ts";
 import { ensureDraftClient, getClientByKey, upsertClient } from "./clients.ts";
+import { buildDraft, clearDraft, formatDraft, getDraft, parseOnboardingInput, setDraft } from "./onboarding.ts";
 import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
@@ -218,6 +219,27 @@ export function createBot(def: BotDef, token: string): Bot {
       return;
     }
 
+    // DM-онбординг (0.11.0): личка Тимлида, не команда — ссылка/название+город -> черновик досье.
+    if (ctx.chat.type === "private" && def.id === "lead" && !text.startsWith("/")) {
+      const access = canUse(ctx.chat.id, uid);
+      if (!access.ok) return void ctx.reply(access.reason);
+      const input = parseOnboardingInput(text);
+      if (!input) {
+        return void ctx.reply("Пришли ссылку на сайт компании или «Название, Город» — например:\nhttps://www.viantur.com/\nили: Виантур, Алчевск\n\nЯ сам соберу досье: название, услуги, контакты, площадки.");
+      }
+      try {
+        await ctx.reply("🔍 Собираю досье: сайт + поиск…");
+        const draft = await buildDraft(input);
+        setDraft(uid, draft);
+        await ctx.reply(formatDraft(draft), {
+          reply_markup: new InlineKeyboard().text("✅ Верно — создать клиента", "onb:ok").row().text("🔄 Заново", "onb:redo"),
+        });
+      } catch (e) {
+        await ctx.reply(`⚠️ Не собрал досье: ${(e as Error).message}\nПришли ссылку на сайт или «Название, Город» ещё раз.`);
+      }
+      return;
+    }
+
     const parsed = parseCommand(text);
     if (!parsed) return; // не команда — молчим: опросов и обучения в чате нет
     const { cmd, arg, mention } = parsed;
@@ -360,6 +382,27 @@ export function createBot(def: BotDef, token: string): Bot {
 
   bot.on("callback_query:data", async (ctx) => {
     const data = ctx.callbackQuery.data ?? "";
+    if (data.startsWith("onb:")) {
+      if (def.id !== "lead") return void ctx.answerCallbackQuery();
+      const uid = ctx.from?.id ?? 0;
+      if (data === "onb:redo") {
+        clearDraft(uid);
+        await ctx.answerCallbackQuery();
+        return void ctx.reply("Ок, пришли ссылку на сайт или «Название, Город» ещё раз.");
+      }
+      if (data === "onb:ok") {
+        const draft = getDraft(uid);
+        if (!draft) { await ctx.answerCallbackQuery(); return void ctx.reply("Черновик не найден — пришли ссылку на сайт или «Название, Город» ещё раз."); }
+        const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: false });
+        if (!acctRes.ok) { await ctx.answerCallbackQuery(); return void ctx.reply(acctRes.reason); }
+        const tctx = threadContext(ctx, acctRes.account.id);
+        const c = upsertClient(tctx, { name: draft.dossier.name, business: draft.dossier.business, region: draft.dossier.region, site: draft.dossier.site, contacts: draft.dossier.contacts, smm_platforms: draft.dossier.smm_platforms, smm_topics: draft.dossier.smm_topics, tone: draft.dossier.tone, notes: draft.dossier.notes }, uid);
+        clearDraft(uid);
+        await ctx.answerCallbackQuery({ text: "Клиент создан" });
+        return void ctx.reply(`✅ Клиент «${c.name}» создан, досье готово.\n\n🎯 Что делаем первым?`, { reply_markup: goalTemplatesKeyboard() });
+      }
+      return void ctx.answerCallbackQuery();
+    }
     if (!data.startsWith("goal:")) return;
     if (def.id !== "lead") return void ctx.answerCallbackQuery();
     const templateId = data.slice("goal:".length);
