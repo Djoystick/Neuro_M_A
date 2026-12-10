@@ -98,7 +98,3 @@ export async function execute(command: string, ctx: ThreadContext, arg: string):
     return { text: `⚠️ Ошибка: ${(err as Error).message}\nЕсли повторяется — проверь /status.` };
   }
 }
-
-export function helpText(): string {
-  return ["Команды агентства:", ...Object.values(COMMANDS).map((c) => c.help), "", "/status — состояние моделей", "Обучение, досье и настройки — в пульте."].join("\n");
-}

@@ -8,7 +8,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, type ClientDossier } from "./clients.ts";
-import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount } from "./access.ts";
+import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
 import { createShopInvoiceLink, SHOP_STARS } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
 import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
@@ -45,7 +45,7 @@ export function issueLoginLink(user: TgUser, path = "/"): string {
   const db = getDb();
   db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
   db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
-  const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff-chekgorit.brawny-starfish.workers.dev";
+  const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff.xn--c1adkgvmp7a.xn--p1ai";
   const safePath = path === "/admin" ? "/admin" : "/";
   return `${base.replace(/\/$/, "")}${safePath}?token=${code}`;
 }
@@ -338,10 +338,6 @@ async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknow
   }
 }
 
-function ownerId(): number {
-  return process.env.OWNER_TG_ID ? Number(process.env.OWNER_TG_ID) : 6208918931;
-}
-
 function isOwner(user: TgUser): boolean {
   // Только владелец проекта. Админы Telegram-группы и allowlist не получают права пульта.
   return user.id === ownerId();
@@ -363,7 +359,6 @@ function modelsMeta() {
 
 export function startMiniAppServer(): ReturnType<typeof createServer> {
   const tokens = [process.env.LEAD_BOT_TOKEN ?? "", process.env.ADMIN_SETTING_BOT ?? "", process.env.ADMIN_BOT_TOKEN ?? ""].filter(Boolean);
-  const token = tokens[0] ?? "";
   const port = Number(process.env.MINIAPP_PORT ?? 8787);
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");

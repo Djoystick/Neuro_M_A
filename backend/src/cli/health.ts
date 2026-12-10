@@ -6,7 +6,7 @@ import type { ModelEntry } from "../types.ts";
 
 const cfg = loadModels();
 console.log("Слоты (рейтинг качества → живость канала, пинг 1 токеном):\n");
-for (const [slot, entries] of Object.entries(cfg.slots)) {
+for (const [slot] of Object.entries(cfg.slots)) {
   const list = sortedEntries(cfg, slot);
   const results = await Promise.all(
     list.map(async (e: ModelEntry) => ({ e, alive: await pingEntry(e) })),

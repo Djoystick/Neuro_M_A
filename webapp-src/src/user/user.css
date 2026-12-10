@@ -9,7 +9,6 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Robo
 .page { padding: 16px; max-width: 640px; margin: 0 auto; }
 .page h2 { margin: 4px 0 6px; font-size: 24px; }
 .hint { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
-.statusline { padding: 12px 14px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 14px; font-weight: 600; }
 .action-grid { display: grid; gap: 10px; margin-bottom: 16px; }
 .action-btn { text-align: left; padding: 18px; border-radius: 16px; border: 1px solid var(--line); background: var(--surface); color: var(--text); cursor: pointer; }
 .action-btn b { display: block; font-size: 18px; margin-bottom: 4px; }
@@ -29,7 +28,6 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Robo
 .emp-copy b { display: block; font-size: 16px; }
 .emp-copy small { display: block; color: var(--muted); font-size: 13px; }
 .emp-copy code { display: block; margin-top: 6px; font-size: 13px; }
-.copy-link { display: inline-block; margin-top: 6px; color: var(--accent); font-weight: 600; font-size: 13px; }
 .chev { color: var(--muted); font-size: 20px; }
 .empty { padding: 18px; text-align: center; color: var(--muted); border: 1px dashed var(--line); border-radius: 12px; }
 .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: flex; align-items: flex-end; }
@@ -52,7 +50,5 @@ body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Robo
 .chip { padding: 8px 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; cursor: pointer; }
 .chip.active { background: var(--accent); color: var(--accent-foreground); border-color: var(--accent); }
 .shop-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.shop-card { padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); display: grid; gap: 10px; align-content: start; }
-.shop-card .btn { width: 100%; }
 .cart-bar { position: fixed; left: 12px; right: 12px; bottom: 68px; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px; border-radius: 14px; background: var(--text); color: var(--canvas); z-index: 5; }
 .cart-bar small { color: inherit; opacity: .8; }

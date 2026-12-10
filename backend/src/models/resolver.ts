@@ -115,9 +115,3 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   const rest = list.filter((e) => !alive.has(entryKey(e))).sort(byRating);
   return [...aliveFirst, ...rest];
 }
-
-/** Первая живая модель слота; если все лежат — первая из списка (попытка не пытка). */
-export async function resolveModel(slot: string): Promise<ModelEntry | null> {
-  const ranked = await probeRanked(slot);
-  return ranked[0] ?? null;
-}

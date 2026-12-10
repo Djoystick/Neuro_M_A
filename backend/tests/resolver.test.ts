@@ -88,7 +88,7 @@ test("stripThinkingPreamble: чистый русский текст не тро�
   assert.equal(stripThinkingPreamble(pure), pure);
 });
 
-import { canUse, loadAccess, canUsePaidEmployee } from "../src/access.ts";
+import { canUse, canUsePaidEmployee } from "../src/access.ts";
 import { runWrite } from "../src/tools/write.ts";
 import { allowUser, allowGlobalBudget, allow } from "../src/rate.ts";
 

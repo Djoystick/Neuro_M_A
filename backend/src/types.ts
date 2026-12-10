@@ -31,11 +31,6 @@ export interface Employee {
   tier?: "free" | "paid";
 }
 
-/** @deprecated Legacy-тип для employees.json. Источник правды — STAFF_CATALOG в staff.ts. */
-export interface EmployeesConfig {
-  employees: Employee[];
-}
-
 export interface ModelEntry {
   model: string;
   base_url: string;

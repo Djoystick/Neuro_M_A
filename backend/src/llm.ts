@@ -9,7 +9,7 @@ import { getSettings } from "./settings.ts";
 function cacheTtlMs(): number {
   return Math.max(0, getSettings().cache.ttl_hours) * 60 * 60 * 1000;
 }
-import { loadModels, sortedEntries, isHealthy } from "./models/resolver.ts";
+import { loadModels, isHealthy } from "./models/resolver.ts";
 import type { ModelEntry } from "./types.ts";
 
 export interface ChatOpts {

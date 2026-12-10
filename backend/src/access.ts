@@ -78,7 +78,7 @@ export function revokeEntitlementByChargeId(chargeId: string): Entitlement | nul
   return { ...row, status: "revoked" };
 }
 
-export function hasEntitlement(accountId: number, userId: number, employeeId?: string): boolean {
+export function hasEntitlement(accountId: number, _userId: number, employeeId?: string): boolean {
   try {
     const rows = getDb().prepare("SELECT kind, employee_id, expires_at, status FROM entitlements WHERE account_id = ? AND status = 'active'").all(accountId) as Array<{ kind: string; employee_id: string | null; expires_at: number; status: string }>;
     const now = Date.now();
@@ -137,7 +137,7 @@ export function startEmployeeForAccount(accountId: number): string | null {
   } catch { return null; }
 }
 
-export function switchStartEmployee(accountId: number, userId: number, newEmployeeId: string): { employee_id: string; switched_at: number } {
+export function switchStartEmployee(accountId: number, _userId: number, newEmployeeId: string): { employee_id: string; switched_at: number } {
   const db = getDb();
   db.exec("CREATE TABLE IF NOT EXISTS start_switches (account_id INTEGER NOT NULL, employee_id TEXT NOT NULL, switched_at INTEGER NOT NULL)");
   const current = startEmployeeForAccount(accountId);

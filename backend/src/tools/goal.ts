@@ -145,7 +145,6 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   const sections: { label: string; markdown: string }[] = [];
   const chatSections: string[] = [];
   let clusterMarkdown = "";
-  let clusterArg = "";
   let digest = "";
   for (const task of plan) {
     const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент", copywriter: "✍️ Копирайтер" }[task.employee] ?? task.employee;
@@ -160,7 +159,7 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
 ${digest}`;
       const res = await executeResult({ ...task, arg: chainedArg }, ctx);
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
-      if (task.employee === "cluster") { clusterMarkdown = res; clusterArg = taskArg; }
+      if (task.employee === "cluster") { clusterMarkdown = res; }
       digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 6000)).slice(-14000);
       // В чат — только сам анализ: шапка «Что видно» (Title/H1/Description) уже цитируется в резюме
       // и съедала лимит строк сводки, обрывая разбор на «Что работает:». Полный текст остаётся в HTML-отчёте.
