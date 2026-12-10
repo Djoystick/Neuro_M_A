@@ -182,7 +182,7 @@ function seedAccount(db: any): number {
   const now = Date.now();
   let row = db.prepare('SELECT id FROM accounts WHERE owner_tg_id = ?').get(ownerId) as { id: number } | undefined;
   if (!row) {
-    const info = db.prepare('INSERT INTO accounts (owner_tg_id, name, username, plan, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(ownerId, 'Нейро-штат владельца', null, 'free', now, now) as any;
+    const info = db.prepare('INSERT INTO accounts (owner_tg_id, name, username, plan, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)').run(ownerId, 'Neuro_M_A — аккаунт владельца', null, 'free', now, now) as any;
     row = { id: Number(info.lastInsertRowid) };
   }
   const accountId = Number(row.id);

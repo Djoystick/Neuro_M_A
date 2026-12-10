@@ -61,12 +61,12 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   if (opts.skipPasses) return text;
   const report = buildReport({
     title: `Текст: ${arg.slice(0, 80)}`,
-    subtitle: "Копирайтер · Нейро-штат агентства — проверьте и отредактируйте перед публикацией (HITL 0–1)",
+    subtitle: "Копирайтер · Neuro_M_A — проверьте и отредактируйте перед публикацией (HITL 0–1)",
     sections: [{ label: "Готовый текст", markdown: text }],
   });
   const widgetData: WidgetData = {
     title: `Текст: ${arg.slice(0, 90)}`,
-    subtitle: "Копирайтер · Нейро-штат",
+    subtitle: "Копирайтер · Neuro_M_A",
     sections: [{ label: "Готовый текст", text: text.slice(0, 1200) }],
   };
   return { text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData };

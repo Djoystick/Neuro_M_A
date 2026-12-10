@@ -52,7 +52,7 @@ ${d.subtitle ? `<div class=sub>${esc(d.subtitle)}</div>` : ""}
 ${chips ? `<div class=fl>${chips}</div>` : ""}
 ${bars ? `<div class=s><h>Распределение</h>${bars}</div>` : ""}
 ${secs}
-<ft>ИИ-штат агентства · widget API 10.4 · проверьте перед отправкой клиенту</ft>`;
+<ft>Neuro_M_A · widget API 10.4 · проверьте перед отправкой клиенту</ft>`;
 }
 
 export function widgetSize(html: string): { raw: number; gz: number; ok: boolean } {

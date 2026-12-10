@@ -206,7 +206,7 @@ const updateProg=()=>{const boxes=[...document.querySelectorAll('.check-item inp
 document.querySelectorAll('details.card,section').forEach(card=>{card.querySelectorAll('h2,h3,h4').forEach(h=>{if(!/чек|проверить|фактчек/i.test(h.textContent))return;let el=h.nextElementSibling;let idx=0;while(el&&!/^H[234]$/.test(el.tagName)){if(el.tagName==='UL'){el.querySelectorAll('li').forEach(li=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+(idx++);cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);updateProg();});li.prepend(cb);});}el=el.nextElementSibling;}});});
 updateProg();
 </script>
-<footer>${(opts.footer ?? `ИИ-штат агентства · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;")}</footer>
+<footer>${(opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;")}</footer>
 </body></html>`;
 }
 

@@ -58,7 +58,7 @@ export function App(props: { authed: boolean }) {
   const downModels = dash ? dash.models.filter((m) => /недоступ|down|ошиб/i.test(m)) : [];
   return (
     <div className='shell'>
-      <aside className='sidebar'><div className='brand'><b>Нейро-штат</b><small>Управление · v{dash ? dash.version : '…'}</small></div><nav>{TABS.map((t) => <button key={t.id} aria-selected={tab === t.id} onClick={() => { haptic('tap'); setTab(t.id); }}>{t.label}</button>)}</nav><a className='to-user' href='/'>Пользовательский пульт →</a></aside>
+      <aside className='sidebar'><div className='brand'><b>Neuro_M_A</b><small>Управление · v{dash ? dash.version : '…'}</small></div><nav>{TABS.map((t) => <button key={t.id} aria-selected={tab === t.id} onClick={() => { haptic('tap'); setTab(t.id); }}>{t.label}</button>)}</nav><a className='to-user' href='/'>Пользовательский пульт →</a></aside>
       <div className='main'>
         <header className='topbar'><b>{TABS.find((t) => t.id === tab)?.label}</b><button className='iconbtn' aria-label='Обновить' onClick={() => { void loadDash(); void loadUsage(days); void loadSettings(); void loadDiag(); }}><Icon name='refresh' /></button></header>
         <nav className='mobile-nav'>{TABS.map((t) => <button key={t.id} aria-selected={tab === t.id} onClick={() => setTab(t.id)}>{t.label}</button>)}</nav>

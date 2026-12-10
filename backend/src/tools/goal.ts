@@ -21,7 +21,7 @@ import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import type { WidgetData } from "../widget.ts";
 
-const MANAGER_SYSTEM = `Ты — менеджер-диспетчер ИИ-штата маркетингового агентства.
+const MANAGER_SYSTEM = `Ты — менеджер-диспетчер Neuro_M_A — ИИ-команды маркетингового агентства.
 Разбей цель клиента на 1–4 подзадачи для сотрудников. Доступные исполнители:
 - brief: ТЗ копирайтеру (arg: тема/товар/услуга)
 - cluster: кластеризация ключей (arg: тема или ключи через запятую)
@@ -226,7 +226,7 @@ ${digest}`,
     : sections;
   const report = buildReport({
     title: cap(goal.slice(0, 90)),
-    subtitle: "Делегировано менеджеру · выполнил ИИ-штат агентства",
+    subtitle: "Делегировано менеджеру · выполнила команда Neuro_M_A",
     plan: planChips,
     sections: reportSections,
     stats: clusterMarkdown ? intentStatsFromTable(clusterMarkdown) : undefined,
@@ -234,7 +234,7 @@ ${digest}`,
 
   const widgetData: WidgetData = {
     title: goal.slice(0, 90),
-    subtitle: "ИИ-штат агентства",
+    subtitle: "Neuro_M_A",
     plan: planChips,
     sections: (executive
       ? [{ label: "📌 Резюме менеджера", text: executive.slice(0, 1500) }, ...sections.map((s) => ({ label: s.label, text: s.markdown.slice(0, 1200) }))]

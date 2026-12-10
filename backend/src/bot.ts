@@ -305,7 +305,7 @@ export function createBot(def: BotDef, token: string): Bot {
           .text(GOAL_TEMPLATES.competitor.label, "goal:competitor")
           .text(GOAL_TEMPLATES.custom.label, "goal:custom");
         try {
-          await ctx.reply("👔 Я Тимлид Нейро-штата.\n\nРабота — здесь командами: /goal, /brief, /analyze, /cluster.\nДосье, обучение и клиенты — в пульте. Черновик первого клиента уже создан, заполни его в пульте.", { reply_markup: kb });
+          await ctx.reply("👔 Я Тимлид Neuro_M_A.\n\nРабота — здесь командами: /goal, /brief, /analyze, /cluster.\nДосье, обучение и клиенты — в пульте. Черновик первого клиента уже создан, заполни его в пульте.", { reply_markup: kb });
         } catch {
           await sendPult(ctx, true);
         }

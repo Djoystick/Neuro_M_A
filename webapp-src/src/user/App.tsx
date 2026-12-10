@@ -246,7 +246,7 @@ export function App(props: { authed: boolean }) {
   return (
     <div className='app'>
       <header className='topbar'>
-        <div className='topbar-title'><span className='logo-mark'><Icon name='bolt' size={17} /></span><span><b>Нейро-штат</b><small>Пульт</small></span></div>
+        <div className='topbar-title'><span className='logo-mark'><Icon name='bolt' size={17} /></span><span><b>Neuro_M_A</b><small>Пульт</small></span></div>
         <button className='iconbtn' aria-label='Обновить' onClick={() => { haptic('tap'); void load(); }}><Icon name='refresh' /></button>
       </header>
       <main className='page'>

@@ -41,12 +41,12 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   if (opts.skipPasses) return text;
   const report = buildReport({
     title: `SMM: ${arg.slice(0, 80) || "контент-план"}`,
-    subtitle: "SMM-контент · Нейро-штат агентства — проверьте и отредактируйте перед публикацией (HITL 0–1)",
+    subtitle: "SMM-контент · Neuro_M_A — проверьте и отредактируйте перед публикацией (HITL 0–1)",
     sections: [{ label: "Контент-план и посты", markdown: text }],
   });
   const widgetData: WidgetData = {
     title: `SMM: ${(arg || "контент-план").slice(0, 90)}`,
-    subtitle: "SMM-контент · Нейро-штат",
+    subtitle: "SMM-контент · Neuro_M_A",
     sections: [{ label: "Контент-план и посты", text: text.slice(0, 1200) }],
   };
   return { text, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData };
