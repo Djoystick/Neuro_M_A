@@ -21,7 +21,7 @@ import type { EnrichResult } from "./enrich.ts";
 import { listTaskEvents, newRunId, recordTaskEvent } from "./task-events.ts";
 import {
   STARTER_TASKS, routeStarterIntent, starterGoal, formatTaskConfirmation, isDossierReady,
-  looksLikeTask, shouldAutoConfirmDraft, setPendingFacade, getPendingFacade, clearPendingFacade,
+  looksLikeTask, isBareSiteInput, shouldAutoConfirmDraft, setPendingFacade, getPendingFacade, clearPendingFacade,
   formatLiveStatus, formatHowResult, type RoutedTask, type StarterTaskId,
 } from "./facade.ts";
 import { versionLine } from "./version.ts";
@@ -365,10 +365,10 @@ export function createBot(def: BotDef, token: string): Bot {
         await askTaskConfirmation(ctx, uid, routeStarterIntent(text));
         return;
       }
-      if (pending?.kind === "awaiting_business" && looksLikeTask(text) && !/^https?:\/\/\S+$/i.test(text.trim())) {
+      if (pending?.kind === "awaiting_business" && looksLikeTask(text) && !parseOnboardingInput(text)?.site) {
         return void ctx.reply("Задача сохранена. Теперь пришли ссылку на сайт бизнеса или «Название, Город» — соберу досье и перейду к ней.");
       }
-      if (pending?.kind !== "awaiting_business") {
+      if (pending?.kind !== "awaiting_business" && !isBareSiteInput(text)) {
         const acctRes = resolveBotAccount({ chatId: ctx.chat.id, chatType: ctx.chat.type, user: userLike(ctx), bindGroup: false });
         if (acctRes.ok && isDossierReady(getClientByKey(threadContext(ctx, acctRes.account.id)))) {
           await askTaskConfirmation(ctx, uid, routeStarterIntent(text));
@@ -499,6 +499,8 @@ export function createBot(def: BotDef, token: string): Bot {
         if (arg === "pult") return void sendPult(ctx, true);
         const client = getClientByKey(tctx);
         const ready = isDossierReady(client);
+        if (ready) clearPendingFacade(uid);
+        else if (getPendingFacade(uid)?.kind !== "awaiting_business") setPendingFacade(uid, { kind: "awaiting_business" });
         const { url: link } = issueLoginCode({ id: uid, first_name: ctx.from?.first_name, username: ctx.from?.username });
         const text = ready
           ? `👔 Я Тимлид Neuro_M_A. Досье «${client!.name}» готово.\n\nЧто делаем? Выбери задачу или напиши своими словами.`

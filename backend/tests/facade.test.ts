@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  routeStarterIntent, starterGoal, formatTaskConfirmation, isDossierReady, looksLikeTask, shouldAutoConfirmDraft,
+  routeStarterIntent, starterGoal, formatTaskConfirmation, isDossierReady, looksLikeTask, isBareSiteInput, shouldAutoConfirmDraft,
   formatLiveStatus, formatHowResult, setPendingFacade, getPendingFacade, clearPendingFacade,
 } from "../src/facade.ts";
 import type { TaskEventRow } from "../src/task-events.ts";
@@ -43,6 +43,13 @@ test("facade: первое сообщение отличает задачу от
   assert.equal(looksLikeTask("Виантур, Алчевск"), false);
   assert.equal(looksLikeTask("нужно больше звонков с сайта"), true);
   assert.equal(looksLikeTask("помоги выйти в новый город"), true);
+});
+
+test("facade: голая ссылка — сайт для досье, а не задача", () => {
+  assert.equal(isBareSiteInput("https://example.com"), true);
+  assert.equal(isBareSiteInput("www.example.com/services"), true);
+  assert.equal(isBareSiteInput("разбери конкурента https://example.com"), false);
+  assert.equal(isBareSiteInput("нужно больше звонков с сайта"), false);
 });
 
 test("facade: авто-подтверждение только при уверенном досье", () => {

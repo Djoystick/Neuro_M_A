@@ -59,6 +59,12 @@ export function isDossierReady(c: { name?: string; business?: string } | undefin
   return !PLACEHOLDER_NAMES[(c.name ?? "").trim().toLowerCase()];
 }
 
+/** Голая ссылка/домен без пояснений: сайт бизнеса для досье, а не задача. */
+export function isBareSiteInput(text: string): boolean {
+  const t = text.trim();
+  return /^https?:\/\/\S+$/i.test(t) || /^(?:www\.)?[a-zа-яё0-9][a-zа-яё0-9-]{1,}\.[a-zа-яё]{2,}(?:\/\S*)?$/i.test(t);
+}
+
 /** Первое сообщение новичка: задача, а не ссылка/название бизнеса. */
 export function looksLikeTask(text: string): boolean {
   const t = text.trim();
