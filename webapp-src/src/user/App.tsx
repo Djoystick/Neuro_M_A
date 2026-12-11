@@ -106,24 +106,40 @@ export function App(props: { authed: boolean }) {
   const [showGoal, setShowGoal] = useState(false);
   const [activity, setActivity] = useState<PersonalActivity | null>(null);
   const [tasks, setTasks] = useState<TaskRun[]>([]);
+  const [loading, setLoading] = useState(true);
   const load = useCallback(async () => {
+    setLoading(true);
     try {
-      const d = await getJson('/api/me/dashboard') as UserDash;
-      const e = await getJson('/api/me/employees') as { employees: Emp[] };
-      const c = await getJson('/api/me/clients') as { clients: Client[] };
-      const s = await getJson('/api/me/settings') as { settings: UserSettings };
-      setDash(d);
-      setEmployees(e.employees);
-      setClients(c.clients);
-      setSettings(s.settings);
-      try { setShop(await getJson('/api/me/shop') as ShopData); } catch { setShop(null); }
-      try { setQuota(await getJson('/api/me/quota') as QuotaData); } catch { setQuota(null); }
-      try { setAccountInfo(await getJson('/api/me/account') as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }); } catch { setAccountInfo(null); }
-      try { const st = await getJson('/api/me/staff') as StaffData; setStaff(st); setStaffEnabled(st.settings.enabled); setStaffPreset(st.settings.preset_id); } catch { setStaff(null); }
-      try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
-      try { const t = await getJson('/api/me/tasks') as { tasks: TaskRun[] }; setTasks(t.tasks); } catch { setTasks([]); }
+      const [d, e, c, s, shopR, quotaR, acctR, staffR, actR, tasksR] = await Promise.allSettled([
+        getJson('/api/me/dashboard'),
+        getJson('/api/me/employees'),
+        getJson('/api/me/clients'),
+        getJson('/api/me/settings'),
+        getJson('/api/me/shop'),
+        getJson('/api/me/quota'),
+        getJson('/api/me/account'),
+        getJson('/api/me/staff'),
+        getJson('/api/me/activity?days=7'),
+        getJson('/api/me/tasks'),
+      ]);
+      if (d.status !== 'fulfilled') throw d.reason;
+      if (e.status !== 'fulfilled') throw e.reason;
+      if (c.status !== 'fulfilled') throw c.reason;
+      if (s.status !== 'fulfilled') throw s.reason;
+      setDash(d.value as UserDash);
+      setEmployees((e.value as { employees: Emp[] }).employees);
+      setClients((c.value as { clients: Client[] }).clients);
+      setSettings((s.value as { settings: UserSettings }).settings);
+      setShop(shopR.status === 'fulfilled' ? (shopR.value as ShopData) : null);
+      setQuota(quotaR.status === 'fulfilled' ? (quotaR.value as QuotaData) : null);
+      setAccountInfo(acctR.status === 'fulfilled' ? (acctR.value as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }) : null);
+      if (staffR.status === 'fulfilled') { const st = staffR.value as StaffData; setStaff(st); setStaffEnabled(st.settings.enabled); setStaffPreset(st.settings.preset_id); } else setStaff(null);
+      setActivity(actR.status === 'fulfilled' ? (actR.value as PersonalActivity) : null);
+      setTasks(tasksR.status === 'fulfilled' ? (tasksR.value as { tasks: TaskRun[] }).tasks : []);
     } catch (err) {
       setToast((err as Error).message);
+    } finally {
+      setLoading(false);
     }
   }, []);
   useEffect(() => { if (isAuthed) void load(); }, [isAuthed, load]);
@@ -244,6 +260,17 @@ export function App(props: { authed: boolean }) {
       <main className='page'>
         {tab === 'home' ? (
           <div>
+            {loading ? (
+              <section className='panel status-panel' aria-hidden='true'>
+                <div className='status-copy'>
+                  <div className='skeleton-line title' />
+                  <div className='skeleton-line' />
+                  <div className='skeleton-line w70' />
+                  <div className='skeleton-line w40' />
+                </div>
+                <div className='skeleton-btn' />
+              </section>
+            ) : (
             <section className='panel status-panel'>
               <div className='status-copy'>
                 <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
@@ -253,6 +280,7 @@ export function App(props: { authed: boolean }) {
               </div>
               <button className='btn' onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>{readyClient ? 'Открыть Тимлида' : 'Собрать досье у Тимлида'}</button>
             </section>
+            )}
             <section className='panel starter-panel'>
               <div className='panel-head'><b>Что делаем?</b><button className='info-btn' aria-label='Подробнее: Что делаем' onClick={() => setInfo({ title: 'Что делаем?', body: 'Любая задача откроет Тимлида. Напиши её своими словами: Тимлид покажет, как понял задачу, и начнёт после твоего подтверждения.' })}>?</button></div>
               <div className='starter-grid'>
@@ -286,7 +314,7 @@ export function App(props: { authed: boolean }) {
                   </ol>
                   {t.sources.length ? <p className='hint'>Источники: {t.sources.map((s) => <a key={s} href={s} target='_blank' rel='noreferrer'>{s}</a>)}</p> : null}
                 </details>
-              )) : <p className='hint'>Пока пусто. После первой задачи здесь будет видно план, шаги, источники и время — без магии «задача → ответ».</p>}
+              )) : loading ? <p className='hint'>Загружаю задачи…</p> : <p className='hint'>Пока пусто. После первой задачи здесь будет видно план, шаги, источники и время — без магии «задача → ответ».</p>}
             </section>
             <ActivityChart data={activity} />
             <div className='action-grid'>
@@ -295,7 +323,7 @@ export function App(props: { authed: boolean }) {
               <div className='action-row'><button className='action-btn' onClick={() => { haptic('tap'); setTab('staff'); }}><span className='action-icon'><Icon name='team' size={19} /></span><span className='action-copy'><b>Что умеет штат</b></span><span className='row-meta'>{employees.length}</span><span className='chev'><Icon name='chevron' size={17} /></span></button><button className='info-btn' aria-label='Подробнее: Что умеет штат' onClick={() => setInfo({ title: 'Что умеет штат', body: 'Сотрудники и состав цепочки /goal. Подробности о каждом сотруднике — по кнопке «?» в его строке.' })}>?</button></div>
             </div>
             {showGoal ? <div className='goal-card'><b>Напиши Тимлиду своими словами:</b><code>нужно больше заявок с сайта за 2 месяца</code><button className='btn' onClick={() => void copy('нужно больше заявок с сайта за 2 месяца')}>Скопировать пример</button></div> : null}
-            {onboardDone < 3 ? (
+            {!loading && onboardDone < 3 ? (
               <section className='panel onboard'>
                 <div className='panel-head'><b>Старт со штатом</b><span>{onboardDone} из 3</span></div>
                 <div className='progress-track'><span style={{ width: (onboardDone / 3) * 100 + '%' }} /></div>
@@ -351,7 +379,7 @@ export function App(props: { authed: boolean }) {
             {(() => { const current = shop?.entitlements?.find((en) => en.kind === 'employee' && en.status === 'active')?.employee_id ?? null; if (!current || !shop) return null; const others = shop.products.filter((p) => p.id !== current); if (!others.length) return null; return <div className='panel'><b>«Старт»: сейчас {shop.products.find((p) => p.id === current)?.title ?? current}</b><p className='hint'>Бесплатная смена сотрудника — 1 раз в 30 дней.</p>{others.map((p) => <button key={p.id} className='btn ghost small' disabled={switchBusy === p.id} onClick={() => void switchStart(p.id)}>{switchBusy === p.id ? 'Меняю…' : 'Сменить на ' + p.title}</button>)}</div>; })()}
             {shop?.entitlements?.length ? <div className='panel'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
             <div className='panel panel-head'><b>Что откроется для задач</b><button className='info-btn' aria-label='Подробнее: Что откроется для задач' onClick={() => setInfo({ title: 'Что откроется для задач', body: 'Разобрать конкурента — Кластеризатор: структура страниц по ключам.\n\nБольше звонков — Копирайтер: готовый текст страницы.\n\nКонтент на 2 недели — SMM-контент и Копирайтер: план и посты.' })}>?</button></div>
-            <div className='chip-row'>
+            <div className='chip-row shop-filters'>
               <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
               <button className={'chip' + (shopFilter === 'team' ? ' active' : '')} onClick={() => setShopFilter('team')}>Команда $49</button>
               <button className={'chip' + (shopFilter === 'paid' ? ' active' : '')} onClick={() => setShopFilter('paid')}>Поштучно $19</button>
