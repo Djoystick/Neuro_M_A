@@ -22,7 +22,7 @@ console.log("has_main_web_app:", me.json.result?.has_main_web_app);
 const menu = await call("getChatMenuButton");
 console.log("menu:", menu.status, JSON.stringify(menu.json.result ?? menu.json));
 
-const base = (process.env.MINIAPP_PUBLIC_URL ?? "https://staff.xn--c1adkgvmp7a.xn--p1ai").replace("staff.чекгорит.рф", "staff.xn--c1adkgvmp7a.xn--p1ai");
+const base = process.env.MINIAPP_PUBLIC_URL ?? "https://vercel-frontend-three-sandy.vercel.app";
 const url = base.replace(/\/$/, "") + "/";
 const setMenu = await call("setChatMenuButton", { menu_button: { type: "web_app", text: "Пульт", web_app: { url } } });
 console.log("setChatMenuButton:", setMenu.status, JSON.stringify(setMenu.json.result ?? setMenu.json), "url:", url);

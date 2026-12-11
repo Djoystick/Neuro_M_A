@@ -5,7 +5,7 @@
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { isProjectOwner } from "./miniapp.ts";
 
-export const ADMIN_APP_URL = "https://staff.xn--c1adkgvmp7a.xn--p1ai/admin";
+export const ADMIN_APP_URL = "https://vercel-frontend-three-sandy.vercel.app/admin";
 const OWNER_ID = Number(process.env.OWNER_TG_ID ?? 6208918931);
 
 async function setOwnerMenu(api: Bot["api"], chatId: number): Promise<void> {

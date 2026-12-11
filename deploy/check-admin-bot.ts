@@ -12,7 +12,7 @@ if (!token) {
   process.exit(2);
 }
 const OWNER_ID = Number(process.env.OWNER_TG_ID ?? 6208918931);
-const ADMIN_URL = "https://staff.xn--c1adkgvmp7a.xn--p1ai/admin";
+const ADMIN_URL = "https://vercel-frontend-three-sandy.vercel.app/admin";
 async function call(method: string, body?: unknown) {
   const res = await fetch(`https://api.telegram.org/bot${token}/${method}`, {
     method: "POST",

@@ -15,8 +15,8 @@ Docker PostgreSQL) — не трогать. Системный Node v22 не и�
 
 | Контур | Адрес | Статус |
 |---|---|---|
-| Пульт пользователя | `https://staff.чекгорит.рф/` | 200 (`index-user.html`) |
-| Админка владельца | `https://staff.чекгорит.рф/admin` | страница 200, данные — только владельцу |
+| Пульт пользователя | `https://vercel-frontend-three-sandy.vercel.app/` | фронт на Vercel, `/api/*` rewrite на FirstVDS |
+| Админка владельца | `https://vercel-frontend-three-sandy.vercel.app/admin` | фронт на Vercel, данные — только владельцу |
 | Telegram WebApp SDK | `/telegram-web-app.js` | 200 |
 | Соседний прод | `https://autoelectro.ru` | 200 (не задет) |
 | Боты | 4 шт. в группе `-1006060760534` | long-polling active |
@@ -86,7 +86,7 @@ Docker PostgreSQL) — не трогать. Системный Node v22 не и�
 
 ## 5. Инварианты (не нарушать)
 
-- **Прод — только FirstVDS.** Ноутбук выведен из эксплуатации; ПК — только разработка.
+- **Бэкенд и данные — только FirstVDS; фронт пульта — Vercel.** Телефон владельца ходит в Telegram только через VPN, а WebView до FirstVDS напрямую не достукивается (`ERR_TIMED_OUT`); поэтому статика пульта отдаётся с `vercel-frontend-three-sandy.vercel.app`, а `/api/*` через rewrite уходит на FirstVDS (`staff-chekgorit.duckdns.org`). Ноутбук выведен из эксплуатации; ПК — только разработка.
 - **Деплой:** tar (без `node_modules`, `*.log`, `*.bak`, `.git`) → `scp` → `npm install --omit=dev` (`/opt/node24/bin/npm`) → обновить `VERSION` → `systemctl restart neuro-army`. Конфиги — только `scp` файлов, никогда heredoc через ssh (ломает кавычки).
 - **Нельзя:** копировать systemd-unit между машинами (`User=neuroarmy` → 217/USER), запускать `npm run updates` на живом инстансе (убивает поллинг, 409), оставлять распакованный архив без переустановки зависимостей (ERR_MODULE_NOT_FOUND).
 - **Бесплатный штат работает полностью без оплаты.** Платные сотрудники добавляют следующий уровень ценности, а не чинят бесплатных.

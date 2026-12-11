@@ -3,7 +3,7 @@ import "../backend/src/net.ts";
 
 const env = await import("node:fs").then((fs) => fs.readFileSync("/opt/neuro-army/backend/.env", "utf8"));
 const token = (env.match(/^LEAD_BOT_TOKEN=(.*)$/m)?.[1] ?? "").trim();
-const base = (process.env.MINIAPP_PUBLIC_URL ?? "https://staff.xn--c1adkgvmp7a.xn--p1ai").replace("staff.чекгорит.рф", "staff.xn--c1adkgvmp7a.xn--p1ai").replace(/\/$/, "");
+const base = (process.env.MINIAPP_PUBLIC_URL ?? "https://vercel-frontend-three-sandy.vercel.app").replace(/\/$/, "");
 const clean = base + "/";
 
 async function call(method: string, body?: unknown) {

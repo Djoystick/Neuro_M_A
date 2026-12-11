@@ -46,7 +46,7 @@ export function issueLoginLink(user: TgUser, path = "/"): string {
   const db = getDb();
   db.prepare(`DELETE FROM login_tokens WHERE expires_at < ?`).run(Date.now());
   db.prepare(`INSERT INTO login_tokens (code, user_json, expires_at) VALUES (?, ?, ?)`).run(code, JSON.stringify(user), Date.now() + LOGIN_TTL);
-  const base = process.env.MINIAPP_PUBLIC_URL ?? "https://staff.xn--c1adkgvmp7a.xn--p1ai";
+  const base = process.env.MINIAPP_PUBLIC_URL ?? "https://vercel-frontend-three-sandy.vercel.app";
   const safePath = path === "/admin" ? "/admin" : "/";
   return `${base.replace(/\/$/, "")}${safePath}?token=${code}`;
 }

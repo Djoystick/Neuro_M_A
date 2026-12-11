@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://staff-chekgorit.duckdns.org/api/:path*" },
+    { "source": "/telegram-web-app.js", "destination": "https://staff-chekgorit.duckdns.org/telegram-web-app.js" }
+  ]
+}
