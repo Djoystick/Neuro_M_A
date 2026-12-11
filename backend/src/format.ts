@@ -2,39 +2,170 @@
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
 import { APP_VERSION, BUILD_COMMIT } from "./version.ts";
 
-/** Markdown → Telegram HTML (parse_mode: "HTML"). Экранирует всё, затем превращает синтаксис. */
+const escHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+
+function inlineTelegram(raw: string): string {
+  const saved: string[] = [];
+  const save = (html: string): string => `\u0000${saved.push(html) - 1}\u0000`;
+  let t = raw.replace(/`([^`\n]+)`/g, (_m, code: string) => save(`<code>${escHtml(code)}</code>`));
+  t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label: string, url: string) =>
+    save(`<a href="${escHtml(url)}">${escHtml(label.replace(/\*\*/g, ""))}</a>`));
+  t = escHtml(t)
+    .replace(/\[подтвердить([^\]]*)\]/gi, "⚠ подтвердить$1")
+    .replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>")
+    .replace(/__([^_\n]+)__/g, "<b>$1</b>")
+    .replace(/~~([^~\n]+)~~/g, "<s>$1</s>")
+    .replace(/\|\|([^|\n]+)\|\|/g, '<span class="tg-spoiler">$1</span>')
+    .replace(/(^|[^*\w])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>")
+    .replace(/(^|[^_\w])_([^_\n]+)_(?![\w])/g, "$1<i>$2</i>");
+  return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => saved[Number(i)] ?? "");
+}
+
+const tableCells = (line: string): string[] => line.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+const isTableRow = (line: string): boolean => /^\s*\|.+\|\s*$/.test(line);
+const isTableSep = (line: string): boolean => /^\s*\|[\s:|-]+\|\s*$/.test(line);
+
+/**
+ * Markdown от LLM → только официальные Telegram HTML-entities (parse_mode: "HTML"):
+ * b/i/u/s/code/pre/a/blockquote/tg-spoiler. MarkdownV2 для сырого LLM-текста не используем:
+ * там экранировать надо почти всю пунктуацию, одна ошибка — и Telegram отклоняет сообщение.
+ * Таблицы в обычном сообщении Telegram не умеет (они есть в Rich-блоках), поэтому
+ * таблица становится читаемыми строками, а не сырыми `|`.
+ */
 export function mdToTelegramHtml(md: string): string {
-  let t = md.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  t = t.replace(/^#{1,6}\s+(.*)$/gm, "<b>$1</b>");
-  t = t.replace(/\*\*([^*\n]+)\*\*/g, "<b>$1</b>");
-  t = t.replace(/(^|[^*\n])\*([^*\n]+)\*(?!\*)/g, "$1<i>$2</i>");
-  t = t.replace(/`([^`\n]+)`/g, "<code>$1</code>");
-  // Markdown-таблицы → читаемые строки (Telegram таблицы не умеет)
-  t = t
-    .split("\n")
-    .map((line) => {
-      if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) return "";
-      const m = line.match(/^\s*\|(.+)\|\s*$/);
-      if (m) {
-        const cells = m[1].split("|").map((c) => c.trim()).filter(Boolean);
-        return "• " + cells.join(" — ");
+  const lines = md.replace(/\r\n?/g, "\n").split("\n");
+  const out: string[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const fence = line.match(/^\s*```([A-Za-z0-9_+-]*)\s*$/);
+    if (fence) {
+      const body: string[] = [];
+      while (++i < lines.length && !/^\s*```\s*$/.test(lines[i])) body.push(lines[i]);
+      const lang = fence[1] ? ` class="language-${fence[1]}"` : "";
+      out.push(`<pre><code${lang}>${escHtml(body.join("\n"))}</code></pre>`);
+      continue;
+    }
+    if (isTableRow(line)) {
+      const rows: string[][] = [];
+      while (i < lines.length && isTableRow(lines[i])) {
+        if (!isTableSep(lines[i])) rows.push(tableCells(lines[i]));
+        i++;
       }
-      return line;
-    })
-    .join("\n");
-  t = t.replace(/\n{3,}/g, "\n\n");
-  return t.trim();
+      i--;
+      rows.forEach((cells, r) => {
+        const clean = cells.filter(Boolean);
+        if (!clean.length) return;
+        out.push(r === 0
+          ? `<b>${clean.map(inlineTelegram).join(" · ")}</b>`
+          : `• <b>${inlineTelegram(clean[0])}</b>${clean.length > 1 ? " — " + clean.slice(1).map(inlineTelegram).join(" — ") : ""}`);
+      });
+      continue;
+    }
+    if (/^\s*>\s?/.test(line)) {
+      const quote: string[] = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) quote.push(lines[i++].replace(/^\s*>\s?/, ""));
+      i--;
+      const body = quote.map(inlineTelegram).join("\n");
+      out.push(body.length > 280 || quote.length > 3 ? `<blockquote expandable>${body}</blockquote>` : `<blockquote>${body}</blockquote>`);
+      continue;
+    }
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) continue;
+    const heading = line.match(/^#{1,6}\s+(.*)$/);
+    if (heading) { out.push(`<b>${inlineTelegram(heading[1].trim())}</b>`); continue; }
+    const task = line.match(/^\s*[-*]\s+\[( |x|X)\]\s+(.*)$/);
+    if (task) { out.push(`${task[1].toLowerCase() === "x" ? "☑" : "☐"} ${inlineTelegram(task[2])}`); continue; }
+    const bullet = line.match(/^\s*[-*+]\s+(.*)$/);
+    if (bullet) { out.push(`• ${inlineTelegram(bullet[1])}`); continue; }
+    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+    if (numbered) { out.push(`${numbered[1]}. ${inlineTelegram(numbered[2])}`); continue; }
+    out.push(line.trim() ? inlineTelegram(line.trim()) : "");
+  }
+  return out.join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Чистый текст для fallback-отправки: без сырого Markdown, если Telegram отклонил HTML. */
+export function mdToPlainText(md: string): string {
+  return md
+    .replace(/```[A-Za-z0-9_+-]*\n?/g, "")
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^\s*>\s?/gm, "")
+    .replace(/\*\*([^*]+)\*\*/g, "$1")
+    .replace(/__([^_]+)__/g, "$1")
+    .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/`([^`]+)`/g, "$1")
+    .split("\n")
+    .filter((line) => !isTableSep(line))
+    .map((line) => isTableRow(line) ? "• " + tableCells(line).filter(Boolean).join(" — ") : line)
+    .join("\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** Режет Markdown по блокам, не разрывая code-fence, таблицы и цитаты посередине. */
+export function splitMarkdownForTelegram(md: string, max = 3200): string[] {
+  const text = md.trim();
+  if (text.length <= max) return text ? [text] : [];
+  const lines = text.split("\n");
+  const blocks: string[] = [];
+  for (let i = 0; i < lines.length;) {
+    if (!lines[i].trim()) { i++; continue; }
+    const start = i;
+    if (/^\s*```/.test(lines[i])) {
+      i++;
+      while (i < lines.length && !/^\s*```\s*$/.test(lines[i])) i++;
+      i = Math.min(lines.length, i + 1);
+    } else if (isTableRow(lines[i]) || /^\s*>/.test(lines[i]) || /^\s*([-*+]|\d+[.)])\s+/.test(lines[i])) {
+      const kind = isTableRow(lines[i]) ? isTableRow : /^\s*>/.test(lines[i]) ? (l: string) => /^\s*>/.test(l) : (l: string) => /^\s*([-*+]|\d+[.)])\s+/.test(l);
+      while (i < lines.length && kind(lines[i])) i++;
+    } else {
+      while (i < lines.length && lines[i].trim() && !/^#{1,6}\s+/.test(lines[i])) i++;
+      if (i === start) i++;
+    }
+    blocks.push(lines.slice(start, i).join("\n"));
+  }
+  const chunks: string[] = [];
+  let cur = "";
+  const pushLong = (block: string): void => {
+    let rest = block;
+    while (rest.length > max) {
+      let cut = rest.lastIndexOf("\n", max);
+      if (cut < max * 0.5) cut = rest.lastIndexOf(". ", max);
+      if (cut < max * 0.5) cut = rest.lastIndexOf(" ", max);
+      if (cut <= 0) cut = max;
+      chunks.push(rest.slice(0, cut).trim());
+      rest = rest.slice(cut).trim();
+    }
+    if (rest) chunks.push(rest);
+  };
+  for (const block of blocks) {
+    if (block.length > max) {
+      if (cur) { chunks.push(cur); cur = ""; }
+      pushLong(block);
+    } else if (!cur) cur = block;
+    else if (cur.length + 2 + block.length <= max) cur += "\n\n" + block;
+    else { chunks.push(cur); cur = block; }
+  }
+  if (cur) chunks.push(cur);
+  return chunks.filter(Boolean);
 }
 
 /** Markdown → полный HTML (для отчётов): заголовки, списки, настоящие таблицы. */
 export function mdToHtml(md: string): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  const inline = (s: string) =>
-    esc(s)
+  const inline = (s: string): string => {
+    const saved: string[] = [];
+    const save = (html: string): string => `\u0000${saved.push(html) - 1}\u0000`;
+    let t = s.replace(/`([^`]+)`/g, (_m, code: string) => save(`<code>${esc(code)}</code>`));
+    t = t.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_m, label: string, url: string) => save(`<a href="${escHtml(url)}" target="_blank" rel="noreferrer">${esc(label.replace(/\*\*/g, ""))}</a>`));
+    t = esc(t)
+      .replace(/\[подтвердить([^\]]*)\]/gi, '<span class="confirm">⚠ подтвердить$1</span>')
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
-      .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>")
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
-      .replace(/\[подтвердить[^\]]*\]/gi, '<span class="confirm">$&</span>');
+      .replace(/__([^_]+)__/g, "<strong>$1</strong>")
+      .replace(/~~([^~]+)~~/g, "<s>$1</s>")
+      .replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+    return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => saved[Number(i)] ?? "");
+  };
 
   const lines = md.split("\n");
   const out: string[] = [];
@@ -62,6 +193,9 @@ export function mdToHtml(md: string): string {
     if (/^\s*\|[\s:|-]+\|\s*$/.test(line)) continue;
     flushTable();
 
+    if (/^\s*(-{3,}|\*{3,}|_{3,})\s*$/.test(line)) { flushList(); out.push("<hr>"); continue; }
+    const quote = line.match(/^\s*>\s?(.*)$/);
+    if (quote) { flushList(); out.push(`<blockquote>${inline(quote[1])}</blockquote>`); continue; }
     const h = line.match(/^(#{1,6})\s+(.*)$/);
     if (h) {
       flushList();
@@ -69,10 +203,13 @@ export function mdToHtml(md: string): string {
       out.push(`<h${lvl}>${inline(h[2])}</h${lvl}>`);
       continue;
     }
-    const li = line.match(/^\s*[-*]\s+(.*)$/) || line.match(/^\s*\d+[.)]\s+(.*)$/);
+    const numbered = line.match(/^\s*(\d+)[.)]\s+(.*)$/);
+    const li = numbered ?? line.match(/^\s*[-*+]\s+(.*)$/);
     if (li) {
       if (!inList) { out.push("<ul>"); inList = true; }
-      out.push(`<li>${inline(li[1])}</li>`);
+      const body = numbered ? `${numbered[1]}. ${numbered[2]}` : li[1];
+      const task = body.match(/^\[( |x|X)\]\s+(.*)$/);
+      out.push(task ? `<li class="task">${task[1].toLowerCase() === "x" ? "☑" : "☐"} ${inline(task[2])}</li>` : `<li>${inline(body)}</li>`);
       continue;
     }
     flushList();
@@ -117,24 +254,34 @@ export function buildReport(opts: {
   stats?: { label: string; value: number }[];
   footer?: string;
 }): string {
-  const chips = (opts.plan ?? []).map((p) => `<span class="chip">${p.replace(/</g, "&lt;")}</span>`).join("<span class='arr'>→</span>");
-  const tocHtml = opts.sections.length > 1 ? `<nav class="toc"><span class="toc-title">Содержание</span>${opts.sections.map((s, i) => `<a href="#sec-${i}">${s.label.replace(/</g, "&lt;")}</a>`).join("")}</nav>` : "";
+  const chips = (opts.plan ?? []).map((p) => `<span class="chip">${escHtml(p)}</span>`).join("<span class='arr'>→</span>");
+  const allMarkdown = opts.sections.map((s) => s.markdown).join("\n");
+  const confirmCount = (allMarkdown.match(/\[подтвердить/gi) ?? []).length;
+  const statsTotal = (opts.stats ?? []).reduce((sum, s) => sum + s.value, 0);
+  const kpis = [
+    { label: "Разделов", value: String(opts.sections.length), hint: "можно свернуть и искать по тексту" },
+    { label: "Шагов плана", value: String(opts.plan?.length ?? 0), hint: opts.plan?.length ? opts.plan.join(" → ") : "один исполнитель" },
+    { label: "К подтверждению", value: String(confirmCount), hint: confirmCount ? "цифры и факты без источника" : "все ключевые факты с опорой" },
+    { label: opts.stats?.length ? "Всего в распределении" : "Объём", value: opts.stats?.length ? String(statsTotal) : `${Math.max(1, Math.round(allMarkdown.length / 1000))} тыс. симв.`, hint: opts.stats?.length ? opts.stats.map((s) => `${s.label}: ${s.value}`).join(" · ") : "полная версия — ниже" },
+  ];
+  const kpiHtml = `<div class="kpis">${kpis.map((k) => `<div class="kpi"><span>${escHtml(k.label)}</span><strong>${escHtml(k.value)}</strong><small>${escHtml(k.hint)}</small></div>`).join("")}</div>`;
+  const sidebarHtml = `<aside class="sidebar"><div class="brand">Neuro_M_A</div><nav class="toc"><span class="toc-title">Содержание</span>${opts.stats?.length ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav><p class="side-note">Проверь пункты «⚠ подтвердить» перед отправкой клиенту.</p></aside>`;
   const toolbarHtml = `<div class="toolbar"><input id="q" type="search" placeholder="Поиск по отчёту…"><button id="themeBtn" type="button">Светлая тема</button><button id="toggleBtn" type="button">Свернуть всё</button><button id="copyBtn" type="button">Копировать текст</button><button type="button" onclick="window.print()">Печать / PDF</button><span id="checkProgress" class="progress"></span></div>`;
   const sectionsHtml = opts.sections
-    .map((s, i) => `<details class="card" id="sec-${i}" open><summary><h2>${s.label.replace(/</g, "&lt;")}</h2><span class="chev">▾</span></summary><div class="body">${mdToHtml(s.markdown)}</div></details>`)
+    .map((s, i) => `<details class="card" id="sec-${i}"${i === 0 ? " open" : ""}><summary><h2>${escHtml(s.label)}</h2><span class="chev">▾</span></summary><div class="body">${mdToHtml(s.markdown)}</div></details>`)
     .join("\n");
   const statsHtml = opts.stats?.length
-    ? `<section><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
+    ? `<section id="stats"><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
     : "";
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${opts.title.replace(/</g, "&lt;")}</title>
+<title>${escHtml(opts.title)}</title>
 <style>
 :root{color-scheme:dark}
 *{box-sizing:border-box}
 body{margin:0;padding:24px;font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;
- background:#0f172a;color:#e2e8f0;max-width:860px;margin:0 auto}
+ background:#0f172a;color:#e2e8f0;max-width:1180px;margin:0 auto}
 header{background:linear-gradient(135deg,#16213a 0%,#1e1b4b 100%);border:1px solid #334155;border-radius:18px;padding:28px 24px;margin-bottom:20px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
 h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);
  -webkit-background-clip:text;background-clip:text;color:transparent}
@@ -162,7 +309,7 @@ mark{background:#f59e0b;color:#111827;border-radius:4px;padding:0 2px}
 .check-item input{margin-top:4px;accent-color:#22d3ee;width:16px;height:16px}
 .check-item.done{opacity:.6;text-decoration:line-through}
 html[data-theme="light"] body{background:#f8fafc;color:#0f172a}
-html[data-theme="light"] header,html[data-theme="light"] .toolbar,html[data-theme="light"] details.card,html[data-theme="light"] section{background:#fff;border-color:#e2e8f0;box-shadow:0 6px 18px rgba(15,23,42,.08)}
+html[data-theme="light"] header,html[data-theme="light"] .toolbar,html[data-theme="light"] details.card,html[data-theme="light"] section,html[data-theme="light"] .sidebar,html[data-theme="light"] .kpi{background:#fff;border-color:#e2e8f0;box-shadow:0 6px 18px rgba(15,23,42,.08)}html[data-theme="light"] blockquote{background:#f1f5f9}html[data-theme="light"] .kpi span,html[data-theme="light"] .kpi small,html[data-theme="light"] .side-note{color:#64748b}
 html[data-theme="light"] h1{-webkit-text-fill-color:#0f172a;color:#0f172a}
 html[data-theme="light"] h2,html[data-theme="light"] h3,html[data-theme="light"] th{color:#0f172a}
 html[data-theme="light"] .toolbar input{background:#fff;color:#0f172a}
@@ -178,17 +325,20 @@ th{background:#1e293b;color:#7dd3fc}
 tr:nth-child(even) td{background:#182338}
 code{background:#1e293b;padding:2px 6px;border-radius:6px;font-size:13px;color:#a5f3fc}
 .confirm{background:#78350f;color:#fde68a;border:1px solid #f59e0b;padding:1px 7px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
+.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}.sidebar{position:sticky;top:12px;background:#16213a;border:1px solid #26334d;border-radius:16px;padding:18px}.brand{font-weight:800;letter-spacing:.02em;margin-bottom:14px}.sidebar .toc{flex-direction:column;align-items:stretch}.sidebar .toc a{display:block}.side-note{color:#94a3b8;font-size:13px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.kpi{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:16px;min-width:0}.kpi span{display:block;color:#94a3b8;font-size:12px;text-transform:uppercase;letter-spacing:.06em}.kpi strong{display:block;font-size:28px;line-height:1.15;margin:6px 0}.kpi small{color:#94a3b8;display:block;overflow-wrap:anywhere}blockquote{margin:12px 0;padding:10px 14px;border-left:4px solid #8b5cf6;background:#1e293b;border-radius:0 12px 12px 0}hr{border:0;border-top:1px solid #334155;margin:18px 0}a{color:#7dd3fc}li.task{list-style:none;margin-left:-20px}
 footer{margin:26px 0 10px;color:#64748b;font-size:12px;text-align:center}
-@media(max-width:640px){body{padding:12px}section{padding:16px}table{display:block;overflow-x:auto}}
-@media print{:root{color-scheme:light}body{background:#fff;color:#111827;max-width:none}header,section{background:#fff;box-shadow:none;border-color:#d1d5db}h1{-webkit-text-fill-color:#111827;color:#111827}h2,h3,th{color:#111827}.confirm{background:#fef3c7;color:#92400e}}
+@media(max-width:900px){.layout{display:block}.sidebar{position:static;margin-bottom:14px}.sidebar .toc{flex-direction:row}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){body{padding:12px}section{padding:16px}table{display:block;overflow-x:auto}.kpis{grid-template-columns:1fr 1fr}}
+@media print{:root{color-scheme:light}body{background:#fff;color:#111827;max-width:none}.sidebar,.toolbar{display:none}.layout{display:block}header,section,.kpi{background:#fff;box-shadow:none;border-color:#d1d5db}h1{-webkit-text-fill-color:#111827;color:#111827}h2,h3,th{color:#111827}.confirm{background:#fef3c7;color:#92400e}}
 </style></head><body>
-<header><h1>${opts.title.replace(/</g, "&lt;")}</h1>
-${opts.subtitle ? `<div class="sub">${opts.subtitle.replace(/</g, "&lt;")}</div>` : ""}
+<div class="layout">${sidebarHtml}<main>
+<header><h1>${escHtml(opts.title)}</h1>
+${opts.subtitle ? `<div class="sub">${escHtml(opts.subtitle)}</div>` : ""}
 ${chips ? `<div class="flow">${chips}</div>` : ""}</header>
+${kpiHtml}
 ${toolbarHtml}
-${tocHtml}
 ${statsHtml}
 ${sectionsHtml}
+</main></div>
 <script>
 const q=document.getElementById('q');
 q&&q.addEventListener('input',()=>{const v=q.value.toLowerCase();document.querySelectorAll('details.card,section').forEach(el=>{el.style.display=!v||el.textContent.toLowerCase().includes(v)?'':'none';if(v)el.open=true;});});

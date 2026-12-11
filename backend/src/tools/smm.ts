@@ -41,7 +41,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   if (opts.skipPasses) return text;
   const report = buildReport({
     title: `SMM: ${arg.slice(0, 80) || "контент-план"}`,
-    subtitle: "SMM-контент · Neuro_M_A — проверьте и отредактируйте перед публикацией (HITL 0–1)",
+    subtitle: "SMM-контент · Neuro_M_A — проверьте и отредактируйте перед публикацией",
     sections: [{ label: "Контент-план и посты", markdown: text }],
   });
   const widgetData: WidgetData = {

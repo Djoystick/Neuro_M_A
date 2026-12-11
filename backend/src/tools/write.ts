@@ -61,7 +61,7 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   if (opts.skipPasses) return text;
   const report = buildReport({
     title: `Текст: ${arg.slice(0, 80)}`,
-    subtitle: "Копирайтер · Neuro_M_A — проверьте и отредактируйте перед публикацией (HITL 0–1)",
+    subtitle: "Копирайтер · Neuro_M_A — проверьте и отредактируйте перед публикацией",
     sections: [{ label: "Готовый текст", markdown: text }],
   });
   const widgetData: WidgetData = {

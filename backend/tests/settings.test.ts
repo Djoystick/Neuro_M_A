@@ -9,7 +9,7 @@ process.env.APP_DB_PATH = TEST_DB;
 process.env.FREE_USER_DAILY = "15";
 process.env.GLOBAL_DAILY_LIMIT = "300";
 
-const { defaultSettings, getSettings, validateSettings, updateSettings, resetSettings, getStoredSection } = await import("../src/settings.ts");
+const { defaultSettings, getSettings, validateSettings, updateSettings, resetSettings, getStoredSection, getUserSettings, updateUserSettings, validateUserSettings } = await import("../src/settings.ts");
 
 test("умолчания берутся из .env", () => {
   const d = defaultSettings();
@@ -61,4 +61,14 @@ test("сброс возвращает значения из .env", () => {
   resetSettings();
   assert.equal(getSettings(true).limits.free_user_daily, 15);
   assert.equal(getStoredSection("limits"), null);
+});
+
+test("личные настройки выдачи бота сохраняются и валидируются", () => {
+  assert.equal(getUserSettings(777).result_detail, "short");
+  const saved = updateUserSettings(777, { result_detail: "full", show_how: false, report_file: false });
+  assert.equal(saved.result_detail, "full");
+  assert.equal(saved.show_how, false);
+  assert.equal(saved.report_file, false);
+  assert.equal(getUserSettings(777).result_detail, "full");
+  assert.throws(() => validateUserSettings({ result_detail: "huge" }), /short или full/);
 });

@@ -8,41 +8,36 @@ import type { BotDef } from "./types.ts";
 import { COMMANDS, execute, type CommandResult } from "./router.ts";
 import { addMsg, type ThreadContext } from "./context.ts";
 import { slotsOverview } from "./llm.ts";
-import { mdToTelegramHtml } from "./format.ts";
+import { mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
-import { canUse } from "./access.ts";
+import { canUse, canUsePaidEmployee, planForAccount } from "./access.ts";
 import { activateShopPayment, revokeShopPayment, validateShopPayment } from "./payments.ts";
 import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { resolveBotAccount, type TgUserLike } from "./accounts.ts";
-import { ensureDraftClient, getClientByKey, upsertClient } from "./clients.ts";
+import { dossierCompleteness, ensureDraftClient, getClientByKey, listClients, upsertClient } from "./clients.ts";
 import { buildDraft, clearDraft, formatDraft, getDraft, parseOnboardingInput, setDraft } from "./onboarding.ts";
 import type { EnrichResult } from "./enrich.ts";
-import { listTaskEvents, newRunId, recordTaskEvent } from "./task-events.ts";
+import { listTaskEvents, newRunId, recentTaskRuns, recordTaskEvent } from "./task-events.ts";
 import {
   STARTER_TASKS, routeStarterIntent, starterGoal, formatTaskConfirmation, isDossierReady,
   looksLikeTask, isBareSiteInput, shouldAutoConfirmDraft, setPendingFacade, getPendingFacade, clearPendingFacade,
   formatLiveStatus, formatHowResult, type RoutedTask, type StarterTaskId,
 } from "./facade.ts";
 import { versionLine } from "./version.ts";
+import { getUserSettings, updateUserSettings } from "./settings.ts";
+import { STAFF_CATALOG, STAFF_PRESETS, getAccountStaff, setAccountStaff, staffPreset } from "./staff.ts";
+import {
+  accessiblePresetEnabled, formatControlHome, formatHistoryPanel, formatOutputPanel,
+  formatPresetsPanel, formatStaffPanel, previewMarkdown, toggleStaffSelection,
+} from "./control.ts";
 
 const MAX_TG_MESSAGE = 3500;
 const LEAD_USERNAME = "NeuroMarketLeadBot";
 
 function splitText(text: string): string[] {
-  if (text.length <= MAX_TG_MESSAGE) return [text];
-  const parts: string[] = [];
-  let rest = text;
-  while (rest.length > MAX_TG_MESSAGE) {
-    let cut = rest.lastIndexOf("\n\n", MAX_TG_MESSAGE);
-    if (cut < MAX_TG_MESSAGE * 0.5) cut = rest.lastIndexOf("\n", MAX_TG_MESSAGE);
-    if (cut < MAX_TG_MESSAGE * 0.5) cut = rest.lastIndexOf(" ", MAX_TG_MESSAGE);
-    if (cut <= 0) cut = MAX_TG_MESSAGE;
-    parts.push(rest.slice(0, cut).trimEnd());
-    rest = rest.slice(cut).trimStart();
-  }
-  if (rest) parts.push(rest);
-  return parts;
+  // 2600 символов Markdown оставляют запас под HTML-entities в лимите Telegram.
+  return splitMarkdownForTelegram(text, 2600);
 }
 
 async function replyInThread(ctx: Context, raw: string): Promise<void> {
@@ -53,7 +48,7 @@ async function replyInThread(ctx: Context, raw: string): Promise<void> {
       await ctx.reply(text, { message_thread_id: thread, parse_mode: "HTML" });
     } catch (e) {
       try {
-        await ctx.reply(chunk.slice(0, MAX_TG_MESSAGE), { message_thread_id: thread });
+        await ctx.reply(mdToPlainText(chunk).slice(0, MAX_TG_MESSAGE), { message_thread_id: thread });
       } catch (e2) {
         console.error(`[reply] ${(e2 as Error).message}`);
       }
@@ -61,8 +56,9 @@ async function replyInThread(ctx: Context, raw: string): Promise<void> {
   }
 }
 
-async function sendAttachments(ctx: Context, atts: CommandResult["attachments"], threadOverride?: number): Promise<void> {
+async function sendAttachments(ctx: Context, atts: CommandResult["attachments"], threadOverride?: number, uid?: number): Promise<void> {
   if (!atts?.length || !ctx.chat) return;
+  if (uid && !getUserSettings(uid).report_file) return;
   const thread = threadOverride ?? ctx.message?.message_thread_id;
   for (const a of atts) {
     try {
@@ -148,9 +144,108 @@ export function createBot(def: BotDef, token: string): Bot {
   function starterKeyboard(pultLink?: string): InlineKeyboard {
     const kb = new InlineKeyboard();
     for (const t of STARTER_TASKS) kb.text(t.label, `task:${t.id}`).row();
-    kb.text("✍️ Своя задача", "task:custom");
+    kb.text("✍️ Своя задача", "task:custom").text("⚙️ Управление", "ctl:home");
     if (pultLink) kb.row().webApp("🖥 Открыть пульт", pultLink);
     return kb;
+  }
+
+  async function showControl(ctx: Context, screen = "home", edit = false): Promise<void> {
+    const thread = ctx.message?.message_thread_id ?? ctx.callbackQuery?.message?.message_thread_id;
+    const uid = ctx.from?.id ?? 0;
+    if (def.id !== "lead") {
+      await ctx.reply("⚙️ Управление — у Тимлида: команда, режимы работы и выдача результата.", {
+        message_thread_id: thread,
+        reply_markup: new InlineKeyboard().url("Открыть Тимлида", `https://t.me/${LEAD_USERNAME}?start=pult`),
+      });
+      return;
+    }
+    const access = canUse(ctx.chat?.id ?? 0, uid);
+    if (!access.ok) return void ctx.reply(access.reason, { message_thread_id: thread });
+    const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: true });
+    if (!acctRes.ok) return void ctx.reply(acctRes.reason, { message_thread_id: thread });
+    const account = acctRes.account;
+    const settings = getUserSettings(uid, ctx.from?.first_name);
+    const staff = getAccountStaff(account.id);
+    const canPaid = (id: string): boolean => canUsePaidEmployee(account.id, uid, id);
+    const tctx = threadContext(ctx, account.id);
+    const currentClient = getClientByKey(tctx);
+    const client = currentClient?.business
+      ? currentClient
+      : listClients(account.id).find((c) => c.business && c.name !== "Мой первый клиент" && c.name !== "Новый клиент") ?? currentClient;
+    let text = "";
+    let kb = new InlineKeyboard();
+    if (screen === "staff") {
+      text = formatStaffPanel(STAFF_CATALOG, staff.enabled, canPaid);
+      if (acctRes.role === "viewer") text += "\n\nНаблюдатель может смотреть состав, но не менять его.";
+      for (const role of STAFF_CATALOG) {
+        const locked = role.tier === "paid" && !canPaid(role.id);
+        kb.text(`${staff.enabled.includes(role.id) ? "✅" : locked ? "🔒" : "⬜"} ${role.title}`, `ctl:staff:${role.id}`).row();
+      }
+      kb.text("← Управление", "ctl:home").text("🎯 Задачи", "ctl:tasks");
+    } else if (screen === "presets") {
+      text = formatPresetsPanel(STAFF_PRESETS, staff.preset_id);
+      if (acctRes.role === "viewer") text += "\n\nНаблюдатель может смотреть режимы, но не менять их.";
+      STAFF_PRESETS.forEach((preset, i) => {
+        kb.text(`${preset.id === staff.preset_id ? "●" : "○"} ${preset.title}`, `ctl:preset:${preset.id}`);
+        if (i % 2 === 1) kb.row();
+      });
+      if (STAFF_PRESETS.length % 2 === 1) kb.row();
+      kb.text("← Управление", "ctl:home").text("🎯 Задачи", "ctl:tasks");
+    } else if (screen === "output") {
+      text = formatOutputPanel(settings);
+      kb.text(`${settings.result_detail === "short" ? "●" : "○"} Короткий итог`, "ctl:out:short")
+        .text(`${settings.result_detail === "full" ? "●" : "○"} Полный текст`, "ctl:out:full").row()
+        .text(`Ход работы: ${settings.show_how ? "вкл" : "выкл"}`, "ctl:out:how")
+        .text(`Файл отчёта: ${settings.report_file ? "вкл" : "выкл"}`, "ctl:out:file").row()
+        .text("← Управление", "ctl:home").text("🎯 Задачи", "ctl:tasks");
+    } else if (screen === "history") {
+      text = formatHistoryPanel(recentTaskRuns(account.id, 5));
+      kb.text("← Управление", "ctl:home").text("🎯 Задачи", "ctl:tasks");
+    } else if (screen === "dossier") {
+      if (client) {
+        const comp = dossierCompleteness(client);
+        text = [
+          `📋 Досье «${client.name}»`,
+          "",
+          `Заполнено: ${comp.filled}/${comp.total}${comp.missing.length ? ` · не хватает: ${comp.missing.join(", ")}` : ""}`,
+          client.business ? `Услуги: ${client.business}` : "Услуги: не указаны",
+          client.region ? `География: ${client.region}` : "География: не указана",
+          client.site ? `Сайт: ${client.site}` : "Сайт: не указан",
+          client.contacts ? `Контакты: ${client.contacts}` : "Контакты: не указаны",
+          `Тон: ${client.tone}`,
+          "",
+          "Полное редактирование — в пульте: Клиенты → карточка.",
+        ].join("\n");
+      } else {
+        text = "📋 Досье\n\nПока нет. Пришли ссылку на сайт бизнеса или «Название, Город» — соберу досье автоматически.";
+      }
+      kb.text("🖥 Открыть пульт", "ctl:pult").text("← Управление", "ctl:home");
+    } else if (screen === "tasks") {
+      text = "🎯 Что делаем? Выбери задачу или напиши своими словами.";
+      kb = starterKeyboard();
+    } else {
+      const comp = client ? dossierCompleteness(client) : undefined;
+      text = formatControlHome({
+        accountName: account.name,
+        plan: planForAccount(account.id, uid),
+        presetTitle: staffPreset(staff.preset_id)?.title ?? "Свой состав",
+        enabledTitles: staff.enabled.map((id) => STAFF_CATALOG.find((r) => r.id === id)?.title ?? id),
+        dossier: client && comp ? { name: client.name, filled: comp.filled, total: comp.total, missing: comp.missing } : undefined,
+        recentCount: recentTaskRuns(account.id, 5).length,
+        settings,
+      });
+      kb.text("👥 Команда", "ctl:staff").text("🧭 Режимы", "ctl:presets").row()
+        .text("📄 Выдача", "ctl:output").text("🕘 История", "ctl:history").row()
+        .text("📋 Досье", "ctl:dossier").text("🖥 Пульт", "ctl:pult").row()
+        .text("🎯 Задачи", "ctl:tasks");
+    }
+    if (edit && ctx.callbackQuery?.message) {
+      try {
+        await ctx.editMessageText(text, { reply_markup: kb });
+        return;
+      } catch { /* сообщение могли удалить — пришлём панель заново */ }
+    }
+    await ctx.reply(text, { message_thread_id: thread, reply_markup: kb });
   }
 
   function recordSelected(uid: number, chatId: number | undefined, task: RoutedTask): void {
@@ -171,12 +266,16 @@ export function createBot(def: BotDef, token: string): Bot {
     });
   }
 
-  async function deliverText(ctx: Context, thread: number | undefined, raw: string): Promise<void> {
-    for (const chunk of splitText(raw)) {
+  async function deliverText(ctx: Context, thread: number | undefined, raw: string, uid?: number, attachments?: CommandResult["attachments"]): Promise<void> {
+    const settings = uid ? getUserSettings(uid) : undefined;
+    const canPreview = !!settings && settings.result_detail === "short" && settings.report_file && !!attachments?.length;
+    const preview = canPreview ? previewMarkdown(raw) : { text: raw, truncated: false };
+    const text = preview.truncated ? `${preview.text}\n\nПолная версия — в файле ниже.` : preview.text;
+    for (const chunk of splitText(text)) {
       try {
         await ctx.reply(mdToTelegramHtml(chunk), { message_thread_id: thread, parse_mode: "HTML" });
       } catch {
-        await ctx.reply(chunk.slice(0, MAX_TG_MESSAGE), { message_thread_id: thread });
+        await ctx.reply(mdToPlainText(chunk).slice(0, MAX_TG_MESSAGE), { message_thread_id: thread });
       }
     }
   }
@@ -224,15 +323,15 @@ export function createBot(def: BotDef, token: string): Bot {
     if (statusMsg && ctx.chat) {
       await ctx.api.editMessageText(ctx.chat.id, statusMsg.message_id, result.failed ? `⚠ ${task.title} — не получилось` : `✓ ${task.title} — готово`).catch(() => {});
     }
-    await deliverText(ctx, thread, result.text);
-    await sendAttachments(ctx, result.attachments, thread);
+    await deliverText(ctx, thread, result.text, uid, result.attachments);
+    await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {
       recordTaskEvent({
         runId, accountId: account.id, userId: uid, chatId: ctx.chat?.id, threadId: tctx.threadId,
         taskType: task.command, event: "task_delivered", title: "Результат доставлен",
         meta: { starter_id: task.id },
       });
-      const how = formatHowResult(listTaskEvents(runId));
+      const how = getUserSettings(uid).show_how ? formatHowResult(listTaskEvents(runId)) : "";
       await ctx.reply(how || "Что делаем дальше?", { message_thread_id: thread, reply_markup: starterKeyboard() });
     } else {
       await ctx.reply("Можно выбрать другую задачу или написать своими словами.", { message_thread_id: thread, reply_markup: starterKeyboard() });
@@ -448,7 +547,7 @@ export function createBot(def: BotDef, token: string): Bot {
     const { cmd, arg, mention } = parsed;
     const isPrivate = ctx.chat.type === "private";
 
-    const SERVICE = ["start", "help", "status", "pult", "bind"];
+    const SERVICE = ["start", "help", "status", "pult", "bind", "control", "settings"];
     if (SERVICE.includes(cmd) && !isPrivate) {
       const isMentioned = mention === def.username.toLowerCase();
       const isPrimaryBot = def.id === "lead";
@@ -465,7 +564,7 @@ export function createBot(def: BotDef, token: string): Bot {
 
     // Аккаунт: в группе — аккаунт привязанной группы (первый запуск привязывает),
     // в личке — личный аккаунт по Telegram ID. Создаётся сам при первом обращении.
-    const shouldBind = ["start", "pult", "bind", "client", "goal", "brief", "analyze", "cluster"].includes(cmd);
+    const shouldBind = ["start", "pult", "bind", "client", "goal", "brief", "analyze", "cluster", "control", "settings"].includes(cmd);
     const acctRes = resolveBotAccount({ chatId: ctx.chat.id, chatType: ctx.chat.type, user: userLike(ctx), bindGroup: shouldBind });
     if (!acctRes.ok) return void replyInThread(ctx, acctRes.reason);
     const account = acctRes.account;
@@ -483,6 +582,7 @@ export function createBot(def: BotDef, token: string): Bot {
     }
 
     if (cmd === "pult") return void sendPult(ctx, isPrivate);
+    if (cmd === "control" || cmd === "settings") return void showControl(ctx, "home", false);
 
     if (cmd === "goal" && !arg && def.id === "lead") {
       try {
@@ -531,7 +631,7 @@ export function createBot(def: BotDef, token: string): Bot {
     if (cmd === "help") {
       const mine = def.commands.map((c) => COMMANDS[c]?.help).filter(Boolean).join("\n");
       const facade = def.id === "lead" ? "Напиши задачу обычными словами или выбери: разбор одного конкурента, больше звонков и заявок, контент на 2 недели.\n\nРасширенный режим — командами:\n" : "";
-      return void replyInThread(ctx, `Я ${def.username}.\n\n${facade}${mine}\n\nОбучение, досье и настройки — в пульте. В личке Тимлида: /pult`);
+      return void replyInThread(ctx, `Я ${def.username}.\n\n${facade}${mine}\n\n⚙️ Управление командой, режимами и выдачей: /control\nОбучение, досье и магазин — в пульте. В личке Тимлида: /pult`);
     }
 
     // Рабочие команды: токен-бюджет аккаунта, анти-спам на человека, глобальный бюджет.
@@ -554,8 +654,9 @@ export function createBot(def: BotDef, token: string): Bot {
     const result = await execute(cmd, tctx, arg);
     addMsg(tctx, "bot", result.text.slice(0, 500));
 
+    const outputSettings = getUserSettings(uid);
     let richSent = false;
-    if (result.report) {
+    if (result.report && outputSettings.result_detail === "short" && outputSettings.report_file) {
       const blocks: RichBlocks = [{ type: "heading", size: 2, text: result.report.title }];
       if (result.report.plan?.length) {
         blocks.push({ type: "paragraph", text: `План: ${result.report.plan.join(" → ")}` });
@@ -573,12 +674,12 @@ export function createBot(def: BotDef, token: string): Bot {
     }
 
     if (richSent && result.report) {
-      const short = `📋 ${result.report.title}\nПолная версия — файлом ниже (карточка = превью).\n👤 Проверь и отредактируй перед отправкой клиенту (HITL 0–1).`;
+      const short = `📋 ${result.report.title}\nПолная версия — файлом ниже (карточка = превью).\n👤 Проверь и отредактируй перед отправкой клиенту.`;
       await replyInThread(ctx, short);
-      await sendAttachments(ctx, result.attachments);
+      await sendAttachments(ctx, result.attachments, undefined, uid);
     } else {
-      await replyInThread(ctx, result.text);
-      await sendAttachments(ctx, result.attachments);
+      await deliverText(ctx, ctx.message?.message_thread_id, result.text, uid, result.attachments);
+      await sendAttachments(ctx, result.attachments, undefined, uid);
     }
     if (!result.failed) {
       recordTaskEvent({
@@ -592,8 +693,8 @@ export function createBot(def: BotDef, token: string): Bot {
         title: "Результат доставлен",
       });
       if (isPrivate && def.id === "lead" && result.runId) {
-        const how = formatHowResult(listTaskEvents(result.runId));
-        if (how) await ctx.reply(how, { reply_markup: starterKeyboard() });
+        const how = outputSettings.show_how ? formatHowResult(listTaskEvents(result.runId)) : "";
+        await ctx.reply(how || "Что делаем дальше?", { reply_markup: starterKeyboard() });
       }
     }
   });
@@ -614,6 +715,69 @@ export function createBot(def: BotDef, token: string): Bot {
         if (!draft) { await ctx.answerCallbackQuery(); return void ctx.reply("Черновик не найден — пришли ссылку на сайт или «Название, Город» ещё раз."); }
         await ctx.answerCallbackQuery({ text: "Клиент создан" });
         await confirmDraft(ctx, uid, draft);
+        return;
+      }
+      return void ctx.answerCallbackQuery();
+    }
+    if (data.startsWith("ctl:")) {
+      if (def.id !== "lead") return void ctx.answerCallbackQuery();
+      const uid = ctx.from?.id ?? 0;
+      const thread = ctx.callbackQuery.message?.message_thread_id;
+      const access = canUse(ctx.chat?.id ?? 0, uid);
+      if (!access.ok) {
+        await ctx.answerCallbackQuery();
+        return void ctx.reply(access.reason, { message_thread_id: thread });
+      }
+      const action = data.slice("ctl:".length);
+      if (["home", "staff", "presets", "output", "history", "dossier", "tasks"].includes(action)) {
+        await ctx.answerCallbackQuery();
+        return void showControl(ctx, action, true);
+      }
+      if (action === "pult") {
+        await ctx.answerCallbackQuery();
+        return void sendPult(ctx, ctx.chat?.type === "private");
+      }
+      const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: true });
+      if (!acctRes.ok) {
+        await ctx.answerCallbackQuery();
+        return void ctx.reply(acctRes.reason, { message_thread_id: thread });
+      }
+      const account = acctRes.account;
+      try {
+        if (action.startsWith("staff:")) {
+          if (acctRes.role === "viewer") throw new Error("Наблюдатель не меняет состав команды.");
+          const current = getAccountStaff(account.id);
+          const toggled = toggleStaffSelection(STAFF_CATALOG, current.enabled, action.slice("staff:".length), (id) => canUsePaidEmployee(account.id, uid, id));
+          if (toggled.error) throw new Error(toggled.error);
+          setAccountStaff(account.id, "custom", toggled.enabled);
+          await ctx.answerCallbackQuery({ text: "Состав обновлён" });
+          return void showControl(ctx, "staff", true);
+        }
+        if (action.startsWith("preset:")) {
+          if (acctRes.role === "viewer") throw new Error("Наблюдатель не меняет режим работы.");
+          const preset = staffPreset(action.slice("preset:".length));
+          if (!preset) throw new Error("Такого режима нет.");
+          const accessible = accessiblePresetEnabled(preset, STAFF_CATALOG, (id) => canUsePaidEmployee(account.id, uid, id));
+          if (!accessible.enabled.length) throw new Error("В этом режиме нет доступных сотрудников. Открой доступ в пульте → Магазин.");
+          setAccountStaff(account.id, preset.id, accessible.enabled);
+          await ctx.answerCallbackQuery({
+            text: accessible.dropped.length ? `Включил доступное. Без доступа: ${accessible.dropped.join(", ")}`.slice(0, 190) : "Режим включён",
+            show_alert: accessible.dropped.length > 0,
+          });
+          return void showControl(ctx, "presets", true);
+        }
+        if (action.startsWith("out:")) {
+          const current = getUserSettings(uid, ctx.from?.first_name);
+          const key = action.slice("out:".length);
+          if (key === "short" || key === "full") updateUserSettings(uid, { result_detail: key }, ctx.from?.first_name);
+          else if (key === "how") updateUserSettings(uid, { show_how: !current.show_how }, ctx.from?.first_name);
+          else if (key === "file") updateUserSettings(uid, { report_file: !current.report_file }, ctx.from?.first_name);
+          else throw new Error("Неизвестная настройка выдачи.");
+          await ctx.answerCallbackQuery({ text: "Сохранено" });
+          return void showControl(ctx, "output", true);
+        }
+      } catch (e) {
+        await ctx.answerCallbackQuery({ text: (e as Error).message.slice(0, 190), show_alert: true });
         return;
       }
       return void ctx.answerCallbackQuery();
@@ -717,15 +881,8 @@ export function createBot(def: BotDef, token: string): Bot {
     await ctx.reply(COMMANDS.goal.progress!, { message_thread_id: thread });
     console.log(`[run:${def.username}] /goal шаблон ${templateId} a${account.id}: "${goalText.slice(0, 60)}"`);
     const result = await execute("goal", tctx, goalText);
-    for (const chunk of splitText(result.text)) {
-      const html = mdToTelegramHtml(chunk);
-      try { await ctx.reply(html, { message_thread_id: thread, parse_mode: "HTML" }); } catch { await ctx.reply(chunk.slice(0, MAX_TG_MESSAGE), { message_thread_id: thread }); }
-    }
-    if (result.attachments?.length && ctx.chat) {
-      for (const a of result.attachments) {
-        try { await ctx.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(a.html, "utf8"), a.filename), { caption: "📊 Полный визуальный отчёт — открой в браузере", message_thread_id: thread }); } catch (e) { console.error(`[attach] ${(e as Error).message}`); }
-      }
-    }
+    await deliverText(ctx, thread, result.text, uid, result.attachments);
+    await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {
       recordTaskEvent({
         runId: result.runId,
@@ -739,8 +896,8 @@ export function createBot(def: BotDef, token: string): Bot {
         meta: { template: templateId },
       });
       if (result.runId) {
-        const how = formatHowResult(listTaskEvents(result.runId));
-        if (how) await ctx.reply(how, { message_thread_id: thread, reply_markup: starterKeyboard() });
+        const how = getUserSettings(uid).show_how ? formatHowResult(listTaskEvents(result.runId)) : "";
+        await ctx.reply(how || "Что делаем дальше?", { message_thread_id: thread, reply_markup: starterKeyboard() });
       }
     }
   });
@@ -770,6 +927,7 @@ export function createBot(def: BotDef, token: string): Bot {
     ? [
         { command: "start", description: "Задачи: с чего начать" },
         { command: "goal", description: "Выбрать задачу" },
+        { command: "control", description: "Управление: команда и выдача" },
         { command: "pult", description: "Пульт: досье и обучение" },
         { command: "bind", description: "Привязать группу к аккаунту" },
         { command: "help", description: "Помощь и расширенный режим" },

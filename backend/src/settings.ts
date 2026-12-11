@@ -205,6 +205,10 @@ export interface UserSettings {
   appearance: "system" | "light" | "dark";
   language: "ru" | "en";
   compact_mode: boolean;
+  // Управление выдачей бота: пользователь сам выбирает глубину и шум результата.
+  result_detail: "short" | "full";
+  show_how: boolean;
+  report_file: boolean;
 }
 
 export function defaultUserSettings(firstName?: string): UserSettings {
@@ -213,6 +217,9 @@ export function defaultUserSettings(firstName?: string): UserSettings {
     appearance: "system",
     language: "ru",
     compact_mode: false,
+    result_detail: "short",
+    show_how: true,
+    report_file: true,
   };
 }
 
@@ -228,6 +235,9 @@ export function getUserSettings(userId: number, firstName?: string): UserSetting
       appearance: parsed.appearance === "light" || parsed.appearance === "dark" ? parsed.appearance : "system",
       language: parsed.language === "en" ? "en" : "ru",
       compact_mode: parsed.compact_mode === true,
+      result_detail: parsed.result_detail === "full" ? "full" : "short",
+      show_how: parsed.show_how !== false,
+      report_file: parsed.report_file !== false,
     };
   } catch {
     return base;
@@ -237,7 +247,7 @@ export function getUserSettings(userId: number, firstName?: string): UserSetting
 export function validateUserSettings(patch: unknown): Partial<UserSettings> {
   if (!patch || typeof patch !== "object") throw new Error("Ожидался объект настроек");
   const p = patch as Record<string, unknown>;
-  const allowed = new Set(["display_name", "appearance", "language", "compact_mode"]);
+  const allowed = new Set(["display_name", "appearance", "language", "compact_mode", "result_detail", "show_how", "report_file"]);
   for (const key of Object.keys(p)) {
     if (!allowed.has(key)) throw new Error(`Поле «${key}» нельзя менять в личных настройках`);
   }
@@ -258,6 +268,13 @@ export function validateUserSettings(patch: unknown): Partial<UserSettings> {
     out.language = v;
   }
   if (p.compact_mode !== undefined) out.compact_mode = Boolean(p.compact_mode);
+  if (p.result_detail !== undefined) {
+    const v = String(p.result_detail);
+    if (v !== "short" && v !== "full") throw new Error("Выдача результата: short или full");
+    out.result_detail = v;
+  }
+  if (p.show_how !== undefined) out.show_how = Boolean(p.show_how);
+  if (p.report_file !== undefined) out.report_file = Boolean(p.report_file);
   return out;
 }
 

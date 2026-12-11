@@ -69,7 +69,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   // которую Telegram режет на куски посреди разделов.
   const report = buildReport({
     title: `ТЗ копирайтеру: ${topic.slice(0, 80)}`,
-    subtitle: "Брифёр · Neuro_M_A — проверьте и отредактируйте перед отправкой клиенту (HITL 0–1)",
+    subtitle: "Брифёр · Neuro_M_A — проверьте и отредактируйте перед отправкой клиенту",
     sections: [{ label: "ТЗ копирайтеру", markdown: text }],
   });
   const widgetData: WidgetData = {
