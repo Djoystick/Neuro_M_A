@@ -2,10 +2,6 @@ import { useCallback, useEffect, useState } from 'react';
 import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson, openInvoiceLink, tg } from '../shared/api';
 import { Icon, type IconName } from '../shared/icons';
 import { ActivityChart } from './ActivityChart';
-import leadAvatar from './assets/01-lead.png';
-import brieferAvatar from './assets/02-briefer.png';
-import seoAvatar from './assets/03-seo-analyst.png';
-import clusterAvatar from './assets/04-cluster.png';
 import type { PersonalActivity } from '../shared/types';
 
 interface Personal { used_today: number; limit: number; left: number; goal_limit: number; brief_limit: number; tokens_today?: number; tokens_month?: number; tokens_daily_limit?: number; tokens_monthly_limit?: number; }
@@ -33,21 +29,13 @@ const roleLabel = (r?: string) => r === 'owner' ? 'Владелец аккаун
 const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: string }> = [
   { match: /тимлид|lead|goal/i, icon: 'target', grad: 'g1', result: 'План работ по цели и собранный отчёт штата' },
   { match: /копирайт|copywriter|write/i, icon: 'pen', grad: 'g3', result: 'Готовый текст страницы по ТЗ Брифёра: заголовки, блоки услуг, FAQ и призыв к действию' },
-  { match: /бриф|brief/i, icon: 'pen', grad: 'g2', result: 'Готовое ТЗ копирайтеру: структура, ключи и требования' },
+  { match: /бриф|brief/i, icon: 'doc', grad: 'g2', result: 'Готовое ТЗ копирайтеру: структура, ключи и требования' },
   { match: /seo|аналит|analyze/i, icon: 'search', grad: 'g3', result: 'Разбор конкурента: мета, заголовки и точки роста' },
   { match: /кластер|cluster/i, icon: 'layers', grad: 'g4', result: 'Кластеры ключей по интенту и структура страниц' },
   { match: /smm|смм|соцсет/i, icon: 'message', grad: 'g2', result: 'Контент-план на 2 недели и готовые посты под площадки клиента' },
 ];
 function empMeta(e: Emp) {
   return EMP_META.find((m) => m.match.test(e.id + ' ' + e.title + ' ' + e.command)) ?? { icon: 'spark' as IconName, grad: 'g1', result: e.does };
-}
-function avatarFor(id: string, title = ''): string {
-  const k = (id + ' ' + title).toLowerCase();
-  if (/lead|тимлид|team|команд/.test(k)) return leadAvatar;
-  if (/brief|бриф/.test(k)) return brieferAvatar;
-  if (/analyze|seo|аналит/.test(k)) return seoAvatar;
-  if (/cluster|кластер/.test(k)) return clusterAvatar;
-  return '';
 }
 function clientSubtitle(c: Client): string {
   if (c.business && c.business !== c.name) return c.business;
@@ -335,12 +323,11 @@ export function App(props: { authed: boolean }) {
                 <div className='staff-list'>
                   {staff.catalog.map((r) => {
                     const selected = staffEnabled.includes(r.id);
-                    const av = avatarFor(r.id, r.title);
                     const m = empMeta({ id: r.id, username: '', title: r.title, does: r.does, command: r.command } as Emp);
                     return (
                       <div className={'staff-row' + (selected ? ' selected' : '')} key={r.id}>
-                        <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
-                        <span className='emp-copy'><b>{r.title}</b><span className={'status-pill' + (selected ? ' on' : '')}>{selected ? '● Выбран' : '○ Не выбран'}{r.available ? '' : ' · скоро'}{r.tier === 'paid' ? ' · платный' : ''}</span></span>
+                        <span className='staff-avatar'><Icon name={m.icon} size={20} /></span>
+                        <span className='emp-copy'><b>{r.title}</b>{!r.available || r.tier === 'paid' ? <span className='emp-meta'>{!r.available ? 'скоро' : 'платный'}</span> : null}</span>
                         <button className='info-btn' aria-label={'Подробнее: ' + r.title} onClick={() => setInfo({ title: r.title, body: r.does + '\n\nЧто получишь: ' + m.result + '\nВремя шага: ~' + r.chain_cost.seconds + ' с\n' + (r.tier === 'paid' ? 'Платный сотрудник: входит в тариф «Команда» или покупается поштучно в магазине.' : 'Бесплатный сотрудник.'), command: r.command })}>?</button>
                         <button className={'switch' + (selected ? ' on' : '')} role='switch' aria-checked={selected} aria-label={r.title} disabled={!r.available} onClick={() => toggleStaff(r.id)}><span /></button>
                       </div>
@@ -374,26 +361,26 @@ export function App(props: { authed: boolean }) {
               <div className='shop-grid'>
                 {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const inCart = cart.includes(p.id); return (
                   <div className='shop-row featured' key={p.id}>
-                    <span className='staff-avatar'><img src={leadAvatar} alt='' /></span>
-                    <span className='emp-copy'><b>{p.title}</b><span className='status-pill on'>★ Рекомендуем</span></span>
+                    <span className='staff-avatar'><Icon name='crown' size={20} /></span>
+                    <span className='emp-copy'><b>{p.title}</b><span className='emp-meta'>Рекомендуем</span></span>
                     <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
                     <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто входит: все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.' })}>?</button>
-                    <button className={'btn small' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
+                    <button className='btn small ghost' onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
                   </div>
                 ); })}
-                {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const av = avatarFor(p.id, p.title); const inCart = cart.includes(p.id); return (
+                {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const inCart = cart.includes(p.id); return (
                   <div className='shop-row' key={p.id}>
-                    <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
-                    <span className='emp-copy'><b>{p.title}</b><span className='status-pill'>платный</span></span>
+                    <span className='staff-avatar'><Icon name={m.icon} size={20} /></span>
+                    <span className='emp-copy'><b>{p.title}</b><span className='emp-meta'>платный</span></span>
                     <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
                     <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button>
-                    <button className={'btn small' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
+                    <button className='btn small ghost' onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
                   </div>
                 ); })}
-                {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => { const m = empMeta({ id: f.id, username: '', title: f.title, does: f.does, command: f.command } as Emp); const av = avatarFor(f.id, f.title); return (
+                {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => { const m = empMeta({ id: f.id, username: '', title: f.title, does: f.does, command: f.command } as Emp); return (
                   <div className='shop-row' key={f.id}>
-                    <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
-                    <span className='emp-copy'><b>{f.title}</b><span className='status-pill on'>бесплатно</span></span>
+                    <span className='staff-avatar'><Icon name={m.icon} size={20} /></span>
+                    <span className='emp-copy'><b>{f.title}</b><span className='emp-meta'>бесплатно</span></span>
                     <button className='info-btn' aria-label={'Подробнее: ' + f.title} onClick={() => setInfo({ title: f.title, body: f.does + '\n\nЧто получишь: ' + m.result, command: f.command })}>?</button>
                   </div>
                 ); })}

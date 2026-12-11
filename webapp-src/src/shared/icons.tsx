@@ -21,6 +21,8 @@ export type IconName =
   | "search"
   | "layers"
   | "message"
+  | "doc"
+  | "crown"
   | "star";
 
 const PATHS: Record<IconName, string> = {
@@ -45,6 +47,8 @@ const PATHS: Record<IconName, string> = {
   search: "M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16M21 21l-4.3-4.3",
   layers: "m12 3 9 5-9 5-9-5zM3 13l9 5 9-5",
   message: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+  doc: "M6 2h8l4 4v16H6zM14 2v4h4M9 13h6M9 17h6",
+  crown: "m3 17 1.5-8L10 13l2-6 2 6 5.5-4L21 17zM4 21h16",
   star: "m12 3 2.7 5.6 6.1.8-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1L3.2 9.4l6.1-.8z",
 };
 

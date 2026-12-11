@@ -78,13 +78,14 @@ describe('Пульт пользователя', () => {
     expect(screen.queryByText(/токенов/)).toBeNull();
   });
 
-  it('штат компактный: статус выбран/не выбран и «?» с подробностями', async () => {
+  it('штат компактный: состояние только переключателем и «?» с подробностями', async () => {
     mockUser();
     render(<App authed />);
     fireEvent.click(await screen.findByRole('button', { name: 'Штат' }));
     expect(await screen.findByText('Состав для /goal')).toBeTruthy();
-    expect(screen.getAllByText('● Выбран').length).toBeGreaterThan(0);
-    expect(screen.getAllByText('○ Не выбран').length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Выбран|Не выбран/)).toBeNull();
+    expect(screen.getAllByRole('switch').some((s) => s.getAttribute('aria-checked') === 'true')).toBe(true);
+    expect(screen.getAllByRole('switch').some((s) => s.getAttribute('aria-checked') === 'false')).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Копирайтер' }));
     expect(await screen.findByText(/Что получишь:/)).toBeTruthy();
   });
