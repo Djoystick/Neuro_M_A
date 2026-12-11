@@ -18,25 +18,6 @@ function dayDate(day: string): Date {
   return new Date(day + 'T12:00:00');
 }
 
-export function UsageRing({ used, limit }: { used: number; limit: number }) {
-  const unlimited = limit <= 0;
-  const pct = unlimited ? 100 : Math.min(100, Math.round((used / limit) * 100));
-  const r = 26;
-  const c = 2 * Math.PI * r;
-  return (
-    <div className='usage-ring' role='img' aria-label={unlimited ? 'Использовано ' + used + ' запросов, лимит не задан' : 'Использовано ' + used + ' из ' + limit + ' запросов'}>
-      <svg width='64' height='64' viewBox='0 0 64 64' aria-hidden='true'>
-        <circle className='ring-track' cx='32' cy='32' r={r} />
-        <circle className='ring-value' cx='32' cy='32' r={r} stroke='#2481CC' strokeDasharray={c} strokeDashoffset={c - (c * pct) / 100} />
-      </svg>
-      <div className='ring-center'>
-        <b>{unlimited ? used : pct + '%'}</b>
-        <small>{unlimited ? 'запросов' : used + ' из ' + limit}</small>
-      </div>
-    </div>
-  );
-}
-
 export function ActivityChart({ data }: { data: PersonalActivity | null }) {
   const [selected, setSelected] = useState(6);
   if (!data) {
@@ -56,7 +37,7 @@ export function ActivityChart({ data }: { data: PersonalActivity | null }) {
       <figure className='activity-card'>
         <figcaption className='activity-head'>
           <span><b>Активность штата</b><small>0 команд за {data.days} дн.</small></span>
-          <span className='live-dot' aria-hidden='true' />
+          
         </figcaption>
         <p className='chart-empty'>Пока тихо: первая команда штату — и график оживёт.</p>
       </figure>
@@ -76,7 +57,7 @@ export function ActivityChart({ data }: { data: PersonalActivity | null }) {
           <b>Активность штата</b>
           <small>{data.total_messages} команд за {data.days} дн. · в среднем {avg} в день</small>
         </span>
-        <span className='live-dot' aria-hidden='true' />
+        
       </figcaption>
       <div className='bar-chart' role='group' aria-label='Команды по дням'>
         {data.series.map((d, i) => {

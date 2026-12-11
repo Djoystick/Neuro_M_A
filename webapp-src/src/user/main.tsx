@@ -4,7 +4,6 @@ import { AppRoot } from "@telegram-apps/telegram-ui";
 import "@telegram-apps/telegram-ui/dist/styles.css";
 import { App } from "./App";
 import { ensureAuth, tg } from "../shared/api";
-import "./user.css";
 import "./premium.css";
 
 const webApp = tg();

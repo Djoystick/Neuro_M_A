@@ -1,7 +1,7 @@
 import React from 'react';
 import { describe, expect, it } from 'vitest';
 import { render, screen } from '@testing-library/react';
-import { ActivityChart, UsageRing } from './ActivityChart';
+import { ActivityChart } from './ActivityChart';
 import type { PersonalActivity } from '../shared/types';
 
 const data: PersonalActivity = {
@@ -55,14 +55,4 @@ describe('ActivityChart', () => {
     expect(document.querySelector('.chart-skeleton')).toBeTruthy();
   });
 
-  it('кольцо лимита показывает процент использования', () => {
-    render(<UsageRing used={3} limit={15} />);
-    expect(screen.getByLabelText(/Использовано 3 из 15/)).toBeTruthy();
-    expect(screen.getByText('20%')).toBeTruthy();
-  });
-
-  it('кольцо без лимита показывает число запросов', () => {
-    render(<UsageRing used={5} limit={0} />);
-    expect(screen.getByLabelText(/лимит не задан/)).toBeTruthy();
-  });
 });

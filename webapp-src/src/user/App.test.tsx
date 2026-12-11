@@ -52,6 +52,10 @@ describe('Пульт пользователя', () => {
     expect(screen.getByText('Разобрать конкурента')).toBeTruthy();
     expect(screen.getByText('Больше звонков и заявок')).toBeTruthy();
     expect(screen.getByText('Контент на 2 недели')).toBeTruthy();
+    expect(screen.queryByText('один сайт: что работает и что перенять')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Разобрать конкурента' }));
+    expect(await screen.findByText(/один сайт: что работает и что перенять/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Закрыть' }));
     expect(screen.getByText('Последние задачи')).toBeTruthy();
     expect(screen.getByText('Разбираю конкурента')).toBeTruthy();
     expect(screen.getByText('Составил план работы')).toBeTruthy();
@@ -115,7 +119,9 @@ describe('Пульт пользователя', () => {
     expect(await screen.findByText('Попробовать бесплатно 7 дней')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Включить пробный период' })).toBeTruthy();
     expect(screen.getByText('Что откроется для задач')).toBeTruthy();
-    expect(screen.getByText(/Разобрать конкурента — Кластеризатор/)).toBeTruthy();
+    expect(screen.queryByText(/Разобрать конкурента — Кластеризатор/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее: Что откроется для задач' }));
+    expect(await screen.findByText(/Разобрать конкурента — Кластеризатор/)).toBeTruthy();
     expect(screen.queryByText(/токенов/)).toBeNull();
   });
 

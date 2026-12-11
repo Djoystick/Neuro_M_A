@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { getJson, haptic, loginWithCode, putJson, postJson, deleteJson, openInvoiceLink, tg } from '../shared/api';
 import { Icon, type IconName } from '../shared/icons';
-import { ActivityChart, UsageRing } from './ActivityChart';
+import { ActivityChart } from './ActivityChart';
 import leadAvatar from './assets/01-lead.png';
 import brieferAvatar from './assets/02-briefer.png';
 import seoAvatar from './assets/03-seo-analyst.png';
@@ -49,7 +49,6 @@ function avatarFor(id: string, title = ''): string {
   if (/cluster|кластер/.test(k)) return clusterAvatar;
   return '';
 }
-function shortText(s: string, n = 76): string { return s.length > n ? s.slice(0, n - 1).trim() + '…' : s; }
 function clientSubtitle(c: Client): string {
   if (c.business && c.business !== c.name) return c.business;
   if (c.tone && c.tone !== c.name) return c.tone;
@@ -257,20 +256,17 @@ export function App(props: { authed: boolean }) {
       <main className='page'>
         {tab === 'home' ? (
           <div>
-            <section className='hero'>
-              <div className='hero-row'>
-                <div>
-                  <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
-                  <p className='hint'>{readyClient ? 'Досье готово: ' + readyClient.name + '. Выбери задачу ниже или напиши Тимлиду своими словами.' : 'Сначала досье бизнеса: пришли Тимлиду ссылку на сайт или «Название, Город» — он соберёт досье сам.'}</p>
-                  <p className='hero-status'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
-                  <button className='btn hero-cta' onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>{readyClient ? 'Открыть Тимлида' : 'Собрать досье у Тимлида'}</button>
-                </div>
-                <UsageRing used={used} limit={limit} />
+            <section className='panel status-panel'>
+              <div className='status-copy'>
+                <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
+                <p className='hint'>{readyClient ? 'Досье готово: ' + readyClient.name + '. Выбери задачу ниже или напиши Тимлиду своими словами.' : 'Сначала досье бизнеса: пришли Тимлиду ссылку на сайт или «Название, Город» — он соберёт досье сам.'}</p>
+                <p className='status-line'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
+                <div className='progress-track'><span style={{ width: (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0) + '%' }} /></div>
               </div>
-              <div className='progress-track'><span style={{ width: (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0) + '%' }} /></div>
+              <button className='btn' onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>{readyClient ? 'Открыть Тимлида' : 'Собрать досье у Тимлида'}</button>
             </section>
             <section className='panel starter-panel'>
-              <div className='panel-head'><b>Что делаем?</b><span>откроется Тимлид</span></div>
+              <div className='panel-head'><b>Что делаем?</b><button className='info-btn' aria-label='Подробнее: Что делаем' onClick={() => setInfo({ title: 'Что делаем?', body: 'Любая задача откроет Тимлида. Напиши её своими словами: Тимлид покажет, как понял задачу, и начнёт после твоего подтверждения.' })}>?</button></div>
               <div className='starter-grid'>
                 {[
                   { icon: 'search' as IconName, title: 'Разобрать конкурента', hint: 'один сайт: что работает и что перенять' },
@@ -278,11 +274,14 @@ export function App(props: { authed: boolean }) {
                   { icon: 'message' as IconName, title: 'Контент на 2 недели', hint: 'план и готовые посты под площадки' },
                   { icon: 'pen' as IconName, title: 'Своя задача', hint: 'напиши обычными словами, без команд' },
                 ].map((t) => (
-                  <button className='starter-task' key={t.title} onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>
-                    <span className='action-icon'><Icon name={t.icon} /></span>
-                    <span className='action-copy'><b>{t.title}</b><small>{t.hint}</small></span>
-                    <span className='chev'><Icon name='chevron' size={18} /></span>
-                  </button>
+                  <div className='starter-task' key={t.title}>
+                    <button className='row-main' onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>
+                      <span className='action-icon'><Icon name={t.icon} size={19} /></span>
+                      <span className='action-copy'><b>{t.title}</b></span>
+                      <span className='chev'><Icon name='chevron' size={17} /></span>
+                    </button>
+                    <button className='info-btn' aria-label={'Подробнее: ' + t.title} onClick={() => setInfo({ title: t.title, body: t.hint + '.\n\nОткроется Тимлид: напиши задачу своими словами, он покажет понимание и начнёт после подтверждения.' })}>?</button>
+                  </div>
                 ))}
               </div>
             </section>
@@ -301,42 +300,31 @@ export function App(props: { authed: boolean }) {
                 </details>
               )) : <p className='hint'>Пока пусто. После первой задачи здесь будет видно план, шаги, источники и время — без магии «задача → ответ».</p>}
             </section>
-            <div className='stats-row'>
-              <div className='stat-card'><span className='stat-num'>{activity ? activity.total_messages : '—'}</span><span className='stat-label'>команд за 7 дней</span></div>
-              <div className='stat-card'><span className='stat-num'>{activity ? activity.active_days : '—'}</span><span className='stat-label'>активных дней</span></div>
-              <div className='stat-card'><span className='stat-num'>{clientGroups.length}</span><span className='stat-label'>клиентов</span></div>
-            </div>
             <ActivityChart data={activity} />
             <div className='action-grid'>
-              <button className='action-btn primary' onClick={() => { haptic('tap'); setShowGoal(!showGoal); }}><span className='action-icon'><Icon name='target' /></span><span className='action-copy'><b>Поставить цель</b><small>Например: больше заявок с сайта</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
-              <button className='action-btn' onClick={() => { haptic('tap'); setTab('clients'); }}><span className='action-icon'><Icon name='folder' /></span><span className='action-copy'><b>Мои клиенты</b><small>{clientGroups.length ? String(clientGroups.length) + ' в списке' : 'Пока пусто'}</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
-              <button className='action-btn' onClick={() => { haptic('tap'); setTab('staff'); }}><span className='action-icon'><Icon name='team' /></span><span className='action-copy'><b>Что умеет штат</b><small>{employees.length} сотрудника</small></span><span className='chev'><Icon name='chevron' size={18} /></span></button>
+              <div className='action-row'><button className='action-btn primary' onClick={() => { haptic('tap'); setShowGoal(!showGoal); }}><span className='action-icon'><Icon name='target' size={19} /></span><span className='action-copy'><b>Поставить цель</b></span><span className='chev'><Icon name='chevron' size={17} /></span></button><button className='info-btn' aria-label='Подробнее: Поставить цель' onClick={() => setInfo({ title: 'Поставить цель', body: 'Например: больше заявок с сайта.\n\nТимлид покажет, как понял задачу, и начнёт после твоего «Делать».' })}>?</button></div>
+              <div className='action-row'><button className='action-btn' onClick={() => { haptic('tap'); setTab('clients'); }}><span className='action-icon'><Icon name='folder' size={19} /></span><span className='action-copy'><b>Мои клиенты</b></span><span className='row-meta'>{clientGroups.length}</span><span className='chev'><Icon name='chevron' size={17} /></span></button><button className='info-btn' aria-label='Подробнее: Мои клиенты' onClick={() => setInfo({ title: 'Мои клиенты', body: 'Досье клиентов: услуги, город, сайт и контакты. Штат читает досье перед каждой задачей.' })}>?</button></div>
+              <div className='action-row'><button className='action-btn' onClick={() => { haptic('tap'); setTab('staff'); }}><span className='action-icon'><Icon name='team' size={19} /></span><span className='action-copy'><b>Что умеет штат</b></span><span className='row-meta'>{employees.length}</span><span className='chev'><Icon name='chevron' size={17} /></span></button><button className='info-btn' aria-label='Подробнее: Что умеет штат' onClick={() => setInfo({ title: 'Что умеет штат', body: 'Сотрудники и состав цепочки /goal. Подробности о каждом сотруднике — по кнопке «?» в его строке.' })}>?</button></div>
             </div>
-            {employees.length ? (
-              <button className='team-strip' onClick={() => { haptic('tap'); setTab('staff'); }}>
-                <span className='team-avatars'>{employees.slice(0, 4).map((e) => { const m = empMeta(e); return <span key={e.id} className={'mini-avatar ' + m.grad}><Icon name={m.icon} size={15} /></span>; })}</span>
-                <span className='team-copy'><b>Команда на связи</b><small>{employees.length} сотрудника готовы к задачам</small></span>
-                <span className='live-dot' aria-hidden='true' />
-              </button>
-            ) : null}
-            {showGoal ? <div className='goal-card'><b>Напиши Тимлиду своими словами:</b><code>нужно больше заявок с сайта за 2 месяца</code><button className='btn' onClick={() => void copy('нужно больше заявок с сайта за 2 месяца')}>Скопировать пример</button><p className='hint'>Тимлид покажет, как понял задачу, и начнёт после твоего «Делать».</p></div> : null}
+            {showGoal ? <div className='goal-card'><b>Напиши Тимлиду своими словами:</b><code>нужно больше заявок с сайта за 2 месяца</code><button className='btn' onClick={() => void copy('нужно больше заявок с сайта за 2 месяца')}>Скопировать пример</button></div> : null}
             {onboardDone < 3 ? (
-              <div className='onboard'>
-                <div className='onboard-head'><b>Старт со штатом</b><span>{onboardDone} из 3</span></div>
+              <section className='panel onboard'>
+                <div className='panel-head'><b>Старт со штатом</b><span>{onboardDone} из 3</span></div>
                 <div className='progress-track'><span style={{ width: (onboardDone / 3) * 100 + '%' }} /></div>
                 <div className='steps'>
-                  <div className={'step' + (clients.length > 0 ? ' done' : '')}><span className='step-num'>{clients.length > 0 ? <Icon name='check' size={15} /> : '1'}</span><span><b>Пришли сайт бизнеса Тимлиду</b><small>Или «Название, Город» — досье соберётся само.</small></span></div>
-                  <div className={'step' + (readyClient ? ' done' : '')}><span className='step-num'>{readyClient ? <Icon name='check' size={15} /> : '2'}</span><span><b>Проверь досье</b><small>Уверенное подтвердится само, спорное попросит «Верно».</small></span></div>
-                  <div className={'step' + (used > 0 ? ' done' : '')}><span className='step-num'>{used > 0 ? <Icon name='check' size={15} /> : '3'}</span><span><b>Выбери первую задачу</b><small>Конкурент, звонки или контент — результат с объяснением шагов.</small></span></div>
+                  {[
+                    { done: clients.length > 0, title: 'Пришли сайт бизнеса Тимлиду', body: 'Или «Название, Город» — досье соберётся само.' },
+                    { done: Boolean(readyClient), title: 'Проверь досье', body: 'Уверенное подтвердится само, спорное попросит «Верно».' },
+                    { done: used > 0, title: 'Выбери первую задачу', body: 'Конкурент, звонки или контент — результат с объяснением шагов.' },
+                  ].map((s, i) => <div className={'step' + (s.done ? ' done' : '')} key={s.title}><span className='step-num'>{s.done ? <Icon name='check' size={14} /> : i + 1}</span><b>{s.title}</b><button className='info-btn' aria-label={'Подробнее: ' + s.title} onClick={() => setInfo({ title: s.title, body: s.body })}>?</button></div>)}
                 </div>
-              </div>
-            ) : <div className='intro-card'><b>Штат в работе.</b><p className='hint'>Новые цели — кнопкой выше, сотрудники и клиенты — внизу экрана.</p></div>}
+              </section>
+            ) : null}
           </div>
         ) : null}
         {tab === 'staff' ? (
           <div>
-            <h2>Штат</h2>
-            <p className='hint'>Кто работает в цепочке /goal. Подробности о сотруднике — по кнопке «?».</p>
+            <div className='page-head'><h2>Штат</h2><button className='info-btn' aria-label='Подробнее: Штат' onClick={() => setInfo({ title: 'Штат', body: 'Кто работает в цепочке /goal. Подробности о сотруднике — по кнопке «?» в его строке.' })}>?</button></div>
             {staff ? (
               <div className='panel'>
                 <div className='panel-head'><b>Состав для /goal</b><span>{staffEnabled.length} из {staff.limits.maxActive} выбрано</span></div>
@@ -352,7 +340,7 @@ export function App(props: { authed: boolean }) {
                     return (
                       <div className={'staff-row' + (selected ? ' selected' : '')} key={r.id}>
                         <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
-                        <span className='emp-copy'><b>{r.title}</b><small>{shortText(r.does)}</small><span className={'status-pill' + (selected ? ' on' : '')}>{selected ? '● Выбран' : '○ Не выбран'}{r.available ? '' : ' · скоро'}{r.tier === 'paid' ? ' · платный' : ''}</span></span>
+                        <span className='emp-copy'><b>{r.title}</b><span className={'status-pill' + (selected ? ' on' : '')}>{selected ? '● Выбран' : '○ Не выбран'}{r.available ? '' : ' · скоро'}{r.tier === 'paid' ? ' · платный' : ''}</span></span>
                         <button className='info-btn' aria-label={'Подробнее: ' + r.title} onClick={() => setInfo({ title: r.title, body: r.does + '\n\nЧто получишь: ' + m.result + '\nВремя шага: ~' + r.chain_cost.seconds + ' с\n' + (r.tier === 'paid' ? 'Платный сотрудник: входит в тариф «Команда» или покупается поштучно в магазине.' : 'Бесплатный сотрудник.'), command: r.command })}>?</button>
                         <button className={'switch' + (selected ? ' on' : '')} role='switch' aria-checked={selected} aria-label={r.title} disabled={!r.available} onClick={() => toggleStaff(r.id)}><span /></button>
                       </div>
@@ -370,13 +358,12 @@ export function App(props: { authed: boolean }) {
         ) : null}
         {tab === 'shop' ? (
           <div>
-            <h2>Магазин</h2>
-            <p className='hint'>Сначала — что даст покупка для твоей задачи, потом цена. Пробный период — бесплатно 7 дней, оплата только после него.</p>
-            {shop?.trial_available ? <div className='panel trial-card'><b>Попробовать бесплатно 7 дней</b><p className='hint'>Все платные сотрудники сразу: готовые тексты, кластеры ключей и контент-план. Без оплаты сейчас — решишь после первой задачи.</p><button className='btn' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Включить пробный период'}</button></div> : null}
+            <div className='page-head'><h2>Магазин</h2><button className='info-btn' aria-label='Подробнее: Магазин' onClick={() => setInfo({ title: 'Магазин', body: 'Сначала — что даст покупка для твоей задачи, потом цена. Пробный период — бесплатно 7 дней, оплата только после него.' })}>?</button></div>
+            {shop?.trial_available ? <div className='panel trial-card'><div className='panel-head'><b>Попробовать бесплатно 7 дней</b><button className='info-btn' aria-label='Подробнее: Пробный период' onClick={() => setInfo({ title: 'Пробный период', body: 'Все платные сотрудники сразу: готовые тексты, кластеры ключей и контент-план. Без оплаты сейчас — решишь после первой задачи.' })}>?</button></div><button className='btn' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Включить пробный период'}</button></div> : null}
             {quota && quota.plan !== 'free' ? <div className='panel'><div className='panel-head'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : 'Пробный период'}</b><span>{quota.warn ? 'Лимит почти исчерпан' : 'Активен'}</span></div></div> : null}
             {(() => { const current = shop?.entitlements?.find((en) => en.kind === 'employee' && en.status === 'active')?.employee_id ?? null; if (!current || !shop) return null; const others = shop.products.filter((p) => p.id !== current); if (!others.length) return null; return <div className='panel'><b>«Старт»: сейчас {shop.products.find((p) => p.id === current)?.title ?? current}</b><p className='hint'>Бесплатная смена сотрудника — 1 раз в 30 дней.</p>{others.map((p) => <button key={p.id} className='btn ghost small' disabled={switchBusy === p.id} onClick={() => void switchStart(p.id)}>{switchBusy === p.id ? 'Меняю…' : 'Сменить на ' + p.title}</button>)}</div>; })()}
             {shop?.entitlements?.length ? <div className='panel'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
-            <div className='panel'><b>Что откроется для задач</b><p className='hint'>Разобрать конкурента — Кластеризатор: структура страниц по ключам. Больше звонков — Копирайтер: готовый текст страницы. Контент на 2 недели — SMM-контент и Копирайтер: план и посты.</p></div>
+            <div className='panel panel-head'><b>Что откроется для задач</b><button className='info-btn' aria-label='Подробнее: Что откроется для задач' onClick={() => setInfo({ title: 'Что откроется для задач', body: 'Разобрать конкурента — Кластеризатор: структура страниц по ключам.\n\nБольше звонков — Копирайтер: готовый текст страницы.\n\nКонтент на 2 недели — SMM-контент и Копирайтер: план и посты.' })}>?</button></div>
             <div className='chip-row'>
               <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
               <button className={'chip' + (shopFilter === 'team' ? ' active' : '')} onClick={() => setShopFilter('team')}>Команда $49</button>
@@ -388,7 +375,7 @@ export function App(props: { authed: boolean }) {
                 {(shopFilter === 'all' || shopFilter === 'team' ? [shop.team] : []).map((p) => { const inCart = cart.includes(p.id); return (
                   <div className='shop-row featured' key={p.id}>
                     <span className='staff-avatar'><img src={leadAvatar} alt='' /></span>
-                    <span className='emp-copy'><b>{p.title}</b><small>{shortText(p.does, 56)}</small><span className='status-pill on'>★ Рекомендуем</span></span>
+                    <span className='emp-copy'><b>{p.title}</b><span className='status-pill on'>★ Рекомендуем</span></span>
                     <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
                     <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто входит: все платные сотрудники сразу — Копирайтер, Кластеризатор, SMM-контент. Поштучно — $57/мес, в «Команде» — $49/мес.' })}>?</button>
                     <button className={'btn small' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
@@ -397,7 +384,7 @@ export function App(props: { authed: boolean }) {
                 {(shopFilter === 'all' || shopFilter === 'paid' ? shop.products : []).map((p) => { const m = empMeta({ id: p.id, username: '', title: p.title, does: p.does, command: p.command } as Emp); const av = avatarFor(p.id, p.title); const inCart = cart.includes(p.id); return (
                   <div className='shop-row' key={p.id}>
                     <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
-                    <span className='emp-copy'><b>{p.title}</b><small>{shortText(p.does, 56)}</small><span className='status-pill'>платный</span></span>
+                    <span className='emp-copy'><b>{p.title}</b><span className='status-pill'>платный</span></span>
                     <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
                     <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button>
                     <button className={'btn small' + (inCart ? ' ghost' : '')} onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
@@ -406,7 +393,7 @@ export function App(props: { authed: boolean }) {
                 {(shopFilter === 'all' || shopFilter === 'free' ? shop.free : []).map((f) => { const m = empMeta({ id: f.id, username: '', title: f.title, does: f.does, command: f.command } as Emp); const av = avatarFor(f.id, f.title); return (
                   <div className='shop-row' key={f.id}>
                     <span className='staff-avatar'>{av ? <img src={av} alt='' /> : <Icon name={m.icon} size={21} />}</span>
-                    <span className='emp-copy'><b>{f.title}</b><small>{shortText(f.does, 56)}</small><span className='status-pill on'>бесплатно</span></span>
+                    <span className='emp-copy'><b>{f.title}</b><span className='status-pill on'>бесплатно</span></span>
                     <button className='info-btn' aria-label={'Подробнее: ' + f.title} onClick={() => setInfo({ title: f.title, body: f.does + '\n\nЧто получишь: ' + m.result, command: f.command })}>?</button>
                   </div>
                 ); })}
@@ -417,8 +404,7 @@ export function App(props: { authed: boolean }) {
         ) : null}
         {tab === 'clients' ? (
           <div>
-            <h2>Мои клиенты</h2>
-            <p className='hint'>Клиент — это тема в группе твоего аккаунта. Досье читают все сотрудники: чем точнее поля, тем точнее результат. Чужие аккаунты твоих клиентов не видят.</p>
+            <div className='page-head'><h2>Мои клиенты</h2><button className='info-btn' aria-label='Подробнее: Мои клиенты' onClick={() => setInfo({ title: 'Мои клиенты', body: 'Клиент — это тема в группе твоего аккаунта. Досье читают все сотрудники: чем точнее поля, тем точнее результат. Чужие аккаунты твоих клиентов не видят.' })}>?</button></div>
             <button className='btn add-client' onClick={() => { haptic('tap'); setClientForm({ ...EMPTY_CLIENT }); }}><Icon name='plus' size={17} /> Добавить клиента</button>
             {clients.length > 3 ? <input className='search' value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} placeholder='Поиск по клиентам…' /> : null}
             {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе — черновик досье появится сам, или добавь клиента кнопкой выше. Группа привязывается командой /bind у Тимлида.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
@@ -465,27 +451,23 @@ export function App(props: { authed: boolean }) {
         ) : null}
         {tab === 'learn' ? (
           <div>
-            <h2>Обучение</h2>
-            <p className='hint'>Иди по шагам сверху вниз. У каждого шага есть готовый текст для вставки и кнопка перехода туда, где его нужно вставить.</p>
-            <div className='learn-hero'>
-              <b>Твой прогресс: {dash?.onboarding?.done ?? learnDoneCount}/{dash?.onboarding?.total ?? learnSteps.length}</b>
-              <p>{nextLearnStep ? 'Следующий шаг: ' + nextLearnStep.title : 'Все шаги готовы — можно ставить цели штату.'}</p>
+            <div className='page-head'><h2>Обучение</h2><button className='info-btn' aria-label='Подробнее: Обучение' onClick={() => setInfo({ title: 'Обучение', body: 'Иди по шагам сверху вниз. У каждого шага есть готовый текст для вставки и кнопка перехода туда, где его нужно вставить. Подробности шага — по кнопке «?».' })}>?</button></div>
+            <section className='panel learn-progress'>
+              <div className='panel-head'><b>Твой прогресс: {dash?.onboarding?.done ?? learnDoneCount}/{dash?.onboarding?.total ?? learnSteps.length}</b><span>{nextLearnStep ? 'Далее: ' + nextLearnStep.title : 'Все шаги готовы'}</span></div>
               <div className='progress-track'><span style={{ width: Math.round((learnDoneCount / learnSteps.length) * 100) + '%' }} /></div>
-            </div>
+            </section>
             {learnSteps.map((s, i) => {
               const current = !s.done && learnSteps.slice(0, i).every((x) => x.done);
               return (
                 <div className={'learn-step-card' + (s.done ? ' done' : '') + (current ? ' current' : '')} key={s.id}>
                   <div className='learn-step-head'>
-                    <span className='learn-num'>{s.done ? <Icon name='check' size={15} /> : i + 1}</span>
-                    <span className='emp-copy'><b>{s.title}</b><small>{s.done ? 'Готово' : current ? 'Сделай сейчас' : 'Потом'}</small></span>
-                    <span className={'status-pill' + (s.done ? ' on' : '')}>{s.done ? '● Готово' : '○ Не готово'}</span>
+                    <span className='learn-num'>{s.done ? <Icon name='check' size={14} /> : i + 1}</span>
+                    <span className='emp-copy'><b>{s.title}</b></span>
+                    <span className={'status-pill' + (s.done ? ' on' : '')}>{s.done ? 'Готово' : current ? 'Сейчас' : 'Потом'}</span>
+                    <button className='info-btn' aria-label={'Подробнее: ' + s.title} onClick={() => setInfo({ title: s.title, body: s.what + '\n\nГде делать: ' + s.where + '\n\nЧто будет: ' + s.result })}>?</button>
                   </div>
-                  <p className='learn-what'>{s.what}</p>
-                  <p className='learn-where'><b>Где делать:</b> {s.where}</p>
                   {s.copyText ? <div className='cmd-box learn-copy'><code>{s.copyText}</code><button className='copy-btn' onClick={() => void copy(s.copyText as string)}><Icon name='copy' size={15} /> Копировать</button></div> : null}
                   <div className='learn-actions'><button className='btn small' onClick={s.go}>{s.goLabel} <Icon name='chevron' size={15} /></button></div>
-                  <p className='hint learn-result'>Что будет: {s.result}</p>
                 </div>
               );
             })}
@@ -494,7 +476,7 @@ export function App(props: { authed: boolean }) {
               {learnCommands.map((c) => (
                 <div className='learn-cmd' key={c.text}>
                   <code>{c.text}</code>
-                  <small>{c.hint}</small>
+                  <button className='info-btn' aria-label={'Подробнее: ' + c.text} onClick={() => setInfo({ title: c.text, body: c.hint, command: c.text })}>?</button>
                   <div className='learn-actions'>
                     <button className='copy-btn' onClick={() => void copy(c.text)}><Icon name='copy' size={15} /> Копировать</button>
                     <button className='btn ghost small' onClick={c.go}>{c.goLabel} <Icon name='chevron' size={15} /></button>
@@ -502,22 +484,17 @@ export function App(props: { authed: boolean }) {
                 </div>
               ))}
             </div>
-            <div className='panel'>
+            <div className='panel panel-head'>
               <b>Как устроен аккаунт</b>
-              <div className='learn-facts'>
-                <div><b>Аккаунт</b><small>Создаётся сам по твоему Telegram ID при первом входе. Регистрация не нужна.</small></div>
-                <div><b>Группа</b><small>Одна группа = один аккаунт. Владелец привязывает её командой /bind, участники группы становятся командой.</small></div>
-                <div><b>Клиент</b><small>Один клиент = одна тема в группе. Контексты клиентов не смешиваются.</small></div>
-                <div><b>Досье</b><small>Общая память о клиенте: услуги, город, сайт, контакты. Его читают все сотрудники перед работой.</small></div>
-              </div>
+              <button className='info-btn' aria-label='Подробнее: Как устроен аккаунт' onClick={() => setInfo({ title: 'Как устроен аккаунт', body: 'Аккаунт создаётся сам по твоему Telegram ID при первом входе. Регистрация не нужна.\n\nОдна группа = один аккаунт. Владелец привязывает её командой /bind, участники группы становятся командой.\n\nОдин клиент = одна тема в группе. Контексты клиентов не смешиваются.\n\nДосье — общая память о клиенте: услуги, город, сайт, контакты. Его читают все сотрудники перед работой.' })}>?</button>
             </div>
           </div>
         ) : null}
         {tab === 'profile' ? (
           <div>
             <h2>Мои настройки</h2>
-            <div className='profile-hero'><span className='staff-avatar g1'>{(settings?.display_name || dash?.name || 'П').slice(0, 1)}</span><span><b>{settings?.display_name || dash?.name || 'Пользователь'}</b><small>Пульт штата · {employees.length} сотрудника</small></span></div>
-            {accountInfo ? <div className='learn-card'><b>{accountInfo.account.name}</b><p className='hint'>{roleLabel(accountInfo.account.role)} · тариф {accountInfo.account.plan === 'free' ? 'бесплатный' : accountInfo.account.plan}</p>{accountInfo.accounts.length > 1 ? <label className='field'><span>Активный аккаунт</span><select value={accountInfo.account.id} onChange={(e) => void switchAccount(Number(e.target.value))}>{accountInfo.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} — {roleLabel(a.role)}</option>)}</select></label> : null}<p className='hint'>{accountInfo.groups.length ? 'Групп привязано: ' + accountInfo.groups.length : 'Группа ещё не привязана: напиши /bind Тимлиду в своей группе.'}</p>{personal ? <p className='hint'>Расход аккаунта: сегодня {personal.tokens_today ?? 0} из {personal.tokens_daily_limit || '∞'}, за месяц {personal.tokens_month ?? 0} из {personal.tokens_monthly_limit || '∞'}.</p> : null}<b>Участники</b>{accountInfo.members.map((m) => <div className='member-row' key={m.tg_user_id}><span><b>{m.first_name || m.username || m.tg_user_id}</b><small>{roleLabel(m.role)}{m.status === 'disabled' ? ' · отключён' : ''}</small></span>{accountInfo.account.role === 'owner' && m.role !== 'owner' ? <button className='btn ghost small' onClick={() => void toggleMember(m)}>{m.status === 'disabled' ? 'Включить' : 'Отключить'}</button> : null}</div>)}</div> : null}
+            <div className='profile-row'><span className='staff-avatar g1'>{(settings?.display_name || dash?.name || 'П').slice(0, 1)}</span><span><b>{settings?.display_name || dash?.name || 'Пользователь'}</b><small>Пульт штата · {employees.length} сотрудника</small></span></div>
+            {accountInfo ? <div className='learn-card'><b>{accountInfo.account.name}</b><p className='hint'>{roleLabel(accountInfo.account.role)} · тариф {accountInfo.account.plan === 'free' ? 'бесплатный' : accountInfo.account.plan}</p>{accountInfo.accounts.length > 1 ? <label className='field'><span>Активный аккаунт</span><select value={accountInfo.account.id} onChange={(e) => void switchAccount(Number(e.target.value))}>{accountInfo.accounts.map((a) => <option key={a.id} value={a.id}>{a.name} — {roleLabel(a.role)}</option>)}</select></label> : null}<p className='hint'>{accountInfo.groups.length ? 'Групп привязано: ' + accountInfo.groups.length : 'Группа ещё не привязана: напиши /bind Тимлиду в своей группе.'}</p><b>Участники</b>{accountInfo.members.map((m) => <div className='member-row' key={m.tg_user_id}><span><b>{m.first_name || m.username || m.tg_user_id}</b><small>{roleLabel(m.role)}{m.status === 'disabled' ? ' · отключён' : ''}</small></span>{accountInfo.account.role === 'owner' && m.role !== 'owner' ? <button className='btn ghost small' onClick={() => void toggleMember(m)}>{m.status === 'disabled' ? 'Включить' : 'Отключить'}</button> : null}</div>)}</div> : null}
             {settings ? (
               <div>
                 <label className='field'><span>Как к тебе обращаться</span><input value={settings.display_name} onChange={(e) => setSettings({ ...settings, display_name: e.target.value })} /></label>
@@ -527,7 +504,7 @@ export function App(props: { authed: boolean }) {
                 <button className='btn' disabled={saving} onClick={() => void saveSettings()}>{saving ? 'Сохраняю…' : 'Сохранить'}</button>
               </div>
             ) : <div className='empty'>Загружаю настройки…</div>}
-            <div className='intro-card'><b>Доступ и лимиты</b><p className='hint'>Лимиты запросов и доступ к штату задаёт владелец проекта. Если нужно больше запросов — напиши Тимлиду в группе.</p></div>
+            <div className='panel panel-head'><b>Доступ и лимиты</b><button className='info-btn' aria-label='Подробнее: Доступ и лимиты' onClick={() => setInfo({ title: 'Доступ и лимиты', body: 'Лимиты запросов и доступ к штату задаёт владелец проекта. Если нужно больше запросов — напиши Тимлиду в группе.' })}>?</button></div>
           </div>
         ) : null}
       </main>
