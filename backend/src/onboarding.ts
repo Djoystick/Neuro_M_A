@@ -32,7 +32,7 @@ export function formatDraft(r: EnrichResult): string {
     return r.confidence[k] !== undefined && r.confidence[k] < 0.7 && v ? " [уточнить]" : "";
   };
   const lines = [
-    "📋 Черновик досье — проверь, что я нашёл:",
+    "📋 Вот что нашёл о бизнесе:",
     "",
     `Название: ${d.name || "—"}${low("name")}`,
     `Услуги: ${d.business || "—"}${low("business")}`,
@@ -40,17 +40,12 @@ export function formatDraft(r: EnrichResult): string {
     `Сайт: ${d.site || "—"}`,
     `Контакты: ${d.contacts || "—"}${low("contacts")}`,
     `Площадки: ${d.smm_platforms || "—"}${low("smm_platforms")}`,
-    ...(r.socials?.length ? ['', '🌐 Соцсети — что внутри:', ...(r.socials ?? []).flatMap((s) => [
-      '• ' + s.platform + ': ' + (s.title || s.url) + (s.followers ? ' — ' + s.followers : ''),
-      '  ' + s.url,
-      ...(s.description ? ['  ' + s.description.slice(0, 600)] : []),
-      ...(s.contacts ? ['  Контакты на странице: ' + s.contacts] : []),
-      ...((s as { posts?: string[] }).posts?.length ? ['  Последние посты:', ...((s as { posts?: string[] }).posts ?? []).map((p) => '  — ' + p.slice(0, 200))] : []),
-    ])] : []),
-    d.notes ? `Примечания: ${d.notes}` : "",
+    ...(r.socials?.length ? ['', '🌐 Соцсети:', ...r.socials.slice(0, 3).map((s) => `• ${s.platform}: ${s.title || s.url}${s.followers ? ' — ' + s.followers : ''}`)] : []),
+    r.sources.length ? `Источников проверено: ${r.sources.length}` : "",
+    d.notes ? `Примечания: ${d.notes.slice(0, 300)}` : "",
     "",
-    "Всё верно? Жми «Верно» — создам клиента и предложу первую цель.",
-    "Если что-то не так — жми «Заново» и пришли ссылку/название ещё раз.",
+    "Проверь название и услуги.",
+    "Если что-то не так — «Заново» и пришли ссылку/название ещё раз.",
   ].filter((l) => l !== "");
   return lines.join("\n");
 }

@@ -17,6 +17,13 @@ import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { resolveBotAccount, type TgUserLike } from "./accounts.ts";
 import { ensureDraftClient, getClientByKey, upsertClient } from "./clients.ts";
 import { buildDraft, clearDraft, formatDraft, getDraft, parseOnboardingInput, setDraft } from "./onboarding.ts";
+import type { EnrichResult } from "./enrich.ts";
+import { listTaskEvents, newRunId, recordTaskEvent } from "./task-events.ts";
+import {
+  STARTER_TASKS, routeStarterIntent, starterGoal, formatTaskConfirmation, isDossierReady,
+  looksLikeTask, shouldAutoConfirmDraft, setPendingFacade, getPendingFacade, clearPendingFacade,
+  formatLiveStatus, formatHowResult, type RoutedTask, type StarterTaskId,
+} from "./facade.ts";
 import { versionLine } from "./version.ts";
 
 const MAX_TG_MESSAGE = 3500;
@@ -54,9 +61,9 @@ async function replyInThread(ctx: Context, raw: string): Promise<void> {
   }
 }
 
-async function sendAttachments(ctx: Context, atts: CommandResult["attachments"]): Promise<void> {
+async function sendAttachments(ctx: Context, atts: CommandResult["attachments"], threadOverride?: number): Promise<void> {
   if (!atts?.length || !ctx.chat) return;
-  const thread = ctx.message?.message_thread_id;
+  const thread = threadOverride ?? ctx.message?.message_thread_id;
   for (const a of atts) {
     try {
       await ctx.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(a.html, "utf8"), a.filename), {
@@ -137,6 +144,124 @@ async function sendPult(ctx: Context, isPrivate: boolean): Promise<void> {
 
 export function createBot(def: BotDef, token: string): Bot {
   const bot = new Bot(token);
+
+  function starterKeyboard(pultLink?: string): InlineKeyboard {
+    const kb = new InlineKeyboard();
+    for (const t of STARTER_TASKS) kb.text(t.label, `task:${t.id}`).row();
+    kb.text("✍️ Своя задача", "task:custom");
+    if (pultLink) kb.row().webApp("🖥 Открыть пульт", pultLink);
+    return kb;
+  }
+
+  function recordSelected(uid: number, chatId: number | undefined, task: RoutedTask): void {
+    recordTaskEvent({
+      userId: uid, chatId, taskType: task.command, event: "task_selected", title: task.title,
+      sourceUrl: task.command === "analyze" ? task.arg : undefined,
+      meta: { starter_id: task.id, command: task.command },
+    });
+  }
+
+  async function askTaskConfirmation(ctx: Context, uid: number, task: RoutedTask, record = true): Promise<void> {
+    if (record) recordSelected(uid, ctx.chat?.id, task);
+    setPendingFacade(uid, { kind: "confirm", task });
+    const thread = ctx.message?.message_thread_id ?? ctx.callbackQuery?.message?.message_thread_id;
+    await ctx.reply(formatTaskConfirmation(task), {
+      message_thread_id: thread,
+      reply_markup: new InlineKeyboard().text("✅ Делать", "task:run").text("↩️ Изменить", "task:change"),
+    });
+  }
+
+  async function deliverText(ctx: Context, thread: number | undefined, raw: string): Promise<void> {
+    for (const chunk of splitText(raw)) {
+      try {
+        await ctx.reply(mdToTelegramHtml(chunk), { message_thread_id: thread, parse_mode: "HTML" });
+      } catch {
+        await ctx.reply(chunk.slice(0, MAX_TG_MESSAGE), { message_thread_id: thread });
+      }
+    }
+  }
+
+  async function runFacadeTask(ctx: Context, uid: number, task: RoutedTask): Promise<void> {
+    const thread = ctx.message?.message_thread_id ?? ctx.callbackQuery?.message?.message_thread_id;
+    const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: true });
+    if (!acctRes.ok) return void ctx.reply(acctRes.reason, { message_thread_id: thread });
+    const account = acctRes.account;
+    const tctx = threadContext(ctx, account.id);
+    if (task.command !== "analyze" && !isDossierReady(getClientByKey(tctx))) {
+      if (ctx.chat?.type === "private") {
+        setPendingFacade(uid, { kind: "awaiting_business", task });
+        await ctx.reply(`Понял: ${task.title.toLowerCase()}.\n\nСначала один шаг: пришли ссылку на сайт бизнеса или «Название, Город». Соберу досье и сразу перейду к задаче.`, { message_thread_id: thread });
+      } else {
+        await ctx.reply("Сначала заполни досье клиента в пульте или через /client — без него задача получится общей.", { message_thread_id: thread });
+      }
+      return;
+    }
+    const tokenGate = checkTokenBudgets(account.id, uid);
+    if (!tokenGate.ok) return void ctx.reply(tokenGate.reason!, { message_thread_id: thread });
+    const userGate = allowUser(uid, account.id);
+    if (!userGate.ok) return void ctx.reply(`🛑 Дневной лимит исчерпан: ${userGate.limit} запросов на человека в сутки.\nЗавтра обновится. Подписчикам — без таких ограничений (тариф «Команда»).`, { message_thread_id: thread });
+    const budget = allowGlobalBudget();
+    if (!budget.ok) return void ctx.reply(`🏦 Дневной бюджет агентства исчерпан (${budget.limit} исполнений). Попробуйте завтра или станьте подписчиком — у подписчиков приоритетный бюджет.`, { message_thread_id: thread });
+
+    addMsg(tctx, "user", task.arg.slice(0, 500));
+    const runId = newRunId();
+    let statusMsg: { message_id: number } | undefined;
+    try { statusMsg = await ctx.reply(formatLiveStatus(task.title, []), { message_thread_id: thread }); } catch { /* статус не должен блокировать задачу */ }
+    let lastStatus = formatLiveStatus(task.title, []);
+    const timer = statusMsg && ctx.chat ? setInterval(() => {
+      const next = formatLiveStatus(task.title, listTaskEvents(runId));
+      if (next === lastStatus) return;
+      lastStatus = next;
+      void ctx.api.editMessageText(ctx.chat!.id, statusMsg!.message_id, next).catch(() => {});
+    }, 5000) : undefined;
+    let result: CommandResult;
+    try {
+      result = await execute(task.command, tctx, task.arg, { runId });
+    } finally {
+      clearInterval(timer);
+    }
+    addMsg(tctx, "bot", result.text.slice(0, 500));
+    if (statusMsg && ctx.chat) {
+      await ctx.api.editMessageText(ctx.chat.id, statusMsg.message_id, result.failed ? `⚠ ${task.title} — не получилось` : `✓ ${task.title} — готово`).catch(() => {});
+    }
+    await deliverText(ctx, thread, result.text);
+    await sendAttachments(ctx, result.attachments, thread);
+    if (!result.failed) {
+      recordTaskEvent({
+        runId, accountId: account.id, userId: uid, chatId: ctx.chat?.id, threadId: tctx.threadId,
+        taskType: task.command, event: "task_delivered", title: "Результат доставлен",
+        meta: { starter_id: task.id },
+      });
+      const how = formatHowResult(listTaskEvents(runId));
+      await ctx.reply(how || "Что делаем дальше?", { message_thread_id: thread, reply_markup: starterKeyboard() });
+    } else {
+      await ctx.reply("Можно выбрать другую задачу или написать своими словами.", { message_thread_id: thread, reply_markup: starterKeyboard() });
+    }
+  }
+
+  async function confirmDraft(ctx: Context, uid: number, draft: EnrichResult, auto = false, summary?: string): Promise<void> {
+    const thread = ctx.message?.message_thread_id ?? ctx.callbackQuery?.message?.message_thread_id;
+    const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: true });
+    if (!acctRes.ok) return void ctx.reply(acctRes.reason, { message_thread_id: thread });
+    const tctx = threadContext(ctx, acctRes.account.id);
+    const c = upsertClient(tctx, { name: draft.dossier.name, business: draft.dossier.business, region: draft.dossier.region, site: draft.dossier.site, contacts: draft.dossier.contacts, smm_platforms: draft.dossier.smm_platforms, smm_topics: draft.dossier.smm_topics, tone: draft.dossier.tone, notes: draft.dossier.notes }, uid);
+    clearDraft(uid);
+    recordTaskEvent({
+      accountId: acctRes.account.id, userId: uid, chatId: ctx.chat?.id, threadId: tctx.threadId,
+      taskType: "onboarding", event: "onboarding_confirmed", title: "Досье подтверждено",
+      sourceUrl: draft.dossier.site, meta: { client_id: c.id, auto },
+    });
+    const pending = getPendingFacade(uid);
+    const head = summary ? `${summary}\n\n✅ Досье готово: «${c.name}».` : `✅ Клиент «${c.name}» создан, досье готово.`;
+    if (pending?.kind === "awaiting_business" && pending.task) {
+      clearPendingFacade(uid);
+      await ctx.reply(head, { message_thread_id: thread });
+      await askTaskConfirmation(ctx, uid, pending.task, false);
+      return;
+    }
+    if (pending?.kind === "awaiting_business") clearPendingFacade(uid);
+    await ctx.reply(`${head}\n\n🎯 Что делаем первым?`, { message_thread_id: thread, reply_markup: starterKeyboard() });
+  }
 
   // Оплата Stars — только Тимлид. pre_checkout сверяет payload, сумму XTR и плательщика; успешный платёж записывается в payments и идемпотентен по charge_id.
   bot.on("pre_checkout_query", async (ctx) => {
@@ -219,22 +344,100 @@ export function createBot(def: BotDef, token: string): Bot {
       return;
     }
 
-    // DM-онбординг (0.11.0): личка Тимлида, не команда — ссылка/название+город -> черновик досье.
+    // Фасад новичка (0.13.0): личка Тимлида — задача своими словами или один шаг онбординга.
     if (ctx.chat.type === "private" && def.id === "lead" && !text.startsWith("/")) {
       const access = canUse(ctx.chat.id, uid);
       if (!access.ok) return void ctx.reply(access.reason);
+      const pending = getPendingFacade(uid);
+      if (pending?.kind === "awaiting_competitor") {
+        const task = routeStarterIntent(text);
+        if (task.command !== "analyze") return void ctx.reply("Пришли ссылку на сайт одного конкурента — например: https://example.com");
+        clearPendingFacade(uid);
+        await runFacadeTask(ctx, uid, task);
+        return;
+      }
+      if (pending?.kind === "awaiting_custom") {
+        await askTaskConfirmation(ctx, uid, routeStarterIntent(text));
+        return;
+      }
+      if (pending?.kind === "confirm") {
+        recordTaskEvent({ userId: uid, chatId: ctx.chat.id, taskType: pending.task.command, event: "task_corrected", title: pending.task.title });
+        await askTaskConfirmation(ctx, uid, routeStarterIntent(text));
+        return;
+      }
+      if (pending?.kind === "awaiting_business" && looksLikeTask(text) && !/^https?:\/\/\S+$/i.test(text.trim())) {
+        return void ctx.reply("Задача сохранена. Теперь пришли ссылку на сайт бизнеса или «Название, Город» — соберу досье и перейду к ней.");
+      }
+      if (pending?.kind !== "awaiting_business") {
+        const acctRes = resolveBotAccount({ chatId: ctx.chat.id, chatType: ctx.chat.type, user: userLike(ctx), bindGroup: false });
+        if (acctRes.ok && isDossierReady(getClientByKey(threadContext(ctx, acctRes.account.id)))) {
+          await askTaskConfirmation(ctx, uid, routeStarterIntent(text));
+          return;
+        }
+        if (looksLikeTask(text)) {
+          const task = routeStarterIntent(text);
+          recordSelected(uid, ctx.chat.id, task);
+          if (task.command === "analyze") {
+            await askTaskConfirmation(ctx, uid, task, false);
+            return;
+          }
+          setPendingFacade(uid, { kind: "awaiting_business", task });
+          return void ctx.reply(`Понял: ${task.title.toLowerCase()}.\n\nСначала один шаг: пришли ссылку на сайт бизнеса или «Название, Город». Соберу досье и сразу перейду к задаче.`);
+        }
+      }
       const input = parseOnboardingInput(text);
       if (!input) {
         return void ctx.reply("Пришли ссылку на сайт компании или «Название, Город» — например:\nhttps://www.viantur.com/\nили: Виантур, Алчевск\n\nЯ сам соберу досье: название, услуги, контакты, площадки.");
       }
+      const runId = recordTaskEvent({
+        userId: uid,
+        chatId: ctx.chat.id,
+        taskType: "onboarding",
+        event: "onboarding_start",
+        status: "started",
+        title: "Собираю досье бизнеса",
+        sourceUrl: input.site,
+        meta: { input_kind: input.site ? "site" : input.city ? "name_city" : "name" },
+      });
+      const startedAt = Date.now();
       try {
         await ctx.reply("🔍 Собираю досье: сайт + поиск…");
         const draft = await buildDraft(input);
         setDraft(uid, draft);
-        await ctx.reply(formatDraft(draft), {
-          reply_markup: new InlineKeyboard().text("✅ Верно — создать клиента", "onb:ok").row().text("🔄 Заново", "onb:redo"),
+        recordTaskEvent({
+          runId,
+          userId: uid,
+          chatId: ctx.chat.id,
+          taskType: "onboarding",
+          event: "enrich_ok",
+          title: "Досье собрано",
+          sourceUrl: draft.dossier.site,
+          durationMs: Date.now() - startedAt,
+          meta: {
+            sources: draft.sources.length,
+            socials: draft.socials.length,
+            low_confidence_fields: Object.values(draft.confidence).filter((v) => v < 0.7).length,
+          },
         });
+        if (shouldAutoConfirmDraft(draft)) {
+          await confirmDraft(ctx, uid, draft, true, `📋 Нашёл бизнес: ${draft.dossier.name} — ${draft.dossier.business}${draft.dossier.region ? `, ${draft.dossier.region}` : ""}.\nИсточников проверено: ${draft.sources.length}. Если что-то не так, поправь досье в пульте.`);
+        } else {
+          await ctx.reply(formatDraft(draft), {
+            reply_markup: new InlineKeyboard().text("✅ Верно — создать клиента", "onb:ok").row().text("🔄 Заново", "onb:redo"),
+          });
+        }
       } catch (e) {
+        recordTaskEvent({
+          runId,
+          userId: uid,
+          chatId: ctx.chat.id,
+          taskType: "onboarding",
+          event: "enrich_fail",
+          status: "failed",
+          title: "Не удалось собрать досье",
+          summary: (e as Error).message,
+          durationMs: Date.now() - startedAt,
+        });
         await ctx.reply(`⚠️ Не собрал досье: ${(e as Error).message}\nПришли ссылку на сайт или «Название, Город» ещё раз.`);
       }
       return;
@@ -283,7 +486,7 @@ export function createBot(def: BotDef, token: string): Bot {
 
     if (cmd === "goal" && !arg && def.id === "lead") {
       try {
-        await ctx.reply("🎯 Что нужно сделать? Выбери шаблон или напиши свою: /goal <цель>", { message_thread_id: ctx.message?.message_thread_id, reply_markup: goalTemplatesKeyboard() });
+        await ctx.reply("🎯 Что делаем? Выбери задачу или напиши своими словами в личке Тимлида.", { message_thread_id: ctx.message?.message_thread_id, reply_markup: starterKeyboard() });
       } catch (e) {
         console.error(`[goal-templates] ${(e as Error).message}`);
         return void replyInThread(ctx, "Формат: /goal <цель>\nПример: /goal увеличить звонки с сайта в 2 раза за 2 месяца");
@@ -293,19 +496,15 @@ export function createBot(def: BotDef, token: string): Bot {
 
     if (cmd === "start") {
       if (isPrivate && def.id === "lead") {
-        ensureDraftClient(tctx, "Мой первый клиент", uid);
         if (arg === "pult") return void sendPult(ctx, true);
+        const client = getClientByKey(tctx);
+        const ready = isDossierReady(client);
         const { url: link } = issueLoginCode({ id: uid, first_name: ctx.from?.first_name, username: ctx.from?.username });
-        const kb = new InlineKeyboard()
-          .webApp("🖥 Открыть пульт", link)
-          .row()
-          .text(GOAL_TEMPLATES.calls.label, "goal:calls")
-          .text(GOAL_TEMPLATES.newpage.label, "goal:newpage")
-          .row()
-          .text(GOAL_TEMPLATES.competitor.label, "goal:competitor")
-          .text(GOAL_TEMPLATES.custom.label, "goal:custom");
+        const text = ready
+          ? `👔 Я Тимлид Neuro_M_A. Досье «${client!.name}» готово.\n\nЧто делаем? Выбери задачу или напиши своими словами.`
+          : "👔 Я Тимлид Neuro_M_A.\n\nПришли ссылку на сайт бизнеса или «Название, Город» — соберу досье и предложу первую задачу. Или сразу выбери задачу ниже.";
         try {
-          await ctx.reply("👔 Я Тимлид Neuro_M_A.\n\nРабота — здесь командами: /goal, /brief, /analyze, /cluster.\nДосье, обучение и клиенты — в пульте. Черновик первого клиента уже создан, заполни его в пульте.", { reply_markup: kb });
+          await ctx.reply(text, { reply_markup: starterKeyboard(link) });
         } catch {
           await sendPult(ctx, true);
         }
@@ -329,7 +528,8 @@ export function createBot(def: BotDef, token: string): Bot {
     }
     if (cmd === "help") {
       const mine = def.commands.map((c) => COMMANDS[c]?.help).filter(Boolean).join("\n");
-      return void replyInThread(ctx, `Я ${def.username}.\n\n${mine}\n\nОбучение, досье и настройки — в пульте. В личке Тимлида: /pult`);
+      const facade = def.id === "lead" ? "Напиши задачу обычными словами или выбери: разбор одного конкурента, больше звонков и заявок, контент на 2 недели.\n\nРасширенный режим — командами:\n" : "";
+      return void replyInThread(ctx, `Я ${def.username}.\n\n${facade}${mine}\n\nОбучение, досье и настройки — в пульте. В личке Тимлида: /pult`);
     }
 
     // Рабочие команды: токен-бюджет аккаунта, анти-спам на человека, глобальный бюджет.
@@ -378,6 +578,22 @@ export function createBot(def: BotDef, token: string): Bot {
       await replyInThread(ctx, result.text);
       await sendAttachments(ctx, result.attachments);
     }
+    if (!result.failed) {
+      recordTaskEvent({
+        runId: result.runId,
+        accountId: account.id,
+        userId: uid,
+        chatId: ctx.chat.id,
+        threadId: tctx.threadId,
+        taskType: cmd,
+        event: "task_delivered",
+        title: "Результат доставлен",
+      });
+      if (isPrivate && def.id === "lead" && result.runId) {
+        const how = formatHowResult(listTaskEvents(result.runId));
+        if (how) await ctx.reply(how, { reply_markup: starterKeyboard() });
+      }
+    }
   });
 
   bot.on("callback_query:data", async (ctx) => {
@@ -386,6 +602,7 @@ export function createBot(def: BotDef, token: string): Bot {
       if (def.id !== "lead") return void ctx.answerCallbackQuery();
       const uid = ctx.from?.id ?? 0;
       if (data === "onb:redo") {
+        recordTaskEvent({ userId: uid, chatId: ctx.chat?.id, taskType: "onboarding", event: "onboarding_redo", title: "Пользователь запросил повторный сбор досье" });
         clearDraft(uid);
         await ctx.answerCallbackQuery();
         return void ctx.reply("Ок, пришли ссылку на сайт или «Название, Город» ещё раз.");
@@ -393,13 +610,65 @@ export function createBot(def: BotDef, token: string): Bot {
       if (data === "onb:ok") {
         const draft = getDraft(uid);
         if (!draft) { await ctx.answerCallbackQuery(); return void ctx.reply("Черновик не найден — пришли ссылку на сайт или «Название, Город» ещё раз."); }
-        const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: false });
-        if (!acctRes.ok) { await ctx.answerCallbackQuery(); return void ctx.reply(acctRes.reason); }
-        const tctx = threadContext(ctx, acctRes.account.id);
-        const c = upsertClient(tctx, { name: draft.dossier.name, business: draft.dossier.business, region: draft.dossier.region, site: draft.dossier.site, contacts: draft.dossier.contacts, smm_platforms: draft.dossier.smm_platforms, smm_topics: draft.dossier.smm_topics, tone: draft.dossier.tone, notes: draft.dossier.notes }, uid);
-        clearDraft(uid);
         await ctx.answerCallbackQuery({ text: "Клиент создан" });
-        return void ctx.reply(`✅ Клиент «${c.name}» создан, досье готово.\n\n🎯 Что делаем первым?`, { reply_markup: goalTemplatesKeyboard() });
+        await confirmDraft(ctx, uid, draft);
+        return;
+      }
+      return void ctx.answerCallbackQuery();
+    }
+    if (data.startsWith("task:")) {
+      if (def.id !== "lead") return void ctx.answerCallbackQuery();
+      const uid = ctx.from?.id ?? 0;
+      const thread = ctx.callbackQuery.message?.message_thread_id;
+      const access = canUse(ctx.chat?.id ?? 0, uid);
+      if (!access.ok) { await ctx.answerCallbackQuery(); return void ctx.reply(access.reason, { message_thread_id: thread }); }
+      const action = data.slice("task:".length);
+      if (action === "competitor") {
+        if (ctx.chat?.type !== "private") {
+          await ctx.answerCallbackQuery();
+          return void ctx.reply("🔍 В группе пришли ссылку командой: /analyze https://example.com", { message_thread_id: thread });
+        }
+        setPendingFacade(uid, { kind: "awaiting_competitor" });
+        await ctx.answerCallbackQuery();
+        return void ctx.reply("🔍 Пришли ссылку на сайт одного конкурента — разберу, что у него работает и что стоит перенять.", { message_thread_id: thread });
+      }
+      if (action === "custom") {
+        if (ctx.chat?.type !== "private") {
+          await ctx.answerCallbackQuery();
+          return void ctx.reply("✍️ В группе напиши задачу командой: /goal <что нужно получить и к какому сроку>", { message_thread_id: thread });
+        }
+        setPendingFacade(uid, { kind: "awaiting_custom" });
+        await ctx.answerCallbackQuery();
+        return void ctx.reply("✍️ Напиши задачу своими словами: что нужно получить и к какому сроку.", { message_thread_id: thread });
+      }
+      if (action === "calls" || action === "content") {
+        const task = starterGoal(action as StarterTaskId);
+        if (!task) return void ctx.answerCallbackQuery();
+        recordSelected(uid, ctx.chat?.id, task);
+        await ctx.answerCallbackQuery({ text: "Принял задачу" });
+        await runFacadeTask(ctx, uid, task);
+        return;
+      }
+      if (action === "run") {
+        const pending = getPendingFacade(uid);
+        if (pending?.kind !== "confirm") {
+          await ctx.answerCallbackQuery();
+          return void ctx.reply("Задача не выбрана — выбери ниже или напиши своими словами.", { message_thread_id: thread, reply_markup: starterKeyboard() });
+        }
+        clearPendingFacade(uid);
+        recordTaskEvent({ userId: uid, chatId: ctx.chat?.id, taskType: pending.task.command, event: "task_confirmed", title: pending.task.title, meta: { starter_id: pending.task.id } });
+        await ctx.answerCallbackQuery({ text: "Делаю" });
+        await runFacadeTask(ctx, uid, pending.task);
+        return;
+      }
+      if (action === "change") {
+        const pending = getPendingFacade(uid);
+        if (pending?.kind === "confirm") {
+          recordTaskEvent({ userId: uid, chatId: ctx.chat?.id, taskType: pending.task.command, event: "task_corrected", title: pending.task.title });
+        }
+        setPendingFacade(uid, { kind: "awaiting_custom" });
+        await ctx.answerCallbackQuery();
+        return void ctx.reply("Хорошо. Напиши задачу своими словами или выбери другую:", { message_thread_id: thread, reply_markup: starterKeyboard() });
       }
       return void ctx.answerCallbackQuery();
     }
@@ -411,12 +680,22 @@ export function createBot(def: BotDef, token: string): Bot {
     const access = canUse(ctx.chat?.id ?? 0, uid);
     if (!access.ok) { await ctx.answerCallbackQuery(); return void ctx.reply(access.reason, { message_thread_id: thread }); }
     if (templateId === "competitor") {
+      if (ctx.chat?.type !== "private") {
+        await ctx.answerCallbackQuery();
+        return void ctx.reply("🔍 В группе пришли ссылку командой: /analyze https://example.com", { message_thread_id: thread });
+      }
+      setPendingFacade(uid, { kind: "awaiting_competitor" });
       await ctx.answerCallbackQuery();
-      return void ctx.reply("🔍 Пришли ссылку одной командой:\n/goal разобрать конкурента https://example.com — анализ сайта встанет первым шагом плана.", { message_thread_id: thread });
+      return void ctx.reply("🔍 Пришли ссылку на сайт одного конкурента — разберу, что у него работает и что стоит перенять.", { message_thread_id: thread });
     }
     if (templateId === "custom" || !GOAL_TEMPLATES[templateId]?.goal) {
+      if (ctx.chat?.type !== "private") {
+        await ctx.answerCallbackQuery();
+        return void ctx.reply("✍️ В группе напиши задачу командой: /goal <что нужно получить и к какому сроку>", { message_thread_id: thread });
+      }
+      setPendingFacade(uid, { kind: "awaiting_custom" });
       await ctx.answerCallbackQuery();
-      return void ctx.reply("✍️ Напиши цель одной командой:\n/goal <что нужно получить, в какой срок>\nПример: /goal увеличить записи на шиномонтаж в 2 раза за месяц", { message_thread_id: thread });
+      return void ctx.reply("✍️ Напиши задачу своими словами: что нужно получить и к какому сроку.", { message_thread_id: thread });
     }
     const acctRes = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: true });
     if (!acctRes.ok) { await ctx.answerCallbackQuery(); return void ctx.reply(acctRes.reason, { message_thread_id: thread }); }
@@ -445,6 +724,23 @@ export function createBot(def: BotDef, token: string): Bot {
         try { await ctx.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(a.html, "utf8"), a.filename), { caption: "📊 Полный визуальный отчёт — открой в браузере", message_thread_id: thread }); } catch (e) { console.error(`[attach] ${(e as Error).message}`); }
       }
     }
+    if (!result.failed) {
+      recordTaskEvent({
+        runId: result.runId,
+        accountId: account.id,
+        userId: uid,
+        chatId: ctx.chat?.id,
+        threadId: tctx.threadId,
+        taskType: "goal",
+        event: "task_delivered",
+        title: "Результат доставлен",
+        meta: { template: templateId },
+      });
+      if (result.runId) {
+        const how = formatHowResult(listTaskEvents(result.runId));
+        if (how) await ctx.reply(how, { message_thread_id: thread, reply_markup: starterKeyboard() });
+      }
+    }
   });
 
   const menu = def.commands
@@ -468,7 +764,16 @@ export function createBot(def: BotDef, token: string): Bot {
   menu.push({ command: "start", description: "Старт" });
   menu.push({ command: "help", description: "Команды" });
   menu.push({ command: "status", description: "Состояние моделей (владелец)" });
-  void bot.api.setMyCommands(menu).catch(() => {});
+  const visibleMenu = def.id === "lead"
+    ? [
+        { command: "start", description: "Задачи: с чего начать" },
+        { command: "goal", description: "Выбрать задачу" },
+        { command: "pult", description: "Пульт: досье и обучение" },
+        { command: "bind", description: "Привязать группу к аккаунту" },
+        { command: "help", description: "Помощь и расширенный режим" },
+      ]
+    : menu;
+  void bot.api.setMyCommands(visibleMenu).catch(() => {});
 
   bot.catch((err: BotError) => {
     const msg = (err.error as Error | undefined)?.message ?? err.message;

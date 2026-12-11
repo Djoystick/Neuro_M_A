@@ -174,6 +174,12 @@ button{font:inherit}
 .tabbar button[aria-selected='true']{color:var(--ink);font-weight:700}
 .tab-icon{display:grid;place-items:center;width:46px;height:27px;border-radius:999px}
 .tabbar button[aria-selected='true'] .tab-icon{background:var(--ink);color:var(--surface)}
+.hero-cta{margin-top:12px;background:#fff;color:#14161a}
+.starter-grid{display:grid;gap:8px}.starter-task{display:flex;align-items:center;gap:11px;width:100%;padding:12px;border:1px solid var(--border);border-radius:14px;background:var(--surface);color:var(--ink);text-align:left;cursor:pointer}.starter-task:active{transform:scale(.99)}
+.task-run{border-top:1px solid var(--rule);padding:10px 0}.task-run:first-of-type{border-top:0}.task-run summary{display:flex;align-items:center;justify-content:space-between;gap:10px;cursor:pointer;list-style:none}.task-run summary::-webkit-details-marker{display:none}.task-run summary b{display:block}.task-run summary small{display:block;color:var(--ink-secondary);font-size:12px;margin-top:2px}
+.task-timeline{list-style:none;margin:10px 0;padding:0;display:grid;gap:7px}.task-timeline li{display:flex;gap:9px;align-items:flex-start;font-size:13px}.task-timeline small{display:block;color:var(--ink-secondary)}
+.task-run .hint a{color:var(--accent);overflow-wrap:anywhere;margin-right:8px}
+.trial-card{background:linear-gradient(135deg,var(--accent-soft),var(--surface) 62%);border-color:color-mix(in srgb,var(--accent) 45%,var(--border))}.trial-card .btn{width:100%}
 @keyframes fadeUp{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
 @keyframes shimmer{from{opacity:.5}to{opacity:.9}}
 @keyframes overlayIn{from{opacity:0}to{opacity:1}}

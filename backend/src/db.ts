@@ -133,6 +133,27 @@ export function getDb(): any {
       thread_id INTEGER,
       created_at INTEGER NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS task_events (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      run_id TEXT NOT NULL,
+      account_id INTEGER,
+      user_id INTEGER,
+      chat_id INTEGER,
+      thread_id INTEGER,
+      task_type TEXT NOT NULL,
+      event TEXT NOT NULL,
+      step TEXT,
+      status TEXT NOT NULL DEFAULT 'ok',
+      title TEXT,
+      summary TEXT,
+      source_url TEXT,
+      meta_json TEXT NOT NULL DEFAULT '{}',
+      duration_ms INTEGER,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_task_events_run ON task_events(run_id, id);
+    CREATE INDEX IF NOT EXISTS idx_task_events_account_time ON task_events(account_id, created_at);
+    CREATE INDEX IF NOT EXISTS idx_task_events_event_time ON task_events(event, created_at);
     CREATE TABLE IF NOT EXISTS entitlements (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       account_id INTEGER NOT NULL,

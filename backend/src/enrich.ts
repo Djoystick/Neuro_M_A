@@ -463,22 +463,21 @@ export async function enrichDossier(input: EnrichInput): Promise<EnrichResult> {
       console.log(`[enrich] chat fail, попытка ${attempt}/3: ${(e as Error).message}`);
       raw = "";
     }
-    console.log(`[enrich] попытка ${attempt}/3: raw len=${raw.length}`);
     if (raw.includes('{')) break;
     if (attempt < 3) await sleep(3000 * attempt);
   }
   if (!raw.includes('{')) {
     console.log('[enrich] research не дал JSON, пробую writing-слот');
-    try { raw = await chat('writing', SYSTEM, context, { maxTokens: 1500, temperature: 0.2 }); console.log(`[enrich] writing: raw len=${raw.length}`); } catch (e) { console.log(`[enrich] writing fail: ${(e as Error).message}`); }
+    try { raw = await chat('writing', SYSTEM, context, { maxTokens: 1500, temperature: 0.2 }); } catch (e) { console.log(`[enrich] writing fail: ${(e as Error).message}`); }
   }
   const cleaned = raw.replace("```json", "").replace("```", "").trim();
   const start = cleaned.indexOf("{");
   const end = cleaned.lastIndexOf("}");
   let parsed: Record<string, unknown> = {};
   if (start >= 0 && end > start) {
-    try { parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>; } catch { console.log("[enrich] raw parse fail:", raw.slice(0, 800)); }
+    try { parsed = JSON.parse(cleaned.slice(start, end + 1)) as Record<string, unknown>; } catch { console.log(`[enrich] raw parse fail: raw len=${raw.length}`); }
   } else {
-    console.log("[enrich] raw no JSON, fallback из фактов:", raw.slice(0, 500));
+    console.log(`[enrich] raw no JSON, fallback из фактов: raw len=${raw.length}`);
   }
   if (!String(parsed.name ?? "") && !String(parsed.business ?? "")) {
     const titleName = (facts?.title || "").split(" - ")[0].replace(/^Туристическая компания /i, "").trim();

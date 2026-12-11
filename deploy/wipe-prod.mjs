@@ -2,7 +2,7 @@ import { DatabaseSync } from 'node:sqlite';
 const dbPath = process.argv[2] || 'data/app.db';
 const db = new DatabaseSync(dbPath);
 db.exec('PRAGMA foreign_keys=OFF');
-const wipe = ['clients','thread_history','usage_log','payments','entitlements','staff_settings','onboarding_sessions','login_tokens','cache','limits','start_switches','reminders'];
+const wipe = ['clients','thread_history','usage_log','task_events','payments','entitlements','staff_settings','onboarding_sessions','login_tokens','cache','limits','start_switches','reminders'];
 const before = {};
 const after = {};
 for (const t of wipe) {

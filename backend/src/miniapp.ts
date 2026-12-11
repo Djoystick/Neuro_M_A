@@ -16,6 +16,7 @@ import { accountTokenUsage, allow, quotaStatus } from "./rate.ts";
 import { getSettings, getStoredSection, updateSettings, resetSettings, getUserSettings, updateUserSettings } from "./settings.ts";
 import { loadModels, sortedEntries } from "./models/resolver.ts";
 import { slotsOverview } from "./llm.ts";
+import { recentTaskRuns, recordTaskEvent } from "./task-events.ts";
 import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
 
 interface TgUser { id: number; first_name?: string; last_name?: string; username?: string }
@@ -454,7 +455,11 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       if (url.pathname === "/api/me/shop/trial" && req.method === "POST") {
         if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не активирует пробный период" });
         const trial = grantTrial(acct.account.id, user.id);
-        if (!trial) return sendJson(res, 400, { error: "invalid", detail: "Пробный период уже использован для этого аккаунта" });
+        if (!trial) {
+          recordTaskEvent({ accountId: acct.account.id, userId: user.id, taskType: "shop", event: "trial_rejected", status: "failed", title: "Пробный период уже использован" });
+          return sendJson(res, 400, { error: "invalid", detail: "Пробный период уже использован для этого аккаунта" });
+        }
+        recordTaskEvent({ accountId: acct.account.id, userId: user.id, taskType: "shop", event: "trial_started", title: "Пробный период активирован", meta: { expires_at: trial.expires_at } });
         const current = getAccountStaff(acct.account.id);
         const toAdd = STAFF_CATALOG.filter((r) => r.tier === "paid" && r.available).map((r) => r.id);
         const enabled = [...current.enabled];
@@ -538,6 +543,9 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       if (url.pathname === "/api/me/activity" && req.method === "GET") {
         const raw = Number(url.searchParams.get("days") ?? 7);
         return sendJson(res, 200, personalActivity(acct.account.id, raw === 30 ? 30 : 7));
+      }
+      if (url.pathname === "/api/me/tasks" && req.method === "GET") {
+        return sendJson(res, 200, { tasks: recentTaskRuns(acct.account.id, 5) });
       }
       if (url.pathname === "/api/me/clients" && req.method === "GET") {
         return sendJson(res, 200, { clients: listClients(acct.account.id).map((c) => serializeClient(c)) });

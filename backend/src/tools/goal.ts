@@ -19,6 +19,7 @@ import { stripInventedUrls } from "../cleanup.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
+import { newRunId, recordTaskEvent } from "../task-events.ts";
 import type { WidgetData } from "../widget.ts";
 
 const MANAGER_SYSTEM = `Ты — менеджер-диспетчер Neuro_M_A — ИИ-команды маркетингового агентства.
@@ -86,7 +87,16 @@ export function buildGoalPrompt(goal: string, client = ""): string {
   return `${client}Цель клиента: ${goal}`;
 }
 
-export async function runGoal(ctx: ThreadContext, goal: string): Promise<CommandResult> {
+export async function runGoal(ctx: ThreadContext, goal: string, opts?: { runId?: string }): Promise<CommandResult> {
+  const runId = opts?.runId ?? newRunId();
+  const eventBase = {
+    runId,
+    accountId: ctx.accountId,
+    userId: ctx.userId,
+    chatId: ctx.chatId,
+    threadId: ctx.threadId,
+    taskType: "goal",
+  };
   if (!goal.trim()) {
     return { text: "Формат: /goal <цель>\nПример: /goal запустить блог для магазина кроссовок, вот конкурент https://example.com" };
   }
@@ -140,6 +150,15 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
     plan = [{ employee: _fallback, arg: goal.slice(0, 120), why: "страховочный план менеджера" }];
   }
 
+  recordTaskEvent({
+    ...eventBase,
+    event: "task_step",
+    step: "plan",
+    title: "Составил план работы",
+    summary: plan.map((p) => p.employee).join(" → "),
+    meta: { steps: plan.map((p) => p.employee), paid_dropped: _paidDropped },
+  });
+
   // 2. Исполнение ПО ЦЕПОЧКЕ: каждый следующий сотрудник получает материалы
   // предыдущих шагов (brief строится на кластерах, а не в вакууме).
   const sections: { label: string; markdown: string }[] = [];
@@ -148,6 +167,16 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
   let digest = "";
   for (const task of plan) {
     const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент", copywriter: "✍️ Копирайтер" }[task.employee] ?? task.employee;
+    const stepStartedAt = Date.now();
+    recordTaskEvent({
+      ...eventBase,
+      event: "task_step",
+      step: task.employee,
+      status: "started",
+      title: label,
+      sourceUrl: extractUrls(task.arg)[0],
+      meta: { arg_chars: task.arg.length },
+    });
     try {
       const taskArg = task.employee === "analyze" && !extractUrls(task.arg).length
         ? getClientSite(ctx) ?? extractUrls(`${goal} ${getClientContext(ctx)}`)[0] ?? task.arg
@@ -158,6 +187,15 @@ export async function runGoal(ctx: ThreadContext, goal: string): Promise<Command
 МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ (используй как основу, не дублируй):
 ${digest}`;
       const res = await executeResult({ ...task, arg: chainedArg }, ctx);
+      recordTaskEvent({
+        ...eventBase,
+        event: "task_step",
+        step: task.employee,
+        title: label,
+        sourceUrl: extractUrls(taskArg)[0],
+        durationMs: Date.now() - stepStartedAt,
+        meta: { result_chars: res.length },
+      });
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
       if (task.employee === "cluster") { clusterMarkdown = res; }
       digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 6000)).slice(-14000);
@@ -170,6 +208,15 @@ ${digest}`;
       if (chatBody.length > chatLimit) trimmed += "\n…";
       chatSections.push(`▫️ ${label}\n${trimmed}`);
     } catch (err) {
+      recordTaskEvent({
+        ...eventBase,
+        event: "task_step",
+        step: task.employee,
+        status: "failed",
+        title: label,
+        summary: (err as Error).message,
+        durationMs: Date.now() - stepStartedAt,
+      });
       sections.push({ label: `${label} — ⚠️ не выполнено`, markdown: (err as Error).message });
       chatSections.push(`▫️ ${label} — ⚠️ ${(err as Error).message}`);
     }

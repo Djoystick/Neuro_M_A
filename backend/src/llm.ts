@@ -103,7 +103,6 @@ async function callOnce(
     const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
     const durationMs = Date.now() - started;
     logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext(), durationMs);
-    console.log(`[llm] ${slot} ${entry.model}: ${(durationMs / 1000).toFixed(1)} с`);
     let text = data.choices?.[0]?.message?.content?.trim();
     if (!text) throw new Error("пустой ответ модели");
     text = stripThinkingPreamble(text);

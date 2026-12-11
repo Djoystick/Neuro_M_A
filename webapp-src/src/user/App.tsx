@@ -17,6 +17,8 @@ interface Emp { id: string; username: string; title: string; does: string; comma
 interface ShopProduct { id: string; title: string; does: string; command: string; price_usd: number; stars?: number; kind: 'employee' | 'team'; }
 interface ShopData { team: ShopProduct; products: ShopProduct[]; free: Array<{ id: string; title: string; does: string; command: string }>; entitlements?: Array<{ kind: string; employee_id: string | null; expires_at: number; status: string }>; trial_available?: boolean; }
 interface QuotaData { plan: string; used_month: number; quota: number; pct: number; warn: boolean; hard_stop: boolean; }
+interface TaskRunStep { step: string | null; title: string; status: string; summary: string | null; source_url: string | null; duration_ms: number | null; }
+interface TaskRun { run_id: string; task_type: string; title: string; status: 'running' | 'completed' | 'delivered' | 'failed'; started_at: number; finished_at: number | null; duration_ms: number | null; sources: string[]; steps: TaskRunStep[]; }
 interface StaffRole { id: string; title: string; does: string; command: string; requires: string[]; conflicts: string[]; chain_cost: { seconds: number; tokens: number }; available: boolean; tier: string; }
 interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 const DOSSIER_LABELS: Record<string, string> = { site: 'сайт', business: 'услуги', region: 'география', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов' };
@@ -116,6 +118,7 @@ export function App(props: { authed: boolean }) {
   const [toast, setToast] = useState('');
   const [showGoal, setShowGoal] = useState(false);
   const [activity, setActivity] = useState<PersonalActivity | null>(null);
+  const [tasks, setTasks] = useState<TaskRun[]>([]);
   const load = useCallback(async () => {
     try {
       const d = await getJson('/api/me/dashboard') as UserDash;
@@ -131,6 +134,7 @@ export function App(props: { authed: boolean }) {
       try { setAccountInfo(await getJson('/api/me/account') as { account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> }); } catch { setAccountInfo(null); }
       try { const st = await getJson('/api/me/staff') as StaffData; setStaff(st); setStaffEnabled(st.settings.enabled); setStaffPreset(st.settings.preset_id); } catch { setStaff(null); }
       try { setActivity(await getJson('/api/me/activity?days=7') as PersonalActivity); } catch { setActivity(null); }
+      try { const t = await getJson('/api/me/tasks') as { tasks: TaskRun[] }; setTasks(t.tasks); } catch { setTasks([]); }
     } catch (err) {
       setToast((err as Error).message);
     }
@@ -154,6 +158,7 @@ export function App(props: { authed: boolean }) {
   })();
   const visibleClients = clientGroups.filter(({ client: c }) => (c.name + ' ' + c.business + ' ' + c.region).toLowerCase().includes(clientQuery.toLowerCase()));
   const onboardDone = [clients.length > 0, clients.some((c) => c.business && c.business !== c.name), used > 0].filter(Boolean).length;
+  const readyClient = clients.find((c) => c.business?.trim() && !['мой первый клиент', 'новый клиент', 'клиент'].includes(c.name.trim().toLowerCase()));
   const saveSettings = async () => {
     if (!settings || saving) return;
     setSaving(true);
@@ -256,13 +261,45 @@ export function App(props: { authed: boolean }) {
               <div className='hero-row'>
                 <div>
                   <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
-                  <p className='hint'>Что нужно сделать? Выбери действие — штат сделает остальное.</p>
+                  <p className='hint'>{readyClient ? 'Досье готово: ' + readyClient.name + '. Выбери задачу ниже или напиши Тимлиду своими словами.' : 'Сначала досье бизнеса: пришли Тимлиду ссылку на сайт или «Название, Город» — он соберёт досье сам.'}</p>
                   <p className='hero-status'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
-                {quota ? <div className='intro-card'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : quota.plan === 'trial' ? 'Пробный период' : 'Бесплатный'}</b><small>{quota.used_month.toLocaleString('ru-RU')} из {quota.quota.toLocaleString('ru-RU')} токенов за месяц</small><div className='progress-track'><span style={{ width: Math.min(100, Math.round(quota.pct * 100)) + '%' }} /></div>{quota.warn ? <small>{quota.hard_stop ? 'Квота исчерпана' : 'Квота почти исчерпана'}</small> : null}</div> : null}
+                  <button className='btn hero-cta' onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>{readyClient ? 'Открыть Тимлида' : 'Собрать досье у Тимлида'}</button>
                 </div>
                 <UsageRing used={used} limit={limit} />
               </div>
               <div className='progress-track'><span style={{ width: (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0) + '%' }} /></div>
+            </section>
+            <section className='panel starter-panel'>
+              <div className='panel-head'><b>Что делаем?</b><span>откроется Тимлид</span></div>
+              <div className='starter-grid'>
+                {[
+                  { icon: 'search' as IconName, title: 'Разобрать конкурента', hint: 'один сайт: что работает и что перенять' },
+                  { icon: 'trend' as IconName, title: 'Больше звонков и заявок', hint: 'план роста обращений с сайта' },
+                  { icon: 'message' as IconName, title: 'Контент на 2 недели', hint: 'план и готовые посты под площадки' },
+                  { icon: 'pen' as IconName, title: 'Своя задача', hint: 'напиши обычными словами, без команд' },
+                ].map((t) => (
+                  <button className='starter-task' key={t.title} onClick={() => openTelegram('https://t.me/NeuroMarketLeadBot')}>
+                    <span className='action-icon'><Icon name={t.icon} /></span>
+                    <span className='action-copy'><b>{t.title}</b><small>{t.hint}</small></span>
+                    <span className='chev'><Icon name='chevron' size={18} /></span>
+                  </button>
+                ))}
+              </div>
+            </section>
+            <section className='panel'>
+              <div className='panel-head'><b>Последние задачи</b><span>как получен результат</span></div>
+              {tasks.length ? tasks.map((t) => (
+                <details className='task-run' key={t.run_id}>
+                  <summary>
+                    <span><b>{t.title}</b><small>{new Date(t.started_at).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}{t.duration_ms ? ' · ' + Math.max(1, Math.round(t.duration_ms / 1000)) + ' с' : ''}</small></span>
+                    <span className={'status-pill' + (t.status === 'delivered' || t.status === 'completed' ? ' on' : '')}>{t.status === 'delivered' ? '✓ Готово' : t.status === 'completed' ? '✓ Собрано' : t.status === 'failed' ? '⚠ Не получилось' : '● В работе'}</span>
+                  </summary>
+                  <ol className='task-timeline'>
+                    {t.steps.length ? t.steps.map((s, i) => <li key={i}><span>{s.status === 'failed' ? '⚠' : s.status === 'started' ? '●' : '✓'}</span><span>{s.title}{s.summary ? <small>{s.summary}</small> : null}</span></li>) : <li><span>●</span><span>Шаги появятся по мере работы</span></li>}
+                  </ol>
+                  {t.sources.length ? <p className='hint'>Источники: {t.sources.map((s) => <a key={s} href={s} target='_blank' rel='noreferrer'>{s}</a>)}</p> : null}
+                </details>
+              )) : <p className='hint'>Пока пусто. После первой задачи здесь будет видно план, шаги, источники и время — без магии «задача → ответ».</p>}
             </section>
             <div className='stats-row'>
               <div className='stat-card'><span className='stat-num'>{activity ? activity.total_messages : '—'}</span><span className='stat-label'>команд за 7 дней</span></div>
@@ -282,15 +319,15 @@ export function App(props: { authed: boolean }) {
                 <span className='live-dot' aria-hidden='true' />
               </button>
             ) : null}
-            {showGoal ? <div className='goal-card'><b>Напиши Тимлиду в теме клиента:</b><code>/goal увеличить заявки с сайта</code><button className='btn' onClick={() => void copy('/goal увеличить заявки с сайта')}>Скопировать пример</button><p className='hint'>Тимлид разложит цель на задачи и вернётся с результатом.</p></div> : null}
+            {showGoal ? <div className='goal-card'><b>Напиши Тимлиду своими словами:</b><code>нужно больше заявок с сайта за 2 месяца</code><button className='btn' onClick={() => void copy('нужно больше заявок с сайта за 2 месяца')}>Скопировать пример</button><p className='hint'>Тимлид покажет, как понял задачу, и начнёт после твоего «Делать».</p></div> : null}
             {onboardDone < 3 ? (
               <div className='onboard'>
                 <div className='onboard-head'><b>Старт со штатом</b><span>{onboardDone} из 3</span></div>
                 <div className='progress-track'><span style={{ width: (onboardDone / 3) * 100 + '%' }} /></div>
                 <div className='steps'>
-                  <div className={'step' + (clients.length > 0 ? ' done' : '')}><span className='step-num'>{clients.length > 0 ? <Icon name='check' size={15} /> : '1'}</span><span><b>Создай тему в группе</b><small>Одна тема — один клиент.</small></span></div>
-                  <div className={'step' + (clients.some((c) => c.business && c.business !== c.name) ? ' done' : '')}><span className='step-num'>{clients.some((c) => c.business && c.business !== c.name) ? <Icon name='check' size={15} /> : '2'}</span><span><b>Напиши /client</b><small>Три коротких вопроса — или одной строкой: /client Название — услуги.</small></span></div>
-                  <div className={'step' + (used > 0 ? ' done' : '')}><span className='step-num'>{used > 0 ? <Icon name='check' size={15} /> : '3'}</span><span><b>Поставь цель</b><small>Штат начнёт работу сразу.</small></span></div>
+                  <div className={'step' + (clients.length > 0 ? ' done' : '')}><span className='step-num'>{clients.length > 0 ? <Icon name='check' size={15} /> : '1'}</span><span><b>Пришли сайт бизнеса Тимлиду</b><small>Или «Название, Город» — досье соберётся само.</small></span></div>
+                  <div className={'step' + (readyClient ? ' done' : '')}><span className='step-num'>{readyClient ? <Icon name='check' size={15} /> : '2'}</span><span><b>Проверь досье</b><small>Уверенное подтвердится само, спорное попросит «Верно».</small></span></div>
+                  <div className={'step' + (used > 0 ? ' done' : '')}><span className='step-num'>{used > 0 ? <Icon name='check' size={15} /> : '3'}</span><span><b>Выбери первую задачу</b><small>Конкурент, звонки или контент — результат с объяснением шагов.</small></span></div>
                 </div>
               </div>
             ) : <div className='intro-card'><b>Штат в работе.</b><p className='hint'>Новые цели — кнопкой выше, сотрудники и клиенты — внизу экрана.</p></div>}
@@ -334,11 +371,12 @@ export function App(props: { authed: boolean }) {
         {tab === 'shop' ? (
           <div>
             <h2>Магазин</h2>
-            <p className='hint'>Сотрудники по подписке на месяц. Подробности — по кнопке «?».</p>
-            {shop?.trial_available ? <button className='btn add-client' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Попробовать бесплатно 7 дней'}</button> : null}
-            {quota ? <div className='panel'><div className='panel-head'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : quota.plan === 'trial' ? 'Пробный период' : 'Бесплатный'}</b><span>{quota.used_month.toLocaleString('ru-RU')} / {quota.quota.toLocaleString('ru-RU')} токенов</span></div><div className='progress-track'><span style={{ width: Math.min(100, Math.round(quota.pct * 100)) + '%' }} /></div>{quota.warn ? <small>{quota.hard_stop ? 'Квота исчерпана' : 'Квота почти исчерпана'}</small> : null}</div> : null}
+            <p className='hint'>Сначала — что даст покупка для твоей задачи, потом цена. Пробный период — бесплатно 7 дней, оплата только после него.</p>
+            {shop?.trial_available ? <div className='panel trial-card'><b>Попробовать бесплатно 7 дней</b><p className='hint'>Все платные сотрудники сразу: готовые тексты, кластеры ключей и контент-план. Без оплаты сейчас — решишь после первой задачи.</p><button className='btn' disabled={trialBusy} onClick={() => void activateTrial()}>{trialBusy ? 'Включаю…' : 'Включить пробный период'}</button></div> : null}
+            {quota && quota.plan !== 'free' ? <div className='panel'><div className='panel-head'><b>Тариф: {quota.plan === 'team' ? 'Команда' : quota.plan === 'start' ? 'Старт' : 'Пробный период'}</b><span>{quota.warn ? 'Лимит почти исчерпан' : 'Активен'}</span></div></div> : null}
             {(() => { const current = shop?.entitlements?.find((en) => en.kind === 'employee' && en.status === 'active')?.employee_id ?? null; if (!current || !shop) return null; const others = shop.products.filter((p) => p.id !== current); if (!others.length) return null; return <div className='panel'><b>«Старт»: сейчас {shop.products.find((p) => p.id === current)?.title ?? current}</b><p className='hint'>Бесплатная смена сотрудника — 1 раз в 30 дней.</p>{others.map((p) => <button key={p.id} className='btn ghost small' disabled={switchBusy === p.id} onClick={() => void switchStart(p.id)}>{switchBusy === p.id ? 'Меняю…' : 'Сменить на ' + p.title}</button>)}</div>; })()}
             {shop?.entitlements?.length ? <div className='panel'><b>Мои подписки</b>{shop.entitlements.map((en, i) => <p className='hint' key={i}>{en.kind === 'team' ? 'Команда' : en.employee_id} — до {new Date(en.expires_at).toLocaleDateString('ru-RU')}</p>)}</div> : null}
+            <div className='panel'><b>Что откроется для задач</b><p className='hint'>Разобрать конкурента — Кластеризатор: структура страниц по ключам. Больше звонков — Копирайтер: готовый текст страницы. Контент на 2 недели — SMM-контент и Копирайтер: план и посты.</p></div>
             <div className='chip-row'>
               <button className={'chip' + (shopFilter === 'all' ? ' active' : '')} onClick={() => setShopFilter('all')}>Все</button>
               <button className={'chip' + (shopFilter === 'team' ? ' active' : '')} onClick={() => setShopFilter('team')}>Команда $49</button>

@@ -9,6 +9,7 @@ import { runClient } from "./tools/client.ts";
 import { runSmm } from "./tools/smm.ts";
 import { runWrite } from "./tools/write.ts";
 import { withUsageContext } from "./llm.ts";
+import { newRunId, recordTaskEvent } from "./task-events.ts";
 import type { ThreadContext } from "./context.ts";
 
 import type { WidgetData } from "./widget.ts";
@@ -22,11 +23,13 @@ export interface CommandResult {
   text: string;
   attachments?: Attachment[];
   report?: WidgetData; // структурированные данные — в личке бот покажет их виджетом
+  runId?: string;
+  failed?: boolean;
 }
 
 export interface CommandDef {
   slot: string;
-  run: (ctx: ThreadContext, arg: string, opts?: { skipPasses?: boolean }) => Promise<string | CommandResult>;
+  run: (ctx: ThreadContext, arg: string, opts?: { skipPasses?: boolean; runId?: string }) => Promise<string | CommandResult>;
   help: string;
   progress?: string; // если задано — бот сразу пишет «в работе», пока считает
 }
@@ -81,20 +84,71 @@ export const COMMANDS: Record<string, CommandDef> = {
   },
 };
 
-export async function execute(command: string, ctx: ThreadContext, arg: string): Promise<CommandResult> {
+const COMMAND_TITLES: Record<string, string> = {
+  brief: "Готовлю ТЗ копирайтеру",
+  analyze: "Разбираю конкурента",
+  cluster: "Группирую ключевые запросы",
+  smm: "Готовлю контент-план и посты",
+  copywriter: "Пишу текст страницы",
+  write: "Пишу текст страницы",
+  goal: "Выполняю цель командой сотрудников",
+  client: "Создаю черновик досье",
+};
+
+export async function execute(command: string, ctx: ThreadContext, arg: string, opts?: { runId?: string }): Promise<CommandResult> {
   const cmd = COMMANDS[command];
   if (!cmd) {
-    return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /smm, /write, /goal, /help, /status" };
+    return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /smm, /write, /goal, /help, /status", failed: true };
   }
+  const runId = opts?.runId ?? newRunId();
+  const startedAt = Date.now();
+  const base = {
+    runId,
+    accountId: ctx.accountId,
+    userId: ctx.userId,
+    chatId: ctx.chatId,
+    threadId: ctx.threadId,
+    taskType: command,
+  };
+  recordTaskEvent({
+    ...base,
+    event: "task_started",
+    status: "started",
+    title: COMMAND_TITLES[command] ?? "Выполняю задачу",
+    sourceUrl: arg.match(/https?:\/\/[^\s]+/i)?.[0],
+    meta: { arg_chars: arg.length },
+  });
   try {
-    const t0 = Date.now();
     const out = await withUsageContext(
       { userId: ctx.userId, accountId: ctx.accountId, chatId: ctx.chatId, threadId: ctx.threadId },
-      () => cmd.run(ctx, arg),
+      () => cmd.run(ctx, arg, { runId }),
     );
-    console.log(`[cmd] /${command} a${ctx.accountId}: ${Math.round((Date.now() - t0) / 1000)} с`);
-    return typeof out === "string" ? { text: out } : out;
+    const durationMs = Date.now() - startedAt;
+    console.log(`[cmd] /${command} a${ctx.accountId}: ${Math.round(durationMs / 1000)} с`);
+    const result = typeof out === "string" ? { text: out } : out;
+    const failed = result.failed ?? /^(⚠️|🛑|🏦|Лимит)/.test(result.text.trimStart());
+    recordTaskEvent({
+      ...base,
+      event: failed ? "task_failed" : "task_completed",
+      status: failed ? "failed" : "ok",
+      title: failed ? "Задача не выполнена" : "Результат готов",
+      durationMs,
+      meta: {
+        result_chars: result.text.length,
+        attachments: result.attachments?.length ?? 0,
+        report: Boolean(result.report),
+      },
+    });
+    return { ...result, runId, failed };
   } catch (err) {
-    return { text: `⚠️ Ошибка: ${(err as Error).message}\nЕсли повторяется — проверь /status.` };
+    recordTaskEvent({
+      ...base,
+      event: "task_failed",
+      status: "failed",
+      title: "Задача не выполнена",
+      summary: (err as Error).message,
+      durationMs: Date.now() - startedAt,
+    });
+    return { text: `⚠️ Ошибка: ${(err as Error).message}\nЕсли повторяется — проверь /status.`, runId, failed: true };
   }
 }

@@ -1,8 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { interpolate, sortedEntries } from "../src/models/resolver.ts";
+import { rmSync } from "node:fs";
 import type { ModelsConfig } from "../src/types.ts";
-import { buildBriefPrompt } from "../src/tools/brief.ts";
+
+// Dynamic imports below are intentional: APP_DB_PATH must be set before db.ts loads,
+// otherwise rate tests write t:* and user:987654321 into data/app.db.
+const TEST_DB = "data/test-resolver.db";
+for (const suffix of ["", "-journal", "-wal", "-shm"]) rmSync(TEST_DB + suffix, { force: true });
+process.env.APP_DB_PATH = TEST_DB;
+
+const { interpolate, sortedEntries } = await import("../src/models/resolver.ts");
+const { buildBriefPrompt } = await import("../src/tools/brief.ts");
 
 test("interpolate: подставляет переменную окружения", () => {
   process.env.TEST_MODEL = "my-model";
@@ -39,7 +47,7 @@ test("brief prompt: содержит тему и контекст", () => {
   assert.ok(p.includes("клиент: привет"));
 });
 
-import { parsePlan } from "../src/tools/goal.ts";
+const { parsePlan } = await import("../src/tools/goal.ts");
 
 test("parsePlan: корректный JSON-план", () => {
   const p = parsePlan('[{"employee":"brief","arg":"кроссовки","why":"нужен ТЗ"}]');
@@ -69,7 +77,7 @@ test("parsePlan: пустой массив → пустой план (срабо
   assert.equal(parsePlan("[]").length, 0);
 });
 
-import { stripThinkingPreamble } from "../src/llm.ts";
+const { stripThinkingPreamble } = await import("../src/llm.ts");
 
 test("stripThinkingPreamble: режет англо-черновик до # заголовка", () => {
   const dirty = "We need answer in Russian. Let's do it.\n\n# ТЗ для копирайтера\n\n## Цель\nЗаявки.";
@@ -88,9 +96,9 @@ test("stripThinkingPreamble: чистый русский текст не тро�
   assert.equal(stripThinkingPreamble(pure), pure);
 });
 
-import { canUse, canUsePaidEmployee } from "../src/access.ts";
-import { runWrite } from "../src/tools/write.ts";
-import { allowUser, allowGlobalBudget, allow } from "../src/rate.ts";
+const { canUse, canUsePaidEmployee } = await import("../src/access.ts");
+const { runWrite } = await import("../src/tools/write.ts");
+const { allowUser, allowGlobalBudget, allow } = await import("../src/rate.ts");
 
 test("access: allowlist пропускает разрешённый чат и админа, чужих блокирует", () => {
   const a = canUse(-1006060760534, 111);
@@ -129,7 +137,7 @@ test("rate: пользовательский и глобальный гейты 
   assert.equal(typeof g.ok, "boolean");
 });
 
-import { parseClientInput } from "../src/tools/client.ts";
+const { parseClientInput } = await import("../src/tools/client.ts");
 
 test("parseClientInput: полный набор полей", () => {
   const d = parseClientInput("Клиент: Чек-Горит\nБизнес: выездной автоэлектрик\nГеография: Алчевск\nТон: деловой");
