@@ -10,6 +10,7 @@ import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
+import { summarizeContentPlanMarkdown } from "../content-plan.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -39,15 +40,39 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(checked)), prompt), prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
+  /** Результат SMM — отдельные рабочие блоки, а не одна безликая секция со всем markdown. */
+  function splitSmmSections(t: string): { label: string; markdown: string }[] {
+    const parts = t.split(/\n(?=#{2,4}\s+)/).map((p) => p.trim()).filter(Boolean);
+    let plan = ""; let posts = ""; let confirm = ""; const rest: string[] = [];
+    for (const part of parts) {
+      const head = part.split("\n", 1)[0].toLowerCase();
+      if (!plan && (/контент-план/.test(head) || /дата\s*\|\s*площадка/i.test(part))) plan = part;
+      else if (!posts && /готовые посты|посты/.test(head)) posts = part;
+      else if (!confirm && /подтвердить/.test(head)) confirm = part;
+      else rest.push(part);
+    }
+    if (!plan) return [{ label: "Контент-план и посты", markdown: t }];
+    const sections = [{ label: "Календарь публикаций", markdown: plan }];
+    const postsMarkdown = [posts, ...rest].filter(Boolean).join("\n\n");
+    if (postsMarkdown) sections.push({ label: "Готовые посты", markdown: postsMarkdown });
+    if (confirm) sections.push({ label: "Что подтвердить перед публикацией", markdown: confirm });
+    return sections;
+  }
+  const summary = summarizeContentPlanMarkdown(text);
+  const smmTitle = `Контент-план${dossier?.name ? ` — ${dossier.name}` : ""}`;
   const report = buildReport({
-    title: `SMM: ${arg.slice(0, 80) || "контент-план"}`,
-    subtitle: "SMM-контент · Neuro_M_A — проверьте и отредактируйте перед публикацией",
-    sections: [{ label: "Контент-план и посты", markdown: text }],
+    title: smmTitle,
+    subtitle: "SMM-контент · календарь публикаций, готовые посты и подтверждения перед публикацией",
+    sections: splitSmmSections(text),
   });
   const widgetData: WidgetData = {
-    title: `SMM: ${(arg || "контент-план").slice(0, 90)}`,
+    kind: "content-plan",
+    title: smmTitle,
     subtitle: "SMM-контент · Neuro_M_A",
-    sections: [{ label: "Контент-план и посты", text: text.slice(0, 1200) }],
+    sections: [{ label: "Календарь публикаций", text: summary ?? text.slice(0, 1200) }],
   };
-  return { text, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData };
+  const chatText = summary
+    ? `${summary}\n\n📎 В файле: календарь по неделям, готовые посты и список подтверждений.`
+    : text;
+  return { text: chatText, fullText: text, noPreview: !!summary, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData };
 }

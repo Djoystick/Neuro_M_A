@@ -266,10 +266,11 @@ export function createBot(def: BotDef, token: string): Bot {
     });
   }
 
-  async function deliverText(ctx: Context, thread: number | undefined, raw: string, uid?: number, attachments?: CommandResult["attachments"]): Promise<void> {
+  async function deliverText(ctx: Context, thread: number | undefined, raw: string, uid?: number, attachments?: CommandResult["attachments"], noPreview = false, fullText?: string): Promise<void> {
     const settings = uid ? getUserSettings(uid) : undefined;
-    const canPreview = !!settings && settings.result_detail === "short" && settings.report_file && !!attachments?.length;
-    const preview = canPreview ? previewMarkdown(raw) : { text: raw, truncated: false };
+    const effective = fullText && !(settings?.result_detail === "short" && settings.report_file) ? fullText : raw;
+    const canPreview = !noPreview && !!settings && settings.result_detail === "short" && settings.report_file && !!attachments?.length;
+    const preview = canPreview ? previewMarkdown(effective) : { text: effective, truncated: false };
     const text = preview.truncated ? `${preview.text}\n\nПолная версия — в файле ниже.` : preview.text;
     for (const chunk of splitText(text)) {
       try {
@@ -323,7 +324,7 @@ export function createBot(def: BotDef, token: string): Bot {
     if (statusMsg && ctx.chat) {
       await ctx.api.editMessageText(ctx.chat.id, statusMsg.message_id, result.failed ? `⚠ ${task.title} — не получилось` : `✓ ${task.title} — готово`).catch(() => {});
     }
-    await deliverText(ctx, thread, result.text, uid, result.attachments);
+    await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
     await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {
       recordTaskEvent({
@@ -656,7 +657,7 @@ export function createBot(def: BotDef, token: string): Bot {
 
     const outputSettings = getUserSettings(uid);
     let richSent = false;
-    if (result.report && outputSettings.result_detail === "short" && outputSettings.report_file) {
+    if (result.report && result.report.kind !== "content-plan" && outputSettings.result_detail === "short" && outputSettings.report_file) {
       const blocks: RichBlocks = [{ type: "heading", size: 2, text: result.report.title }];
       if (result.report.plan?.length) {
         blocks.push({ type: "paragraph", text: `План: ${result.report.plan.join(" → ")}` });
@@ -678,7 +679,7 @@ export function createBot(def: BotDef, token: string): Bot {
       await replyInThread(ctx, short);
       await sendAttachments(ctx, result.attachments, undefined, uid);
     } else {
-      await deliverText(ctx, ctx.message?.message_thread_id, result.text, uid, result.attachments);
+      await deliverText(ctx, ctx.message?.message_thread_id, result.text, uid, result.attachments, result.noPreview, result.fullText);
       await sendAttachments(ctx, result.attachments, undefined, uid);
     }
     if (!result.failed) {
@@ -881,7 +882,7 @@ export function createBot(def: BotDef, token: string): Bot {
     await ctx.reply(COMMANDS.goal.progress!, { message_thread_id: thread });
     console.log(`[run:${def.username}] /goal шаблон ${templateId} a${account.id}: "${goalText.slice(0, 60)}"`);
     const result = await execute("goal", tctx, goalText);
-    await deliverText(ctx, thread, result.text, uid, result.attachments);
+    await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
     await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {
       recordTaskEvent({

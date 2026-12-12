@@ -21,6 +21,8 @@ export interface Attachment {
 
 export interface CommandResult {
   text: string;
+  fullText?: string;
+  noPreview?: boolean;
   attachments?: Attachment[];
   report?: WidgetData; // структурированные данные — в личке бот покажет их виджетом
   runId?: string;

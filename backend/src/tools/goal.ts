@@ -12,6 +12,7 @@ function goalLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.goal_per_day);
 }
 import { buildReport, intentStatsFromTable } from "../format.ts";
+import { summarizeContentPlanMarkdown } from "../content-plan.ts";
 import { getClientContext, getClientSite, getClientByKey } from "../clients.ts";
 import { getAccountStaff, getClientStaff, validatePlan, staffPreset, staffRole, applyPresetChain } from "../staff.ts";
 import { getThread, type ThreadContext } from "../context.ts";
@@ -201,7 +202,10 @@ ${digest}`;
       digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 6000)).slice(-14000);
       // В чат — только сам анализ: шапка «Что видно» (Title/H1/Description) уже цитируется в резюме
       // и съедала лимит строк сводки, обрывая разбор на «Что работает:». Полный текст остаётся в HTML-отчёте.
-      const chatBody = task.employee === "analyze" ? (res.split("**Анализ:**")[1] ?? res).trim() : res;
+      // SMM в чат — редакционная сводка по неделям, не сплющенная таблица «дата — площадка — …».
+      const chatBody = task.employee === "smm"
+        ? (summarizeContentPlanMarkdown(res) ?? res)
+        : task.employee === "analyze" ? (res.split("**Анализ:**")[1] ?? res).trim() : res;
       const chatLimit = task.employee === "smm" ? 6000 : task.employee === "analyze" ? 1600 : 3500;
       let trimmed = chatBody.length > chatLimit ? chatBody.slice(0, chatLimit) : chatBody;
       trimmed = trimmed.replace(/\n#{0,3}\s*Что подтвердить у клиента\s*$/i, "").replace(/\n#{0,3}\s*Что подтвердить у клиента\s*\n\s*$/i, "");

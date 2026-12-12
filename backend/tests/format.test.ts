@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildReport, mdToHtml, mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "../src/format.ts";
+import { summarizeContentPlanMarkdown } from "../src/content-plan.ts";
 
 test("telegram html: заголовки, ссылки, списки и цитаты без сырого markdown", () => {
   const html = mdToTelegramHtml("# План\n\n**Важно:** [сайт](https://example.com) и `код`\n\n- первый\n- [ ] проверить\n\n> цитата");
@@ -30,21 +31,55 @@ test("plain fallback: markdown не уходит пользователю сыр
   assert.equal(text, "Итог\n\nГотово: отчёт (https://example.com)");
 });
 
-test("html report: dashboard, ссылки и человеческие подтверждения", () => {
+test("html report: редакционный документ, ссылки и человеческие подтверждения", () => {
   const html = buildReport({
     title: "Разбор <сайта>",
     plan: ["SEO-аналитик", "Брифёр"],
     sections: [{ label: "Итог", markdown: "**Готово:** [сайт](https://example.com). Цена — [подтвердить у клиента]." }],
     stats: [{ label: "Коммерческий", value: 3 }],
   });
-  assert.ok(html.includes('class="layout"'));
-  assert.ok(html.includes('class="sidebar"'));
-  assert.ok(html.includes('class="kpis"'));
+  assert.ok(html.includes('class="eyebrow"'));
+  assert.ok(!html.includes('class="kpis"'));
+  assert.ok(!html.includes('class="sidebar"'));
   assert.ok(html.includes("Разбор &lt;сайта&gt;"));
   assert.ok(html.includes('<a href="https://example.com"'));
   assert.ok(html.includes("⚠ подтвердить у клиента"));
   assert.ok(!html.includes("[подтвердить"));
   assert.ok(mdToHtml("> цитата").includes("<blockquote>цитата</blockquote>"));
+});
+
+const CONTENT_PLAN = [
+  "### Контент-план на 2 недели",
+  "| Дата | Площадка | Рубрика | Тема | Формат | CTA |",
+  "|---|---|---|---|---|---|",
+  "| Неделя 1, Пн | Telegram | Обучающее | Стартер щёлкает, но не крутит: чек-лист проверки | Чек-лист | Позвонить: +7 (959) 299-31-30 |",
+  "| Неделя 1, Ср | ВКонтакте | Разборы ошибок | 3 ошибки при прикуривании | Разбор ошибки | Написать в личные сообщения vk.com/chekgorit |",
+  "| Неделя 2, Пт | ВКонтакте | Кейсы | Реальный случай ремонта проводки [подтвердить: нужен реальный кейс] | Кейс | Написать в личные сообщения vk.com/chekgorit |",
+].join("\n");
+
+test("content plan: Telegram-сводка по неделям без сплющенной таблицы и повтора телефона", () => {
+  const summary = summarizeContentPlanMarkdown(CONTENT_PLAN)!;
+  assert.ok(summary.includes("Контент-план на 2 недели"));
+  assert.ok(summary.includes("**Неделя 1**"));
+  assert.ok(summary.includes("**Пн · Telegram · Обучающее**"));
+  assert.ok(summary.includes("CTA: Позвонить"));
+  assert.ok(!summary.includes("Дата · Площадка"));
+  assert.ok(!summary.includes("299-31-30"));
+  assert.ok(summary.includes("нужен реальный кейс"));
+  const html = mdToTelegramHtml(CONTENT_PLAN);
+  assert.ok(html.includes("<b>Пн · Telegram · Обучающее</b>"));
+  assert.ok(!html.includes("Дата · Площадка"));
+});
+
+test("content plan: HTML — календарь карточками, полный CTA и предупреждение", () => {
+  const html = buildReport({ title: "Контент-план", sections: [{ label: "Календарь публикаций", markdown: CONTENT_PLAN }] });
+  assert.ok(html.includes('class="content-calendar"'));
+  assert.ok(html.includes('class="post-card" data-platform="telegram"'));
+  assert.ok(html.includes('class="post-card" data-platform="vk"'));
+  assert.ok(html.includes("Неделя 2"));
+  assert.ok(html.includes("+7 (959) 299-31-30"));
+  assert.ok(html.includes("Подтвердить: нужен реальный кейс"));
+  assert.ok(!html.includes("<table>"));
 });
 
 test("split: длинный ответ режется по блокам и не разрывает таблицу", () => {

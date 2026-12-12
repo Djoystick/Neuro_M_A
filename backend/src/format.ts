@@ -1,6 +1,7 @@
 // Форматирование вывода: Markdown от LLM → безопасный HTML для Telegram
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
 import { APP_VERSION, BUILD_COMMIT } from "./version.ts";
+import { renderContentPlanHtml, renderContentPlanTelegram, replaceContentPlanTableWithSummary } from "./content-plan.ts";
 
 const escHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -52,6 +53,11 @@ export function mdToTelegramHtml(md: string): string {
         i++;
       }
       i--;
+      const contentPlan = renderContentPlanTelegram(rows);
+      if (contentPlan) {
+        out.push(...contentPlan.split("\n").map((l) => (l.trim() ? inlineTelegram(l) : "")));
+        continue;
+      }
       rows.forEach((cells, r) => {
         const clean = cells.filter(Boolean);
         if (!clean.length) return;
@@ -85,7 +91,7 @@ export function mdToTelegramHtml(md: string): string {
 
 /** Чистый текст для fallback-отправки: без сырого Markdown, если Telegram отклонил HTML. */
 export function mdToPlainText(md: string): string {
-  return md
+  return replaceContentPlanTableWithSummary(md)
     .replace(/```[A-Za-z0-9_+-]*\n?/g, "")
     .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, "$1 ($2)")
     .replace(/^#{1,6}\s+/gm, "")
@@ -93,6 +99,7 @@ export function mdToPlainText(md: string): string {
     .replace(/\*\*([^*]+)\*\*/g, "$1")
     .replace(/__([^_]+)__/g, "$1")
     .replace(/~~([^~]+)~~/g, "$1")
+    .replace(/(^|[^\w])_([^_\n]+)_(?![\w])/g, "$1$2")
     .replace(/`([^`]+)`/g, "$1")
     .split("\n")
     .filter((line) => !isTableSep(line))
@@ -175,6 +182,8 @@ export function mdToHtml(md: string): string {
   const flushList = () => { if (inList) { out.push("</ul>"); inList = false; } };
   const flushTable = () => {
     if (tableBuf.length === 0) return;
+    const contentPlan = renderContentPlanHtml(tableBuf);
+    if (contentPlan) { out.push(contentPlan); tableBuf = []; return; }
     const [head, ...rows] = tableBuf;
     out.push("<table><thead><tr>" + head.map((c) => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>");
     for (const r of rows) out.push("<tr>" + r.map((c) => `<td>${inline(c)}</td>`).join("") + "</tr>");
@@ -255,106 +264,45 @@ export function buildReport(opts: {
   footer?: string;
 }): string {
   const chips = (opts.plan ?? []).map((p) => `<span class="chip">${escHtml(p)}</span>`).join("<span class='arr'>→</span>");
-  const allMarkdown = opts.sections.map((s) => s.markdown).join("\n");
-  const confirmCount = (allMarkdown.match(/\[подтвердить/gi) ?? []).length;
-  const statsTotal = (opts.stats ?? []).reduce((sum, s) => sum + s.value, 0);
-  const kpis = [
-    { label: "Разделов", value: String(opts.sections.length), hint: "можно свернуть и искать по тексту" },
-    { label: "Шагов плана", value: String(opts.plan?.length ?? 0), hint: opts.plan?.length ? opts.plan.join(" → ") : "один исполнитель" },
-    { label: "К подтверждению", value: String(confirmCount), hint: confirmCount ? "цифры и факты без источника" : "все ключевые факты с опорой" },
-    { label: opts.stats?.length ? "Всего в распределении" : "Объём", value: opts.stats?.length ? String(statsTotal) : `${Math.max(1, Math.round(allMarkdown.length / 1000))} тыс. симв.`, hint: opts.stats?.length ? opts.stats.map((s) => `${s.label}: ${s.value}`).join(" · ") : "полная версия — ниже" },
-  ];
-  const kpiHtml = `<div class="kpis">${kpis.map((k) => `<div class="kpi"><span>${escHtml(k.label)}</span><strong>${escHtml(k.value)}</strong><small>${escHtml(k.hint)}</small></div>`).join("")}</div>`;
-  const sidebarHtml = `<aside class="sidebar"><div class="brand">Neuro_M_A</div><nav class="toc"><span class="toc-title">Содержание</span>${opts.stats?.length ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav><p class="side-note">Проверь пункты «⚠ подтвердить» перед отправкой клиенту.</p></aside>`;
-  const toolbarHtml = `<div class="toolbar"><input id="q" type="search" placeholder="Поиск по отчёту…"><button id="themeBtn" type="button">Светлая тема</button><button id="toggleBtn" type="button">Свернуть всё</button><button id="copyBtn" type="button">Копировать текст</button><button type="button" onclick="window.print()">Печать / PDF</button><span id="checkProgress" class="progress"></span></div>`;
+  const tocHtml = opts.sections.length > 1 || opts.stats?.length
+    ? `<nav class="toc">${opts.stats?.length ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
+    : "";
   const sectionsHtml = opts.sections
-    .map((s, i) => `<details class="card" id="sec-${i}"${i === 0 ? " open" : ""}><summary><h2>${escHtml(s.label)}</h2><span class="chev">▾</span></summary><div class="body">${mdToHtml(s.markdown)}</div></details>`)
+    .map((s, i) => `<section class="card" id="sec-${i}"><h2>${escHtml(s.label)}</h2><div class="body">${mdToHtml(s.markdown)}</div></section>`)
     .join("\n");
   const statsHtml = opts.stats?.length
-    ? `<section id="stats"><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
+    ? `<section class="card" id="stats"><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
     : "";
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(opts.title)}</title>
 <style>
-:root{color-scheme:dark}
+:root{color-scheme:light;--paper:#f4f1ea;--card:#fffdf8;--ink:#201d1a;--muted:#6f675e;--line:#ddd5c7;--accent:#b45309}
 *{box-sizing:border-box}
-body{margin:0;padding:24px;font:15px/1.55 -apple-system,'Segoe UI',Roboto,sans-serif;
- background:#0f172a;color:#e2e8f0;max-width:1180px;margin:0 auto}
-header{background:linear-gradient(135deg,#16213a 0%,#1e1b4b 100%);border:1px solid #334155;border-radius:18px;padding:28px 24px;margin-bottom:20px;box-shadow:0 12px 32px rgba(0,0,0,.35)}
-h1{margin:0 0 6px;font-size:26px;background:linear-gradient(90deg,#22d3ee,#8b5cf6);
- -webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:#94a3b8}
-.flow{margin:14px 0 4px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.chip{background:#1e293b;border:1px solid #334155;padding:4px 12px;border-radius:999px;font-size:13px}
-.arr{color:#64748b}
-section{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:22px 24px;margin:18px 0;box-shadow:0 8px 24px rgba(0,0,0,.25)}
-section h2{border-left:4px solid #22d3ee;padding-left:10px}
-.toolbar{position:sticky;top:12px;z-index:10;display:flex;flex-wrap:wrap;gap:8px;align-items:center;background:#16213a;border:1px solid #334155;border-radius:14px;padding:10px 12px;margin:16px 0}
-.toolbar input{flex:1;min-width:180px;background:#0f172a;color:#e2e8f0;border:1px solid #334155;border-radius:10px;padding:9px 12px;font:inherit}
-.toolbar button{background:#1e293b;color:#e2e8f0;border:1px solid #334155;border-radius:999px;padding:8px 14px;font:inherit;cursor:pointer}
-.toolbar button:hover{border-color:#22d3ee}
-.toc{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 4px}
-.toc-title{color:#94a3b8;font-size:13px;align-self:center;margin-right:4px}
-.toc a{color:#7dd3fc;text-decoration:none;background:#1e293b;border:1px solid #334155;border-radius:999px;padding:5px 11px;font-size:13px}
-details.card{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:0 24px 8px;margin:18px 0;box-shadow:0 8px 24px rgba(0,0,0,.25)}
-details.card summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;padding:18px 0 6px}
-details.card summary::-webkit-details-marker{display:none}
-details.card summary h2{margin:0;border-left:4px solid #22d3ee;padding-left:10px}
-details.card .chev{color:#64748b;font-size:18px}
-details.card .body{padding-bottom:14px}
-mark{background:#f59e0b;color:#111827;border-radius:4px;padding:0 2px}
-.check-item{display:flex;gap:8px;align-items:flex-start}
-.check-item input{margin-top:4px;accent-color:#22d3ee;width:16px;height:16px}
-.check-item.done{opacity:.6;text-decoration:line-through}
-html[data-theme="light"] body{background:#f8fafc;color:#0f172a}
-html[data-theme="light"] header,html[data-theme="light"] .toolbar,html[data-theme="light"] details.card,html[data-theme="light"] section,html[data-theme="light"] .sidebar,html[data-theme="light"] .kpi{background:#fff;border-color:#e2e8f0;box-shadow:0 6px 18px rgba(15,23,42,.08)}html[data-theme="light"] blockquote{background:#f1f5f9}html[data-theme="light"] .kpi span,html[data-theme="light"] .kpi small,html[data-theme="light"] .side-note{color:#64748b}
-html[data-theme="light"] h1{-webkit-text-fill-color:#0f172a;color:#0f172a}
-html[data-theme="light"] h2,html[data-theme="light"] h3,html[data-theme="light"] th{color:#0f172a}
-html[data-theme="light"] .toolbar input{background:#fff;color:#0f172a}
-html[data-theme="light"] .toolbar button,html[data-theme="light"] .toc a{background:#f1f5f9;color:#0f172a}
-h2{margin:0 0 10px;font-size:18px;color:#7dd3fc}
-h3{margin:14px 0 6px;font-size:15px;color:#c4b5fd}
-p{margin:8px 0}
-ul{margin:8px 0;padding-left:22px}
-li{margin:4px 0}
-table{border-collapse:collapse;width:100%;margin:10px 0;font-size:14px}
-th,td{border:1px solid #334155;padding:8px 10px;text-align:left;vertical-align:top}
-th{background:#1e293b;color:#7dd3fc}
-tr:nth-child(even) td{background:#182338}
-code{background:#1e293b;padding:2px 6px;border-radius:6px;font-size:13px;color:#a5f3fc}
-.confirm{background:#78350f;color:#fde68a;border:1px solid #f59e0b;padding:1px 7px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
-.layout{display:grid;grid-template-columns:240px minmax(0,1fr);gap:18px;align-items:start}.sidebar{position:sticky;top:12px;background:#16213a;border:1px solid #26334d;border-radius:16px;padding:18px}.brand{font-weight:800;letter-spacing:.02em;margin-bottom:14px}.sidebar .toc{flex-direction:column;align-items:stretch}.sidebar .toc a{display:block}.side-note{color:#94a3b8;font-size:13px}.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}.kpi{background:#16213a;border:1px solid #26334d;border-radius:16px;padding:16px;min-width:0}.kpi span{display:block;color:#94a3b8;font-size:12px;text-transform:uppercase;letter-spacing:.06em}.kpi strong{display:block;font-size:28px;line-height:1.15;margin:6px 0}.kpi small{color:#94a3b8;display:block;overflow-wrap:anywhere}blockquote{margin:12px 0;padding:10px 14px;border-left:4px solid #8b5cf6;background:#1e293b;border-radius:0 12px 12px 0}hr{border:0;border-top:1px solid #334155;margin:18px 0}a{color:#7dd3fc}li.task{list-style:none;margin-left:-20px}
-footer{margin:26px 0 10px;color:#64748b;font-size:12px;text-align:center}
-@media(max-width:900px){.layout{display:block}.sidebar{position:static;margin-bottom:14px}.sidebar .toc{flex-direction:row}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:640px){body{padding:12px}section{padding:16px}table{display:block;overflow-x:auto}.kpis{grid-template-columns:1fr 1fr}}
-@media print{:root{color-scheme:light}body{background:#fff;color:#111827;max-width:none}.sidebar,.toolbar{display:none}.layout{display:block}header,section,.kpi{background:#fff;box-shadow:none;border-color:#d1d5db}h1{-webkit-text-fill-color:#111827;color:#111827}h2,h3,th{color:#111827}.confirm{background:#fef3c7;color:#92400e}}
+body{margin:0 auto;padding:36px 20px 56px;max-width:1120px;background:var(--paper);color:var(--ink);font:16px/1.6 -apple-system,'Segoe UI',Roboto,sans-serif}
+header{border-top:6px solid var(--ink);padding:26px 0 20px}
+.eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
+h1{margin:8px 0;font-size:34px;line-height:1.12;letter-spacing:-.02em}.sub{color:var(--muted);max-width:760px}
+.flow{margin:16px 0 0;display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--line);background:var(--card);padding:4px 12px;border-radius:999px;font-size:13px}.arr{color:var(--muted)}
+.toc{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:18px}.toc a{color:var(--ink);text-decoration:none;font-size:14px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px}
+section.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px;margin:18px 0;box-shadow:0 10px 28px rgba(60,45,25,.06)}
+h2{margin:0 0 16px;font-size:23px;line-height:1.25}h3{margin:22px 0 10px;font-size:18px}h4{margin:14px 0 6px;font-size:16px}p{margin:9px 0}ul{margin:9px 0;padding-left:22px}li{margin:5px 0}a{color:#9a3412}code{background:#f0eadf;padding:2px 6px;border-radius:6px;font-size:13px}pre{overflow-x:auto;background:#201d1a;color:#f5efe4;border-radius:12px;padding:16px}pre code{background:none;color:inherit}blockquote{margin:14px 0;padding:12px 16px;border-left:4px solid var(--accent);background:#faf3e3}hr{border:0;border-top:1px solid var(--line);margin:22px 0}
+table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#f0eadf}tr:nth-child(even) td{background:#fbf8f1}.confirm{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:1px 8px;border-radius:999px;font-size:12.5px;font-weight:650;white-space:nowrap}
+.content-calendar{display:grid;gap:28px;margin:18px 0}.content-week>h3{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-size:20px}.content-week>h3 span{color:var(--muted);font-size:13px;font-weight:500}.post-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.post-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;padding:18px;background:#fff}.post-top{display:flex;justify-content:space-between;align-items:center;gap:12px}.post-day{font-weight:800;font-size:18px}.platform-badge{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;background:#f0eadf;color:#57534e}.post-card[data-platform="telegram"] .platform-badge{background:#e0f2fe;color:#0369a1}.post-card[data-platform="vk"] .platform-badge{background:#dbeafe;color:#1d4ed8}.post-rubric{margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.post-topic{margin:0;font-size:18px;line-height:1.35}.post-warning{margin:12px 0 0;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:9px 11px;font-size:13.5px}.post-meta{display:flex;flex-wrap:wrap;gap:8px 16px;border-top:1px solid var(--line);margin-top:auto;padding-top:14px;color:var(--muted);font-size:13.5px}.post-cta{color:var(--ink);font-weight:600}
+.check-item{display:flex;gap:9px;align-items:flex-start;list-style:none;margin-left:-22px}.check-item input{margin-top:5px;width:16px;height:16px;accent-color:var(--accent)}.check-item.done{opacity:.55;text-decoration:line-through}footer{margin:30px 0 0;color:var(--muted);font-size:12.5px;text-align:center}
+@media(max-width:760px){body{padding:22px 14px 42px}h1{font-size:28px}section.card{padding:20px 16px}.post-grid{grid-template-columns:1fr}table{display:block;overflow-x:auto}}@media print{body{background:#fff;max-width:none;padding:0}.toc{display:none}section.card,.post-card{box-shadow:none;break-inside:avoid}header{border-top-color:#000}}
 </style></head><body>
-<div class="layout">${sidebarHtml}<main>
-<header><h1>${escHtml(opts.title)}</h1>
+<header class="report-head"><div class="eyebrow">Neuro_M_A · отчёт команды</div><h1>${escHtml(opts.title)}</h1>
 ${opts.subtitle ? `<div class="sub">${escHtml(opts.subtitle)}</div>` : ""}
 ${chips ? `<div class="flow">${chips}</div>` : ""}</header>
-${kpiHtml}
-${toolbarHtml}
+${tocHtml}
 ${statsHtml}
 ${sectionsHtml}
-</main></div>
 <script>
-const q=document.getElementById('q');
-q&&q.addEventListener('input',()=>{const v=q.value.toLowerCase();document.querySelectorAll('details.card,section').forEach(el=>{el.style.display=!v||el.textContent.toLowerCase().includes(v)?'':'none';if(v)el.open=true;});});
-const themeBtn=document.getElementById('themeBtn');
-const saved=localStorage.getItem('report-theme');if(saved)document.documentElement.setAttribute('data-theme',saved);
-const syncTheme=()=>{themeBtn.textContent=document.documentElement.getAttribute('data-theme')==='light'?'Тёмная тема':'Светлая тема';};syncTheme();
-themeBtn&&themeBtn.addEventListener('click',()=>{const next=document.documentElement.getAttribute('data-theme')==='light'?'dark':'light';document.documentElement.setAttribute('data-theme',next);localStorage.setItem('report-theme',next);syncTheme();});
-const toggleBtn=document.getElementById('toggleBtn');
-toggleBtn&&toggleBtn.addEventListener('click',()=>{const cards=[...document.querySelectorAll('details.card')];const anyOpen=cards.some(c=>c.open);cards.forEach(c=>c.open=!anyOpen);toggleBtn.textContent=anyOpen?'Развернуть всё':'Свернуть всё';});
-document.getElementById('copyBtn')&&document.getElementById('copyBtn').addEventListener('click',async e=>{try{await navigator.clipboard.writeText(document.body.innerText);e.target.textContent='Скопировано ✓';setTimeout(()=>e.target.textContent='Копировать текст',2000);}catch(_){}});
 const key='report-check-'+document.title;
 const savedChecks=JSON.parse(localStorage.getItem(key)||'{}');
-const prog=document.getElementById('checkProgress');
-const updateProg=()=>{const boxes=[...document.querySelectorAll('.check-item input')];if(!boxes.length){prog.textContent='';return;}const done=boxes.filter(b=>b.checked).length;prog.textContent='Чек-лист: '+done+'/'+boxes.length;};
-document.querySelectorAll('details.card,section').forEach(card=>{card.querySelectorAll('h2,h3,h4').forEach(h=>{if(!/чек|проверить|фактчек/i.test(h.textContent))return;let el=h.nextElementSibling;let idx=0;while(el&&!/^H[234]$/.test(el.tagName)){if(el.tagName==='UL'){el.querySelectorAll('li').forEach(li=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+(idx++);cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);updateProg();});li.prepend(cb);});}el=el.nextElementSibling;}});});
-updateProg();
+document.querySelectorAll('section.card').forEach(card=>{card.querySelectorAll('h2,h3,h4').forEach(h=>{if(!/чек|подтвердить|проверить/i.test(h.textContent))return;let el=h.nextElementSibling;let idx=0;while(el&&!/^H[234]$/.test(el.tagName)){if(el.tagName==='UL'){el.querySelectorAll('li').forEach(li=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+(idx++);cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);});li.prepend(cb);});}el=el.nextElementSibling;}});});
 </script>
 <footer>${(opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;")}</footer>
 </body></html>`;

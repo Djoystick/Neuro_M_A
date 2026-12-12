@@ -2,6 +2,7 @@
 // в чате (bot.ts); sendWidget сервер отклоняет, поэтому HTML-билдеров здесь нет.
 
 export interface WidgetData {
+  kind?: string;
   title: string;
   subtitle?: string;
   plan?: string[];
