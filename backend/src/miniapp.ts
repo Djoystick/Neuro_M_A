@@ -249,6 +249,7 @@ function serializeClient(c: ClientDossier, withAccount = false) {
     smm_frequency: c.smm_frequency ?? "",
     tone: c.tone,
     notes: c.notes ?? "",
+    competitors: c.competitors ?? "",
     updated_at: c.updated_at,
     completeness: dossierCompleteness(c),
     ...(withAccount ? { account_name: getAccount(c.account_id ?? 0)?.name ?? "" } : {}),

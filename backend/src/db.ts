@@ -82,6 +82,7 @@ export function getDb(): any {
       smm_frequency TEXT,
       tone TEXT NOT NULL DEFAULT '',
       notes TEXT,
+      competitors TEXT,
       updated_by INTEGER,
       updated_at TEXT NOT NULL,
       UNIQUE (chat_id, thread_id)
@@ -252,11 +253,12 @@ function migrateAccounts(db: any): void {
     addColumn(db, 'clients', 'smm_platforms', 'smm_platforms TEXT');
     addColumn(db, 'clients', 'smm_topics', 'smm_topics TEXT');
     addColumn(db, 'clients', 'smm_frequency', 'smm_frequency TEXT');
-    addColumn(db, 'clients', 'updated_by', 'updated_by INTEGER');
     addColumn(db, 'clients', 'account_id', 'account_id INTEGER');
     addColumn(db, 'clients', 'chat_id', 'chat_id INTEGER');
     db.exec(`UPDATE clients SET account_id = COALESCE(account_id, ${seedId}), chat_id = COALESCE(chat_id, ${seedChat}) WHERE account_id IS NULL OR chat_id IS NULL`);
   }
+  addColumn(db, 'clients', 'competitors', 'competitors TEXT');
+  db.exec(`UPDATE clients SET competitors = substr(notes, instr(notes, ':') + 1) WHERE (competitors IS NULL OR trim(competitors) = '') AND notes IS NOT NULL AND notes LIKE 'Конкуренты:%'`);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_clients_chat_thread ON clients(chat_id, thread_id)');
   db.exec('CREATE INDEX IF NOT EXISTS idx_clients_account ON clients(account_id, id)');
   addColumn(db, 'thread_history', 'account_id', 'account_id INTEGER');

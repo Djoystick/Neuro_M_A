@@ -19,11 +19,10 @@ interface StaffRole { id: string; title: string; does: string; command: string; 
 interface StaffPreset { id: string; title: string; hint: string; enabled: string[]; chain: string[]; deliverable: string; requires_dossier: string[]; manager_hint: string; goal_example: string; }
 const DOSSIER_LABELS: Record<string, string> = { site: 'сайт', business: 'услуги', region: 'география', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов' };
 interface StaffData { catalog: StaffRole[]; presets: StaffPreset[]; limits: { maxActive: number; maxChain: number }; settings: { preset_id: string; enabled: string[] }; }
-interface Client { id?: number; account_id?: number; chat_id?: number; thread_id?: number; name: string; business: string; region: string; site?: string; contacts?: string; smm_platforms?: string; smm_topics?: string; smm_frequency?: string; tone?: string; notes?: string; completeness?: { filled: number; total: number; missing: string[] }; }
+interface Client { id?: number; account_id?: number; chat_id?: number; thread_id?: number; name: string; business: string; region: string; site?: string; contacts?: string; smm_platforms?: string; smm_topics?: string; smm_frequency?: string; tone?: string; notes?: string; competitors?: string; completeness?: { filled: number; total: number; missing: string[] }; }
 interface UserSettings { display_name: string; appearance: 'system' | 'light' | 'dark'; language: 'ru' | 'en'; compact_mode: boolean; }
-type Tab = 'home' | 'staff' | 'shop' | 'clients' | 'learn' | 'profile';
-const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, smm_platforms: 120, smm_topics: 240, smm_frequency: 80, tone: 80, notes: 1000 } as const;
-const EMPTY_CLIENT: Client = { name: '', business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '' };
+const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, smm_platforms: 120, smm_topics: 240, smm_frequency: 80, tone: 80, notes: 1000, competitors: 600 } as const;
+const EMPTY_CLIENT: Client = { name: '', business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '', competitors: '' };
 const roleLabel = (r?: string) => r === 'owner' ? 'Владелец аккаунта' : r === 'viewer' ? 'Наблюдатель' : 'Участник команды';
 
 const EMP_META: Array<{ match: RegExp; icon: IconName; grad: string; result: string }> = [
@@ -170,13 +169,13 @@ export function App(props: { authed: boolean }) {
   const saveClient = async () => {
     if (!clientForm || savingClient) return;
     setSavingClient(true);
-    const payload = { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site ?? '', contacts: clientForm.contacts ?? '', smm_platforms: clientForm.smm_platforms ?? '', smm_topics: clientForm.smm_topics ?? '', smm_frequency: clientForm.smm_frequency ?? '', tone: clientForm.tone ?? '', notes: clientForm.notes ?? '' };
+    const payload = { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site ?? '', contacts: clientForm.contacts ?? '', smm_platforms: clientForm.smm_platforms ?? '', smm_topics: clientForm.smm_topics ?? '', smm_frequency: clientForm.smm_frequency ?? '', tone: clientForm.tone ?? '', notes: clientForm.notes ?? '', competitors: clientForm.competitors ?? '' };
     try {
       if (clientForm.id) await putJson('/api/me/clients/' + clientForm.id, payload); else await postJson('/api/me/clients', payload);
       setClientForm(null); setOpenClient(null); setToast('Досье сохранено'); haptic('ok'); await load();
     } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingClient(false); }
   };
-  const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
+  const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '', competitors: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
   const removeClient = async () => {
     if (!clientForm?.id) return;
     if (!confirm('Удалить клиента «' + clientForm.name + '»? Досье будет удалено безвозвратно.')) return;
@@ -451,6 +450,7 @@ export function App(props: { authed: boolean }) {
                   {dossierField('Частота постов', 'smm_frequency', 'Например: 3 раза в неделю')}
                   {dossierField('Тон общения', 'tone', 'деловой, на «вы»')}
                   {dossierField('Примечания', 'notes', 'Цены, сроки, ограничения — всё, что штат обязан учитывать', true)}
+                  {dossierField('Ближайшие конкуренты', 'competitors', 'Каждая строка: имя | vk.com/группа | чем похож / чем отличается', true)}
                   {clientForm.id && staff ? <label className='field'><span>Состав штата для этого клиента</span><select value={clientStaffPreset} onChange={(e) => void applyClientPreset(e.target.value)}><option value='' disabled>Как у аккаунта</option><option value='custom'>Свой состав</option>{staff.presets.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label> : null}
                   <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
                   <div className='sheet-actions'>

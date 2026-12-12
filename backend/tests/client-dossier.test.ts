@@ -49,6 +49,22 @@ test("runClient: строка создаёт досье, правка поля �
   assert.match(getClientByKey(ctx(501))!.notes ?? "", /без выходных/);
 });
 
+test("parseClientInput: «Конкуренты:» — отдельное поле досье, не примечания", () => {
+  const r = parseClientInput("Клиент: Ч\nБизнес: б\nКонкуренты: АвтоСервис | vk.com/rival1 | та же география");
+  assert.equal(r!.competitors, "АвтоСервис | vk.com/rival1 | та же география");
+  assert.equal(r!.notes, undefined);
+});
+
+test("runClient: конкуренты сохраняются и видны в досье", async () => {
+  await runClient(ctx(504), "Чек-Горит — выездной автоэлектрик");
+  await runClient(ctx(504), "Конкуренты: Ремонт-ЛНР | vk.com/club999 | ремонт проводки\nАвтоДиагност | vk.com/club888 | компьютерная диагностика");
+  const c = getClientByKey(ctx(504))!;
+  assert.match(c.competitors ?? "", /club999/);
+  assert.match(c.competitors ?? "", /АвтоДиагност/);
+  const shown = await runClient(ctx(504), "");
+  assert.match(shown, /Конкуренты:/);
+});
+
 test("runClient: пустой /client создаёт черновик и ведёт в пульт, а не задаёт вопросы", async () => {
   const out = await runClient(ctx(502), "");
   assert.match(out, /Черновик досье создан/);
@@ -64,7 +80,7 @@ test("runClient: «заново» не стирает досье — перез�
 });
 
 test("runClient: поле длиннее лимита отклоняется с понятной ошибкой", async () => {
-  const out = await runClient(ctx(504), `Клиент: ${"А".repeat(100)}\nБизнес: тест`);
+  const out = await runClient(ctx(505), `Клиент: ${"А".repeat(100)}\nБизнес: тест`);
   assert.match(out, /длиннее 80/);
-  assert.equal(getClientByKey(ctx(504)), undefined);
+  assert.equal(getClientByKey(ctx(505)), undefined);
 });

@@ -17,6 +17,8 @@ export interface ClientDossier {
   smm_frequency?: string;
   tone: string;
   notes?: string;
+  /** Явные конкуренты: строки «метка | vk.com/… | комментарий». */
+  competitors?: string;
   updated_by?: number;
   updated_at: string;
 }
@@ -27,8 +29,8 @@ export interface ClientKey {
   threadId: number;
 }
 
-export const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, smm_platforms: 120, smm_topics: 240, smm_frequency: 80, tone: 80, notes: 1000 } as const;
-export const DOSSIER_LABELS: Record<string, string> = { name: 'название', business: 'услуги', region: 'география', site: 'сайт', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов', tone: 'тон', notes: 'примечания' };
+export const DOSSIER_LIMITS = { name: 80, business: 240, region: 120, site: 200, contacts: 120, smm_platforms: 120, smm_topics: 240, smm_frequency: 80, tone: 80, notes: 1000, competitors: 600 } as const;
+export const DOSSIER_LABELS: Record<string, string> = { name: 'название', business: 'услуги', region: 'география', site: 'сайт', contacts: 'контакты', smm_platforms: 'площадки', smm_topics: 'рубрики', smm_frequency: 'частота постов', tone: 'тон', notes: 'примечания', competitors: 'конкуренты' } as const;
 const DEFAULT_TONE = 'деловой, на «вы»';
 
 type DossierFields = Omit<ClientDossier, 'id' | 'account_id' | 'chat_id' | 'thread_id' | 'updated_by' | 'updated_at'>;
@@ -49,6 +51,7 @@ function rowToDossier(r: any): ClientDossier {
     smm_frequency: r.smm_frequency ?? undefined,
     tone: String(r.tone ?? ''),
     notes: r.notes ?? undefined,
+    competitors: r.competitors ?? undefined,
     updated_by: r.updated_by ?? undefined,
     updated_at: String(r.updated_at),
   };
@@ -87,6 +90,7 @@ export function validateDossier(input: Record<string, unknown>, existing?: Clien
   const smm_platforms = field('smm_platforms');
   const smm_topics = field('smm_topics');
   const smm_frequency = field('smm_frequency');
+  const competitors = field('competitors');
   let tone = field('tone', DEFAULT_TONE);
   if (!tone) tone = DEFAULT_TONE;
   const notes = field('notes');
@@ -94,7 +98,7 @@ export function validateDossier(input: Record<string, unknown>, existing?: Clien
     if (!name) throw new Error('Название обязательно');
     if (!business) throw new Error('Укажи, чем занимается клиент');
   }
-  return { name, business, region, site: site || undefined, contacts: contacts || undefined, smm_platforms: smm_platforms || undefined, smm_topics: smm_topics || undefined, smm_frequency: smm_frequency || undefined, tone, notes: notes || undefined };
+  return { name, business, region, site: site || undefined, contacts: contacts || undefined, smm_platforms: smm_platforms || undefined, smm_topics: smm_topics || undefined, smm_frequency: smm_frequency || undefined, tone, notes: notes || undefined, competitors: competitors || undefined };
 }
 
 export function listClients(accountId: number): ClientDossier[] {
@@ -129,12 +133,12 @@ export function upsertClient(key: ClientKey, dossier: DossierFields, updatedBy?:
   const updated_at = new Date().toISOString();
   const existing = getClientByKey(key);
   if (existing?.id) {
-    db.prepare('UPDATE clients SET name = ?, business = ?, region = ?, site = ?, contacts = ?, smm_platforms = ?, smm_topics = ?, smm_frequency = ?, tone = ?, notes = ?, updated_by = ?, updated_at = ? WHERE id = ?').run(dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.smm_platforms ?? null, dossier.smm_topics ?? null, dossier.smm_frequency ?? null, dossier.tone, dossier.notes ?? null, updatedBy ?? null, updated_at, existing.id);
+    db.prepare('UPDATE clients SET name = ?, business = ?, region = ?, site = ?, contacts = ?, smm_platforms = ?, smm_topics = ?, smm_frequency = ?, tone = ?, notes = ?, competitors = ?, updated_by = ?, updated_at = ? WHERE id = ?').run(dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.smm_platforms ?? null, dossier.smm_topics ?? null, dossier.smm_frequency ?? null, dossier.tone, dossier.notes ?? null, dossier.competitors ?? null, updatedBy ?? null, updated_at, existing.id);
     return getClientById(key.accountId, existing.id)!;
   }
   const conflict = db.prepare('SELECT account_id FROM clients WHERE chat_id = ? AND thread_id = ?').get(key.chatId, key.threadId) as { account_id: number } | undefined;
   if (conflict) throw new Error('Эта тема уже привязана к другому аккаунту');
-  db.prepare('INSERT INTO clients (account_id, chat_id, thread_id, name, business, region, site, contacts, smm_platforms, smm_topics, smm_frequency, tone, notes, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(key.accountId, key.chatId, key.threadId, dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.smm_platforms ?? null, dossier.smm_topics ?? null, dossier.smm_frequency ?? null, dossier.tone, dossier.notes ?? null, updatedBy ?? null, updated_at);
+  db.prepare('INSERT INTO clients (account_id, chat_id, thread_id, name, business, region, site, contacts, smm_platforms, smm_topics, smm_frequency, tone, notes, competitors, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(key.accountId, key.chatId, key.threadId, dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.smm_platforms ?? null, dossier.smm_topics ?? null, dossier.smm_frequency ?? null, dossier.tone, dossier.notes ?? null, dossier.competitors ?? null, updatedBy ?? null, updated_at);
   return getClientByKey(key)!;
 }
 
@@ -177,6 +181,7 @@ export function getClientContext(key: ClientKey): string {
   if (c.smm_frequency) lines.push('Частота постов: ' + c.smm_frequency);
   if (c.tone) lines.push('Тон коммуникации: ' + c.tone);
   if (c.notes) lines.push('Примечания: ' + c.notes);
+  if (c.competitors) lines.push('Конкуренты (досье; используйте только для конкурентного анализа, не выдавайте их сведения за факты клиента): ' + c.competitors);
   lines.push('');
   return lines.join(String.fromCharCode(10));
 }

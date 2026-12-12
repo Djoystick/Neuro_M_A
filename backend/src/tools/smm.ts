@@ -5,8 +5,9 @@ import { canUsePaidEmployee } from "../access.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
 import { getClientContext, getClientByKey } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
-import { editPass } from "../editor.ts";
+import { extractCompetitorVkTargets, fetchVkCompetitors, formatCompetitorList, formatVkCompetitors } from "../vk.ts";
 import { loadSkill } from "../skills.ts";
+import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import { recordTaskEvent } from "../task-events.ts";
@@ -35,10 +36,13 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const progress = (step: string, status: "started" | "ok" | "failed", title: string) => recordTaskEvent({ ...eventBase, event: "task_step", step, status, title });
   progress("research", "started", "Собираю материалы сайта и темы");
   const dossier = getClientByKey(ctx);
+  const vkTargets = extractCompetitorVkTargets(arg, dossier);
+  const vkPosts = vkTargets.length ? await fetchVkCompetitors(vkTargets) : [];
   const web = await gatherWebContext([arg || dossier?.business || "", `${arg || dossier?.business || ""} ${dossier?.region ?? ""}`.trim(), `${dossier?.smm_topics ?? ""} тренды`.trim()], dossierUrls(dossier));
-  progress("research", "ok", "Материалы сайта и темы собраны");
-  const dossierContext = getClientContext(ctx);
-  const prompt = `${dossierContext}${web ? `\n\n${web}` : ""}${arg ? `Задача: ${arg}` : "Задача: контент-план публикаций для этого клиента по его досье."}
+  const webBlock = [vkPosts.length ? formatVkCompetitors(vkPosts) : "", web].filter(Boolean).join("\n\n");
+  if (vkTargets.length && !vkPosts.length) console.log(`[smm] VK-конкуренты запрошены (${vkTargets.join(", ")}), но посты не получены — проверь VK_SERVICE_TOKEN`);
+  const dossierContext = [getClientContext(ctx), formatCompetitorList(dossier)].filter(Boolean).join("\n");
+  const prompt = `${dossierContext}${webBlock ? `\n\n${webBlock}` : ""}${arg ? `Задача: ${arg}` : "Задача: контент-план публикаций для этого клиента по его досье."}
 
 Сформируй план на 2 недели. Верни ТОЛЬКО markdown-таблицу с шестью колонками строго в этом порядке: Дата | Площадка | Рубрика | Тема | Формат | CTA. Каждая строка — одна публикация; дата строго «Неделя 1, Пн» / «Неделя 2, Ср» и т. п. Не сокращай и не переименовывай колонки. Строки плана нужны для автоматической генерации полного текста каждой публикации.`;
   progress("plan", "started", "Составляю календарь публикаций");
@@ -58,7 +62,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const postTotal = planItems.length;
   progress("posts", "started", `Пишу тексты публикаций (0/${postTotal})`);
   const planPosts = postTotal
-    ? await generatePlanPosts(planItems, dossierContext, smmSystem(), web, (done, total) => {
+    ? await generatePlanPosts(planItems, dossierContext, smmSystem(), webBlock, (done, total) => {
       recordTaskEvent({ ...eventBase, event: "task_step", step: "posts", status: "started", title: `Пишу тексты публикаций (${done}/${total})`, meta: { done, total } });
     })
     : [];

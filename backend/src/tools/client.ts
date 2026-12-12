@@ -3,7 +3,7 @@
 import { getClientByKey, upsertClient, ensureDraftClient, validateDossier, dossierCompleteness, DOSSIER_LABELS, DOSSIER_LIMITS, type ClientDossier } from "../clients.ts";
 import type { ThreadContext } from "../context.ts";
 
-const EDIT_HINT = "Полная форма — в пульте: Клиенты → карточка клиента. Здесь быстро: /client Название — услуги; одно поле: /client Сайт: example.ru";
+const EDIT_HINT = "Полная форма — в пульте: Клиенты → карточка клиента. Здесь быстро: /client Название — услуги; поле: /client Конкуренты: Имя | vk.com/группа | чем отличается";
 const NOTE_KEYS = /^(цены|цена|адрес)/;
 
 function showDossier(c: ClientDossier): string {
@@ -12,6 +12,7 @@ function showDossier(c: ClientDossier): string {
   if (c.site) lines.push(`Сайт: ${c.site}`);
   if (c.contacts) lines.push(`Контакты: ${c.contacts}`);
   lines.push(`Тон: ${c.tone}`);
+  if (c.competitors) lines.push(`Конкуренты: ${c.competitors}`);
   if (c.notes) lines.push(`Примечания: ${c.notes}`);
   const comp = dossierCompleteness(c);
   lines.push(`Заполнено: ${comp.filled}/${comp.total}${comp.missing.length ? ` · не хватает: ${comp.missing.join(", ")}` : ""}`);
@@ -40,11 +41,15 @@ export function parseClientInput(input: string, existing?: ClientDossier): Parti
   const out: Partial<ClientDossier> = {};
   const extra: string[] = [];
   const contactAdds: string[] = [];
+  const competitorLines: string[] = [];
+  let competitorOpen = false;
   for (const line of input.split("\n")) {
     const m = line.match(/^\s*([А-Яа-яЁёA-Za-z]+)\s*[:\-]\s*(.+)$/);
+    if (competitorOpen && !m) { competitorLines.push(line.trim()); continue; }
     if (!m) continue;
     const key = m[1].toLowerCase();
     const val = m[2].trim();
+    competitorOpen = key.startsWith("конкурент");
     if (key.startsWith("клиент") || key.startsWith("назван") || key.startsWith("компан")) out.name = val;
     else if (key.startsWith("бизнес") || key.startsWith("услуг")) out.business = val;
     else if (key.startsWith("гео") || key.startsWith("регион") || key.startsWith("город")) out.region = val;
@@ -53,7 +58,12 @@ export function parseClientInput(input: string, existing?: ClientDossier): Parti
     else if (key.startsWith("телефон") || key.startsWith("тел") || key.startsWith("почта") || key === "email") contactAdds.push(`${m[1]}: ${val}`);
     else if (key.startsWith("тон")) out.tone = val;
     else if (key.startsWith("примеч") || key.startsWith("замет")) out.notes = val;
+    else if (key.startsWith("конкурент")) competitorLines.push(val);
     else if (NOTE_KEYS.test(key)) extra.push(`${m[1]}: ${val}`);
+  }
+  if (competitorLines.length) {
+    const base = out.competitors ?? existing?.competitors ?? "";
+    out.competitors = [base, ...competitorLines].filter(Boolean).join("\n").slice(0, DOSSIER_LIMITS.competitors);
   }
   if (contactAdds.length) {
     const base = out.contacts ?? existing?.contacts ?? "";
@@ -77,6 +87,7 @@ function saveMerged(ctx: ThreadContext, patch: Partial<ClientDossier>, cur?: Cli
     contacts: patch.contacts ?? cur?.contacts ?? "",
     tone: patch.tone ?? cur?.tone ?? "",
     notes: patch.notes ?? cur?.notes ?? "",
+    competitors: patch.competitors ?? cur?.competitors ?? "",
   };
   const d = validateDossier(candidate, cur, { requireCore: false });
   return upsertClient(ctx, d, ctx.userId);
