@@ -158,7 +158,7 @@ export function splitMarkdownForTelegram(md: string, max = 3200): string[] {
 }
 
 /** Markdown → полный HTML (для отчётов): заголовки, списки, настоящие таблицы. */
-export function mdToHtml(md: string): string {
+export function mdToHtml(md: string, posts?: Map<number, string>): string {
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const inline = (s: string): string => {
     const saved: string[] = [];
@@ -182,7 +182,7 @@ export function mdToHtml(md: string): string {
   const flushList = () => { if (inList) { out.push("</ul>"); inList = false; } };
   const flushTable = () => {
     if (tableBuf.length === 0) return;
-    const contentPlan = renderContentPlanHtml(tableBuf);
+    const contentPlan = renderContentPlanHtml(tableBuf, posts);
     if (contentPlan) { out.push(contentPlan); tableBuf = []; return; }
     const [head, ...rows] = tableBuf;
     out.push("<table><thead><tr>" + head.map((c) => `<th>${inline(c)}</th>`).join("") + "</tr></thead><tbody>");
@@ -252,6 +252,8 @@ export function svgBars(stats: { label: string; value: number }[]): string {
 export interface ReportSection {
   label: string;
   markdown: string;
+  /** Готовые посты по номерам публикаций: карточки календаря получают текст для копипаста. */
+  posts?: Map<number, string>;
 }
 
 /** Однофайльный HTML-отчёт: бренд, план-чипы, секции, графики. Без внешних ресурсов. */
@@ -268,7 +270,7 @@ export function buildReport(opts: {
     ? `<nav class="toc">${opts.stats?.length ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
     : "";
   const sectionsHtml = opts.sections
-    .map((s, i) => `<section class="card" id="sec-${i}"><h2>${escHtml(s.label)}</h2><div class="body">${mdToHtml(s.markdown)}</div></section>`)
+    .map((s, i) => `<section class="card" id="sec-${i}"><h2>${escHtml(s.label)}</h2><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
     .join("\n");
   const statsHtml = opts.stats?.length
     ? `<section class="card" id="stats"><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
@@ -291,6 +293,7 @@ h2{margin:0 0 16px;font-size:23px;line-height:1.25}h3{margin:22px 0 10px;font-si
 table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#f0eadf}tr:nth-child(even) td{background:#fbf8f1}.confirm{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:1px 8px;border-radius:999px;font-size:12.5px;font-weight:650;white-space:nowrap}
 .content-calendar{display:grid;gap:28px;margin:18px 0}.content-week>h3{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-size:20px}.content-week>h3 span{color:var(--muted);font-size:13px;font-weight:500}.post-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.post-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;padding:18px;background:#fff}.post-top{display:flex;justify-content:space-between;align-items:center;gap:12px}.post-day{font-weight:800;font-size:18px}.platform-badge{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;background:#f0eadf;color:#57534e}.post-card[data-platform="telegram"] .platform-badge{background:#e0f2fe;color:#0369a1}.post-card[data-platform="vk"] .platform-badge{background:#dbeafe;color:#1d4ed8}.post-rubric{margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.post-topic{margin:0;font-size:18px;line-height:1.35}.post-warning{margin:12px 0 0;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:9px 11px;font-size:13.5px}.post-meta{display:flex;flex-wrap:wrap;gap:8px 16px;border-top:1px solid var(--line);margin-top:auto;padding-top:14px;color:var(--muted);font-size:13.5px}.post-cta{color:var(--ink);font-weight:600}
 .check-item{display:flex;gap:9px;align-items:flex-start;list-style:none;margin-left:-22px}.check-item input{margin-top:5px;width:16px;height:16px;accent-color:var(--accent)}.check-item.done{opacity:.55;text-decoration:line-through}footer{margin:30px 0 0;color:var(--muted);font-size:12.5px;text-align:center}
+.post-body{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;margin:12px 0;background:#fffdf8;font-size:15px;line-height:1.55}.post-body p{margin:0 0 10px}.post-body p:last-child{margin-bottom:0}.copy-btn{align-self:flex-start;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer}.copy-btn:hover{border-color:var(--accent);color:var(--accent)}.copy-btn.copied{border-color:var(--success,#15803d);color:var(--success,#15803d)}.post-missing{margin:12px 0;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:13.5px}
 @media(max-width:760px){body{padding:22px 14px 42px}h1{font-size:28px}section.card{padding:20px 16px}.post-grid{grid-template-columns:1fr}table{display:block;overflow-x:auto}}@media print{body{background:#fff;max-width:none;padding:0}.toc{display:none}section.card,.post-card{box-shadow:none;break-inside:avoid}header{border-top-color:#000}}
 </style></head><body>
 <header class="report-head"><div class="eyebrow">Neuro_M_A · отчёт команды</div><h1>${escHtml(opts.title)}</h1>
@@ -303,6 +306,7 @@ ${sectionsHtml}
 const key='report-check-'+document.title;
 const savedChecks=JSON.parse(localStorage.getItem(key)||'{}');
 document.querySelectorAll('section.card').forEach(card=>{card.querySelectorAll('h2,h3,h4').forEach(h=>{if(!/чек|подтвердить|проверить/i.test(h.textContent))return;let el=h.nextElementSibling;let idx=0;while(el&&!/^H[234]$/.test(el.tagName)){if(el.tagName==='UL'){el.querySelectorAll('li').forEach(li=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+(idx++);cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);});li.prepend(cb);});}el=el.nextElementSibling;}});});
+document.querySelectorAll('.copy-btn').forEach(btn=>{btn.addEventListener('click',async()=>{const el=document.getElementById(btn.dataset.copy);if(!el)return;const text=el.value;try{await navigator.clipboard.writeText(text);}catch{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';ta.style.top='0';document.body.appendChild(ta);ta.focus();ta.select();document.execCommand('copy');ta.remove();}const old=btn.textContent;btn.textContent='Скопировано';btn.classList.add('copied');setTimeout(()=>{btn.textContent=old;btn.classList.remove('copied');},1600);});});
 </script>
 <footer>${(opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;")}</footer>
 </body></html>`;

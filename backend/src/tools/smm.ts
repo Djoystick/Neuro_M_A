@@ -5,12 +5,14 @@ import { canUsePaidEmployee } from "../access.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
 import { getClientContext, getClientByKey } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
-import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
+import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
-import { buildReport } from "../format.ts";
-import { summarizeContentPlanMarkdown } from "../content-plan.ts";
+import { recordTaskEvent } from "../task-events.ts";
+import { buildReport, type ReportSection } from "../format.ts";
+import { contentPlanItemsFromMarkdown, summarizeContentPlanMarkdown } from "../content-plan.ts";
+import { generatePlanPosts } from "../content-posts.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -22,26 +24,48 @@ export function cleanSmmArtifacts(text: string): string {
     .replace(/\n(#{0,3}\s*Что подтвердить у клиента\s*\n)(?=#{1,3}\s)/i, "\n"));
 }
 
-const smmSystem = (): string => loadSkill("smm-content") || `Ты — SMM-специалист. Составь контент-план на 2 недели (таблица: дата, площадка, рубрика, тема, формат, CTA) и 3 готовых поста. Опора только на досье клиента; цифры без источника помечай [подтвердить у клиента]. На русском, без воды.`;
+const smmSystem = (): string => loadSkill("smm-content") || `Ты SMM-специалист. Составь таблицу плана: Дата | Площадка | Рубрика | Тема | Формат | CTA. Не пиши посты на этапе плана; факты не выдумывай.`;
 
-export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
+export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPasses?: boolean; runId?: string } = {}): Promise<string | CommandResult> {
   const arg = topic.trim();
   if (!canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0, "smm")) {
     return "📱 SMM-контент — платный сотрудник: $19/мес или весь штат в тарифе «Команда» ($49/мес). Откроется после оплаты в Магазине пульта. Бесплатная альтернатива: Брифёр (/brief) — ТЗ на статью, посты по нему можно написать самому.";
   }
+  const eventBase = { runId: opts.runId, accountId: ctx.accountId, userId: ctx.userId, chatId: ctx.chatId, threadId: ctx.threadId, taskType: "smm" };
+  const progress = (step: string, status: "started" | "ok" | "failed", title: string) => recordTaskEvent({ ...eventBase, event: "task_step", step, status, title });
+  progress("research", "started", "Собираю материалы сайта и темы");
   const dossier = getClientByKey(ctx);
   const web = await gatherWebContext([arg || dossier?.business || "", `${arg || dossier?.business || ""} ${dossier?.region ?? ""}`.trim(), `${dossier?.smm_topics ?? ""} тренды`.trim()], dossierUrls(dossier));
-  const prompt = `${getClientContext(ctx)}${web ? `\n\n${web}` : ""}${arg ? `Задача: ${arg}` : "Задача: контент-план и первые посты для этого клиента по его досье."}`;
-  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 1700, temperature: 0.6 });
+  progress("research", "ok", "Материалы сайта и темы собраны");
+  const dossierContext = getClientContext(ctx);
+  const prompt = `${dossierContext}${web ? `\n\n${web}` : ""}${arg ? `Задача: ${arg}` : "Задача: контент-план публикаций для этого клиента по его досье."}
+
+Сформируй план на 2 недели. Верни ТОЛЬКО markdown-таблицу с шестью колонками строго в этом порядке: Дата | Площадка | Рубрика | Тема | Формат | CTA. Каждая строка — одна публикация; дата строго «Неделя 1, Пн» / «Неделя 2, Ср» и т. п. Не сокращай и не переименовывай колонки. Строки плана нужны для автоматической генерации полного текста каждой публикации.`;
+  progress("plan", "started", "Составляю календарь публикаций");
+  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 2200, temperature: 0.4 });
+  progress("plan", "ok", "Календарь публикаций готов");
   const cleaned = markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(raw)), prompt), prompt);
-  const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "SMM-контент /smm", getClientContext(ctx));
+  progress("editor", "started", "Проверяю стиль и факты");
+  const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "SMM-контент /smm", dossierContext);
   const checked = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
+  progress("editor", "ok", "План проверен");
   // Финальная чистка ПОСЛЕ фактчека и редактора: их проходы возвращали обрывки «—.» и теряли пометку кейса.
   const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(checked)), prompt), prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
+  // План — темы. Посты — сам контент для публикации: отдельный вызов на весь план.
+  const planItems = contentPlanItemsFromMarkdown(text);
+  const postTotal = planItems.length;
+  progress("posts", "started", `Пишу тексты публикаций (0/${postTotal})`);
+  const planPosts = postTotal
+    ? await generatePlanPosts(planItems, dossierContext, smmSystem(), web, (done, total) => {
+      recordTaskEvent({ ...eventBase, event: "task_step", step: "posts", status: "started", title: `Пишу тексты публикаций (${done}/${total})`, meta: { done, total } });
+    })
+    : [];
+  progress("posts", "ok", `Тексты публикаций готовы (${planPosts.length}/${postTotal})`);
+  const postBodies = new Map(planPosts.map((p) => [p.index, p.body]));
   /** Результат SMM — отдельные рабочие блоки, а не одна безликая секция со всем markdown. */
-  function splitSmmSections(t: string): { label: string; markdown: string }[] {
+  function splitSmmSections(t: string): ReportSection[] {
     const parts = t.split(/\n(?=#{2,4}\s+)/).map((p) => p.trim()).filter(Boolean);
     let plan = ""; let posts = ""; let confirm = ""; const rest: string[] = [];
     for (const part of parts) {
@@ -51,10 +75,10 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
       else if (!confirm && /подтвердить/.test(head)) confirm = part;
       else rest.push(part);
     }
-    if (!plan) return [{ label: "Контент-план и посты", markdown: t }];
-    const sections = [{ label: "Календарь публикаций", markdown: plan }];
+    if (!plan) return [{ label: "Контент-план и посты", markdown: t, posts: postBodies }];
+    const sections: ReportSection[] = [{ label: "Календарь публикаций", markdown: plan, posts: postBodies }];
     const postsMarkdown = [posts, ...rest].filter(Boolean).join("\n\n");
-    if (postsMarkdown) sections.push({ label: "Готовые посты", markdown: postsMarkdown });
+    if (postsMarkdown) sections.push({ label: "Дополнительные материалы", markdown: postsMarkdown });
     if (confirm) sections.push({ label: "Что подтвердить перед публикацией", markdown: confirm });
     return sections;
   }
@@ -62,7 +86,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const smmTitle = `Контент-план${dossier?.name ? ` — ${dossier.name}` : ""}`;
   const report = buildReport({
     title: smmTitle,
-    subtitle: "SMM-контент · календарь публикаций, готовые посты и подтверждения перед публикацией",
+    subtitle: `SMM-контент · ${planPosts.length} готовых постов с текстом, календарь и подтверждения`,
     sections: splitSmmSections(text),
   });
   const widgetData: WidgetData = {
@@ -72,7 +96,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
     sections: [{ label: "Календарь публикаций", text: summary ?? text.slice(0, 1200) }],
   };
   const chatText = summary
-    ? `${summary}\n\n📎 В файле: календарь по неделям, готовые посты и список подтверждений.`
+    ? `${summary}\n\n📎 В файле: ${planPosts.length ? `${planPosts.length} готовых постов с полным текстом (кнопка «Скопировать»), ` : ""}календарь по неделям и список подтверждений.`
     : text;
   return { text: chatText, fullText: text, noPreview: !!summary, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData };
 }

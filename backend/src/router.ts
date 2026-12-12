@@ -86,7 +86,7 @@ export const COMMANDS: Record<string, CommandDef> = {
   },
 };
 
-const COMMAND_TITLES: Record<string, string> = {
+export const COMMAND_TITLES: Record<string, string> = {
   brief: "Готовлю ТЗ копирайтеру",
   analyze: "Разбираю конкурента",
   cluster: "Группирую ключевые запросы",

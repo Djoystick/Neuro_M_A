@@ -9,10 +9,18 @@ const editorSystem = (): string =>
   loadSkill("editor") ||
   `Ты — редактор. Верни тот же текст без воды, повторов и AI-штампов. Факты не добавляй, пометки [подтвердить] не удаляй, структуру сохраняй. Только сам текст, без пояснений.`;
 
-/** Защитное принятие правки: пустая, сильно обрезанная (<50%) или раздутая (>250%) — не принимаем. */
+/** Ответы-заглушки провайдера: приходят как обычный content и раньше затирали готовый результат. */
+const PROVIDER_REFUSAL = /^(нейросеть не может обработать|не могу обработать|я не могу помочь|i can(?:no|')t help|i'?m sorry,? but i can)/i;
+
+export function isProviderRefusal(text: string): boolean {
+  return PROVIDER_REFUSAL.test(text.trim());
+}
+
+/** Защитное принятие правки: пустая, сильно обрезанная (<50%), раздутая (>250%) или отказ — не принимаем. */
 export function acceptEdited(original: string, edited: string): string {
   const e = edited.trim();
   if (!e) return original;
+  if (isProviderRefusal(e)) return original;
   if (e.length < original.length * 0.5) return original;
   if (e.length > original.length * 2.5) return original;
   return e;

@@ -5,7 +5,7 @@
 // Боты — только инструменты маркетинга. Обучение, досье и настройки живут в пульте (TMA).
 import { Bot, BotError, InlineKeyboard, InputFile, type Context } from "grammy";
 import type { BotDef } from "./types.ts";
-import { COMMANDS, execute, type CommandResult } from "./router.ts";
+import { COMMANDS, COMMAND_TITLES, execute, type CommandResult } from "./router.ts";
 import { addMsg, type ThreadContext } from "./context.ts";
 import { slotsOverview } from "./llm.ts";
 import { mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
@@ -148,6 +148,29 @@ export function createBot(def: BotDef, token: string): Bot {
     if (pultLink) kb.row().webApp("🖥 Открыть пульт", pultLink);
     return kb;
   }
+  /** Живой статус: одно сообщение, которое редактируется по мере шагов задачи. */
+  async function withLiveStatus(botCtx: Context, taskTitle: string, runId: string, thread: number | undefined, work: () => Promise<CommandResult>): Promise<CommandResult> {
+    let statusMsg: { message_id: number } | undefined;
+    try { statusMsg = await botCtx.reply(formatLiveStatus(taskTitle, []), { message_thread_id: thread }); } catch { /* статус не должен блокировать задачу */ }
+    let last = formatLiveStatus(taskTitle, []);
+    const timer = statusMsg && botCtx.chat ? setInterval(() => {
+      const next = formatLiveStatus(taskTitle, listTaskEvents(runId));
+      if (next === last) return;
+      last = next;
+      void botCtx.api.editMessageText(botCtx.chat!.id, statusMsg!.message_id, next).catch(() => {});
+    }, 5000) : undefined;
+    try {
+      return await work();
+    } finally {
+      clearInterval(timer);
+      if (statusMsg && botCtx.chat) {
+        const events = listTaskEvents(runId);
+        const failed = events.some((e) => e.event === "task_failed");
+        await botCtx.api.editMessageText(botCtx.chat.id, statusMsg.message_id, failed ? `⚠ ${taskTitle} — не получилось` : `✓ ${taskTitle} — готово`).catch(() => {});
+      }
+    }
+  }
+
 
   async function showControl(ctx: Context, screen = "home", edit = false): Promise<void> {
     const thread = ctx.message?.message_thread_id ?? ctx.callbackQuery?.message?.message_thread_id;
@@ -305,25 +328,8 @@ export function createBot(def: BotDef, token: string): Bot {
 
     addMsg(tctx, "user", task.arg.slice(0, 500));
     const runId = newRunId();
-    let statusMsg: { message_id: number } | undefined;
-    try { statusMsg = await ctx.reply(formatLiveStatus(task.title, []), { message_thread_id: thread }); } catch { /* статус не должен блокировать задачу */ }
-    let lastStatus = formatLiveStatus(task.title, []);
-    const timer = statusMsg && ctx.chat ? setInterval(() => {
-      const next = formatLiveStatus(task.title, listTaskEvents(runId));
-      if (next === lastStatus) return;
-      lastStatus = next;
-      void ctx.api.editMessageText(ctx.chat!.id, statusMsg!.message_id, next).catch(() => {});
-    }, 5000) : undefined;
-    let result: CommandResult;
-    try {
-      result = await execute(task.command, tctx, task.arg, { runId });
-    } finally {
-      clearInterval(timer);
-    }
+    const result = await withLiveStatus(ctx, task.title, runId, thread, () => execute(task.command, tctx, task.arg, { runId }));
     addMsg(tctx, "bot", result.text.slice(0, 500));
-    if (statusMsg && ctx.chat) {
-      await ctx.api.editMessageText(ctx.chat.id, statusMsg.message_id, result.failed ? `⚠ ${task.title} — не получилось` : `✓ ${task.title} — готово`).catch(() => {});
-    }
     await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
     await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {
@@ -651,8 +657,8 @@ export function createBot(def: BotDef, token: string): Bot {
     ensureDraftClient(tctx, isPrivate ? "Мой первый клиент" : "Новый клиент", uid);
     addMsg(tctx, "user", `/${cmd} ${arg}`.slice(0, 500));
     console.log(`[run:${def.username}] /${cmd} a${account.id} "${arg.slice(0, 60)}"`);
-    if (COMMANDS[cmd].progress) await replyInThread(ctx, COMMANDS[cmd].progress!);
-    const result = await execute(cmd, tctx, arg);
+    const runId = newRunId();
+    const result = await withLiveStatus(ctx, COMMAND_TITLES[cmd] ?? `Выполняю /${cmd}`, runId, ctx.message?.message_thread_id, () => execute(cmd, tctx, arg, { runId }));
     addMsg(tctx, "bot", result.text.slice(0, 500));
 
     const outputSettings = getUserSettings(uid);
@@ -879,9 +885,9 @@ export function createBot(def: BotDef, token: string): Bot {
     const budget = allowGlobalBudget();
     if (!budget.ok) return void ctx.reply(`🏦 Дневной бюджет агентства исчерпан (${budget.limit} исполнений).`, { message_thread_id: thread });
     ensureDraftClient(tctx, "Новый клиент", uid);
-    await ctx.reply(COMMANDS.goal.progress!, { message_thread_id: thread });
     console.log(`[run:${def.username}] /goal шаблон ${templateId} a${account.id}: "${goalText.slice(0, 60)}"`);
-    const result = await execute("goal", tctx, goalText);
+    const runId = newRunId();
+    const result = await withLiveStatus(ctx, COMMAND_TITLES.goal, runId, thread, () => execute("goal", tctx, goalText, { runId }));
     await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
     await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {

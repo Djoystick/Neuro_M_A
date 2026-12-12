@@ -101,7 +101,9 @@ const STEP_LABELS: Record<string, string> = {
   cluster: "Сгруппировал запросы по намерению",
   brief: "Собрал ТЗ",
   smm: "Подготовил контент",
-  copywriter: "Написал текст",
+  research: "Собрал материалы сайта и темы",
+  editor: "Проверил стиль и факты",
+  posts: "Написал тексты публикаций",
   write: "Написал текст",
 };
 
@@ -121,7 +123,7 @@ export function formatLiveStatus(title: string, events: TaskEventRow[]): string 
   let currentShown = false;
   for (const step of steps) {
     const e = finalByStep.get(step);
-    const label = STEP_LABELS[step] ?? step;
+    const label = e?.title ?? STEP_LABELS[step] ?? step;
     if (e?.status === "ok") lines.push(`✓ ${label}`);
     else if (e?.status === "failed") lines.push(`⚠ ${label} — не удалось, продолжаю с доступными данными`);
     else if (!currentShown) { lines.push(`● ${label}`); currentShown = true; }

@@ -51,6 +51,11 @@ export async function chat(
     }
     try {
       const out = await callOnce(entry, key, slot, system, user, opts, isLast);
+      // Отказ фильтра провайдера — не результат: пробуем следующую модель слота.
+      if (isProviderRefusal(out)) {
+        errors.push(`${entry.model}: отказ провайдера вместо ответа`);
+        continue;
+      }
       if (cKey) cacheSet(cKey, out, cacheTtlMs());
       return out;
     } catch (err) {
@@ -66,6 +71,51 @@ export async function chat(
 const SOFT_TIMEOUT_MS = 90_000;
 const HARD_TIMEOUT_MS = 180_000;
 
+/** Ответы-заглушки провайдера приходят как обычный content: это не ответ модели, а отказ фильтра. */
+const PROVIDER_REFUSAL = /^(нейросеть не может обработать|не могу обработать|я не могу помочь|i can(?:no|')t help|i'?m sorry,? but i can)/i;
+
+export function isProviderRefusal(text: string): boolean {
+  return PROVIDER_REFUSAL.test(text.trim());
+}
+
+/** Потолок повтора при усечённом reasoning-ответе: выше — уже не экономия, а риск таймаута. */
+const MAX_TOKENS_CAP = 8000;
+interface ChatResponse {
+  choices?: Array<{ finish_reason?: string; message?: { content?: string; reasoning_content?: string } }>;
+  usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number };
+}
+
+async function postChat(
+  entry: ModelEntry,
+  key: string,
+  system: string,
+  user: string,
+  opts: ChatOpts,
+  signal: AbortSignal,
+): Promise<ChatResponse> {
+  const res = await fetch(`${entry.base_url}/chat/completions`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model: entry.model,
+      messages: [
+        { role: "system", content: system },
+        { role: "user", content: user },
+      ],
+      max_tokens: opts.maxTokens ?? 1200,
+      temperature: opts.temperature ?? 0.7,
+      // reasoning-модели: ограничиваем «раздумья», иначе латентность x10
+      ...(entry.model.includes("deepseek") ? { reasoning_effort: "low" } : {}),
+    }),
+    signal,
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`HTTP ${res.status} ${body.slice(0, 200)}`);
+  }
+  return (await res.json()) as ChatResponse;
+}
+
 async function callOnce(
   entry: ModelEntry,
   key: string,
@@ -80,33 +130,27 @@ async function callOnce(
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), timeoutMs);
   try {
-    const res = await fetch(`${entry.base_url}/chat/completions`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${key}` },
-      body: JSON.stringify({
-        model: entry.model,
-        messages: [
-          { role: "system", content: system },
-          { role: "user", content: user },
-        ],
-        max_tokens: opts.maxTokens ?? 1200,
-        temperature: opts.temperature ?? 0.7,
-        // reasoning-модели: ограничиваем «раздумья», иначе латентность x10
-        ...(entry.model.includes("deepseek") ? { reasoning_effort: "low" } : {}),
-      }),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      const body = await res.text().catch(() => "");
-      throw new Error(`HTTP ${res.status} ${body.slice(0, 200)}`);
+    // 0.15.3: reasoning-модели (gemini-3.8-flash, claude-sonnet-5, gpt-5.6-sol и др.)
+    // тратят max_tokens на reasoning_content, а content приходит пустым с
+    // finish_reason=length. Раньше это выглядело как «пустой ответ модели» на всех
+    // моделях слота сразу и валило /smm. Теперь — один повтор с увеличенным бюджетом.
+
+    let maxTokens = opts.maxTokens ?? 1200;
+    for (let attempt = 0; ; attempt++) {
+      const data = await postChat(entry, key, system, user, { ...opts, maxTokens }, ctrl.signal);
+      logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext(), Date.now() - started);
+      const choice = data.choices?.[0];
+      const text = choice?.message?.content?.trim();
+      if (text) return stripThinkingPreamble(text);
+      const reasoningChars = choice?.message?.reasoning_content?.length ?? 0;
+      const truncated = choice?.finish_reason === "length";
+      if (truncated && attempt === 0 && maxTokens < MAX_TOKENS_CAP) {
+        maxTokens = MAX_TOKENS_CAP; // сразу к потолку: 4000 тоже съедает reasoning, 8000 даёт finish=stop
+        console.log(`[llm] ${slot} ${entry.model}: content пуст при finish_reason=length (reasoning ${reasoningChars} симв.) — повтор с max_tokens=${maxTokens}`);
+        continue;
+      }
+      throw new Error(truncated ? `бюджет ${maxTokens} токенов ушёл на рассуждения (${reasoningChars} симв.), ответа нет` : "пустой ответ модели");
     }
-    const data = (await res.json()) as { choices?: Array<{ message?: { content?: string } }>; usage?: { prompt_tokens?: number; completion_tokens?: number; total_tokens?: number } };
-    const durationMs = Date.now() - started;
-    logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext(), durationMs);
-    let text = data.choices?.[0]?.message?.content?.trim();
-    if (!text) throw new Error("пустой ответ модели");
-    text = stripThinkingPreamble(text);
-    return text;
   } catch (err) {
     const durationMs = Date.now() - started;
     // Неудачные попытки тоже пишем в usage_log (0 токенов, длительность есть) — иначе в 093a

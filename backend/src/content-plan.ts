@@ -36,8 +36,12 @@ export function parseContentPlanTable(rows: string[][]): ContentPlanItem[] | nul
     const get = (i: number): string => (i >= 0 ? cleanCell(r[i] ?? "") : "");
     const joined = r.join(" ");
     const note = joined.match(/\[подтвердить(?::|\s)?([^\]]*)\]/i)?.[1]?.trim();
+    const rawDate = get(date);
+    const normalizedDate = rawDate
+      .replace(/^нед\.?\s*(\d+)\s*[,—-]\s*/i, "Неделя $1, ")
+      .replace(/^(\d+)\s*[,—-]\s*(пн|вт|ср|чт|пт|сб|вс|понедельник|вторник|среда|четверг|пятница|суббота|воскресенье)/i, "Неделя $1, $2");
     return {
-      date: get(date),
+      date: normalizedDate,
       platform: get(platform),
       rubric: get(rubric),
       topic: get(topic).replace(/\s*\[подтвердить[^\]]*\]/gi, "").trim(),
@@ -142,6 +146,10 @@ export function replaceContentPlanTableWithSummary(md: string): string {
   }
   return out.join("\n");
 }
+/** Публикации плана из markdown: нужны, чтобы привязать к ним готовые посты. */
+export function contentPlanItemsFromMarkdown(md: string): ContentPlanItem[] {
+  return parseContentPlanTable(tableRowsFromMarkdown(md)) ?? [];
+}
 
 function platformSlug(platform: string): string {
   if (/telegram|телеграм/i.test(platform)) return "telegram";
@@ -149,25 +157,47 @@ function platformSlug(platform: string): string {
   return "other";
 }
 
-/** HTML-календарь: недели и карточки публикаций с рабочими полями, а не широкая таблица. */
-export function renderContentPlanHtml(rows: string[][]): string | null {
+/**
+ * HTML-календарь для копипаста: каждая карточка несёт готовый текст поста,
+ * кнопку копирования и метаданные площадки. Ключ поста — номер публикации в плане.
+ */
+export function renderContentPlanHtml(rows: string[][], bodies?: Map<number, string>): string | null {
   const items = parseContentPlanTable(rows);
   if (!items) return null;
+  let n = 0;
   const weeks = groupByWeek(items).map((group) => {
     const cards = group.items.map((item) => {
       const { day } = weekAndDay(item.date);
+      const index = ++n;
+      const body = bodies?.get(index);
       const warning = item.needsConfirmation
         ? `<p class="post-warning">⚠ Подтвердить: ${esc(item.confirmNote || "факт перед публикацией")}</p>`
         : "";
+      const bodyHtml = body
+        ? `<div class="post-body" id="post-${index}">${postBodyHtml(body)}</div>`
+          + `<textarea class="copy-source" id="copy-${index}" hidden readonly>${esc(body)}</textarea>`
+          + `<button class="copy-btn" type="button" data-copy="copy-${index}">Скопировать текст</button>`
+        : `<p class="post-missing">Текст поста не сгенерирован — повторите /smm.</p>`;
       return `<article class="post-card" data-platform="${platformSlug(item.platform)}">`
         + `<div class="post-top"><span class="post-day">${esc(day)}</span><span class="platform-badge">${esc(item.platform)}</span></div>`
         + (item.rubric ? `<p class="post-rubric">${esc(item.rubric)}</p>` : "")
         + `<h4 class="post-topic">${esc(item.topic)}</h4>`
         + warning
+        + bodyHtml
         + `<footer class="post-meta">${item.format ? `<span>${esc(item.format)}</span>` : ""}${item.cta ? `<span class="post-cta">CTA: ${esc(item.cta)}</span>` : ""}</footer>`
         + `</article>`;
     }).join("");
     return `<section class="content-week"><h3>${esc(group.week)} <span>${group.items.length} публ.</span></h3><div class="post-grid">${cards}</div></section>`;
   }).join("");
   return `<div class="content-calendar">${weeks}</div>`;
+}
+
+/** Текст поста → абзацы. Разметку не рендерим: пост копируют как есть, в нём не должно быть звёздочек. */
+function postBodyHtml(body: string): string {
+  return body
+    .split(/\n{2,}/)
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((p) => `<p>${esc(p).replace(/\n/g, "<br>")}</p>`)
+    .join("");
 }

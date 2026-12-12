@@ -71,14 +71,22 @@ test("content plan: Telegram-сводка по неделям без сплющ�
   assert.ok(!html.includes("Дата · Площадка"));
 });
 
-test("content plan: HTML — календарь карточками, полный CTA и предупреждение", () => {
-  const html = buildReport({ title: "Контент-план", sections: [{ label: "Календарь публикаций", markdown: CONTENT_PLAN }] });
+test("content plan: HTML — календарь, полный CTA, предупреждение и копируемый текст поста", () => {
+  const body = "Стартер щёлкает, но двигатель не крутит.\n\n1. Проверьте клеммы и массу.\n\nПозвонить: +7 959 299-31-30";
+  const html = buildReport({ title: "Контент-план", sections: [{
+    label: "Календарь публикаций",
+    markdown: CONTENT_PLAN,
+    posts: new Map([[1, body]]),
+  }] });
   assert.ok(html.includes('class="content-calendar"'));
   assert.ok(html.includes('class="post-card" data-platform="telegram"'));
   assert.ok(html.includes('class="post-card" data-platform="vk"'));
   assert.ok(html.includes("Неделя 2"));
   assert.ok(html.includes("+7 (959) 299-31-30"));
   assert.ok(html.includes("Подтвердить: нужен реальный кейс"));
+  assert.ok(html.includes('class="copy-btn" type="button" data-copy="copy-1"'));
+  assert.ok(html.includes('<textarea class="copy-source" id="copy-1" hidden readonly>'));
+  assert.ok(html.includes("Проверьте клеммы и массу."));
   assert.ok(!html.includes("<table>"));
 });
 
