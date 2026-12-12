@@ -61,12 +61,12 @@ test("runClient: конкуренты сохраняются и видны в д
   const c = getClientByKey(ctx(504))!;
   assert.match(c.competitors ?? "", /club999/);
   assert.match(c.competitors ?? "", /АвтоДиагност/);
-  const shown = await runClient(ctx(504), "");
+  const shown = String(await runClient(ctx(504), ""));
   assert.match(shown, /Конкуренты:/);
 });
 
 test("runClient: пустой /client создаёт черновик и ведёт в пульт, а не задаёт вопросы", async () => {
-  const out = await runClient(ctx(502), "");
+  const out = String(await runClient(ctx(502), ""));
   assert.match(out, /Черновик досье создан/);
   assert.match(out, /пульте/);
   assert.equal(getClientByKey(ctx(502))?.business, "");
@@ -74,13 +74,43 @@ test("runClient: пустой /client создаёт черновик и вед�
 
 test("runClient: «заново» не стирает досье — перезаполнение в пульте", async () => {
   await runClient(ctx(503), "Пекарня — хлеб и выпечка");
-  const out = await runClient(ctx(503), "заново");
+  const out = String(await runClient(ctx(503), "заново"));
   assert.match(out, /Заполнить заново/);
   assert.equal(getClientByKey(ctx(503))?.business, "хлеб и выпечка");
 });
 
 test("runClient: поле длиннее лимита отклоняется с понятной ошибкой", async () => {
-  const out = await runClient(ctx(505), `Клиент: ${"А".repeat(100)}\nБизнес: тест`);
+  const out = String(await runClient(ctx(505), `Клиент: ${"А".repeat(100)}\nБизнес: тест`));
   assert.match(out, /длиннее 80/);
   assert.equal(getClientByKey(ctx(505)), undefined);
+});
+
+const { resolveActiveClient, setActiveClient, listClients } = await import("../src/clients.ts");
+
+test("active client: явный выбор перекрывает досье темы; выбор в теме не затрагивает другую", async () => {
+  await runClient(ctx(601), "Автоэлектрик — диагностика");
+  await runClient(ctx(602), "Пекарня — хлеб");
+  const bakery = listClients(account.id).find((c) => c.name === "Пекарня")!;
+  const car = listClients(account.id).find((c) => c.name === "Автоэлектрик")!;
+  setActiveClient(ctx(601), bakery.id!);
+  assert.equal(resolveActiveClient(ctx(601))?.name, "Пекарня");
+  assert.equal(resolveActiveClient(ctx(602))?.name, "Пекарня"); // исходный клиент темы 602 и так пекарня
+  setActiveClient(ctx(602), car.id!);
+  assert.equal(resolveActiveClient(ctx(602))?.name, "Автоэлектрик");
+  assert.equal(resolveActiveClient(ctx(601))?.name, "Пекарня");
+});
+
+test("active client: выбор в теме без досье не подменяет другие темы", () => {
+  const bakery = listClients(account.id).find((c) => c.name === "Пекарня")!;
+  setActiveClient(ctx(603), bakery.id!);
+  assert.equal(resolveActiveClient(ctx(603))?.name, "Пекарня");
+  assert.equal(resolveActiveClient(ctx(604)), undefined);
+});
+
+test("active client: правки через /client обновляют выбранное досье", async () => {
+  const bakery = listClients(account.id).find((c) => c.name === "Пекарня")!;
+  setActiveClient(ctx(605), bakery.id!);
+  await runClient(ctx(605), "География: Луганск");
+  assert.equal(getClientByKey(ctx(605)), undefined);
+  assert.equal(listClients(account.id).find((c) => c.name === "Пекарня")!.region, "Луганск");
 });

@@ -128,6 +128,32 @@ export function getClientById(accountId: number, id: number): ClientDossier | un
   return row ? rowToDossier(row) : undefined;
 }
 
+/** Активный клиент чата/темы: явный выбор перекрывает досье темы; без выбора — прежнее поведение. */
+export function getActiveClientId(key: ClientKey): number | undefined {
+  const db = getDb();
+  const row = db.prepare('SELECT client_id FROM active_client WHERE account_id = ? AND chat_id = ? AND thread_id = ?').get(key.accountId, key.chatId, key.threadId) as { client_id: number } | undefined;
+  if (row) return Number(row.client_id);
+  if (key.threadId !== 0) {
+    const dm = db.prepare('SELECT client_id FROM active_client WHERE account_id = ? AND chat_id = ? AND thread_id = 0').get(key.accountId, key.chatId) as { client_id: number } | undefined;
+    if (dm) return Number(dm.client_id);
+  }
+  return undefined;
+}
+
+export function setActiveClient(key: ClientKey, clientId: number): void {
+  const db = getDb();
+  const client = db.prepare('SELECT id FROM clients WHERE id = ? AND account_id = ?').get(clientId, key.accountId) as { id: number } | undefined;
+  if (!client) throw new Error('Клиент не найден в этом аккаунте');
+  db.prepare('INSERT INTO active_client (account_id, chat_id, thread_id, client_id, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(account_id, chat_id, thread_id) DO UPDATE SET client_id = excluded.client_id, updated_at = excluded.updated_at').run(key.accountId, key.chatId, key.threadId, clientId, Date.now());
+}
+
+/** Контекстный клиент: явный выбор активного, иначе досье текущей темы. */
+export function resolveActiveClient(key: ClientKey): ClientDossier | undefined {
+  const activeId = getActiveClientId(key);
+  if (activeId !== undefined) return getClientById(key.accountId, activeId);
+  return getClientByKey(key);
+}
+
 export function upsertClient(key: ClientKey, dossier: DossierFields, updatedBy?: number): ClientDossier {
   const db = getDb();
   const updated_at = new Date().toISOString();
@@ -138,7 +164,7 @@ export function upsertClient(key: ClientKey, dossier: DossierFields, updatedBy?:
   }
   const conflict = db.prepare('SELECT account_id FROM clients WHERE chat_id = ? AND thread_id = ?').get(key.chatId, key.threadId) as { account_id: number } | undefined;
   if (conflict) throw new Error('Эта тема уже привязана к другому аккаунту');
-  db.prepare('INSERT INTO clients (account_id, chat_id, thread_id, name, business, region, site, contacts, smm_platforms, smm_topics, smm_frequency, tone, notes, competitors, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(key.accountId, key.chatId, key.threadId, dossier.name, dossier.business, dossier.region, dossier.site ?? null, dossier.contacts ?? null, dossier.smm_platforms ?? null, dossier.smm_topics ?? null, dossier.smm_frequency ?? null, dossier.tone, dossier.notes ?? null, dossier.competitors ?? null, updatedBy ?? null, updated_at);
+  db.prepare('INSERT INTO clients (account_id, chat_id, thread_id, name, business, region, site, contacts, smm_platforms, smm_topics, smm_frequency, tone, notes, competitors, updated_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)').run(key.accountId, key.chatId, key.threadId, dossier.name, dossier.business, dossier.region ?? "", dossier.site ?? "", dossier.contacts ?? "", dossier.smm_platforms ?? "", dossier.smm_topics ?? "", dossier.smm_frequency ?? "", dossier.tone, dossier.notes ?? "", dossier.competitors ?? "", updatedBy ?? null, updated_at);
   return getClientByKey(key)!;
 }
 
@@ -160,14 +186,14 @@ export function ensureDraftClient(key: ClientKey, name = 'Новый клиен�
 }
 
 export function getClientSite(key: ClientKey): string | undefined {
-  const site = getClientByKey(key)?.site?.trim();
+  const site = resolveActiveClient(key)?.site?.trim();
   if (!site) return undefined;
   return /^https?:\/\//i.test(site) ? site : `https://${site}`;
 }
 
 /** Строка контекста для подмешивания в user-часть промпта (пусто если досье нет). */
 export function getClientContext(key: ClientKey): string {
-  const c = getClientByKey(key);
+  const c = resolveActiveClient(key);
   if (!c || (!c.name && !c.business)) return '';
   const lines = ['ДОСЬЕ КЛИЕНТА (обязательный контекст задачи — не выдумывай сверх него):'];
   if (c.name) lines.push('Клиент: ' + c.name);

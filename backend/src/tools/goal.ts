@@ -13,7 +13,7 @@ function goalLimitPerDay(): number {
 }
 import { buildReport, intentStatsFromTable } from "../format.ts";
 import { summarizeContentPlanMarkdown } from "../content-plan.ts";
-import { getClientContext, getClientSite, getClientByKey } from "../clients.ts";
+import { getClientContext, getClientSite, resolveActiveClient } from "../clients.ts";
 import { getAccountStaff, getClientStaff, validatePlan, staffPreset, staffRole, applyPresetChain } from "../staff.ts";
 import { getThread, type ThreadContext } from "../context.ts";
 import { stripInventedUrls } from "../cleanup.ts";
@@ -108,7 +108,8 @@ export async function runGoal(ctx: ThreadContext, goal: string, opts?: { runId?:
   }
 
   // Воркфлоу аккаунта/клиента известен ДО декомпозиции: пресет задаёт и промпт менеджера, и шаблон цепочки.
-  const _staffSettings = (() => { const c = getClientByKey(ctx); return c?.id ? getClientStaff(ctx.accountId, c.id) : getAccountStaff(ctx.accountId); })();
+  const activeDossier = resolveActiveClient(ctx);
+  const _staffSettings = (() => { const c = activeDossier; return c?.id ? getClientStaff(ctx.accountId, c.id) : getAccountStaff(ctx.accountId); })();
   // 1. Декомпозиция (с ретраем и страховочным планом — менеджер не имеет права «молчать»)
   let plan: Subtask[] = [];
   let lastRaw = "";

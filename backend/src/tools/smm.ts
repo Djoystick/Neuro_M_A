@@ -3,7 +3,7 @@
 import { chat } from "../llm.ts";
 import { canUsePaidEmployee } from "../access.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
-import { getClientContext, getClientByKey } from "../clients.ts";
+import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { extractCompetitorVkTargets, fetchVkCompetitors, formatCompetitorList, formatVkCompetitors } from "../vk.ts";
 import { loadSkill } from "../skills.ts";
@@ -35,7 +35,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const eventBase = { runId: opts.runId, accountId: ctx.accountId, userId: ctx.userId, chatId: ctx.chatId, threadId: ctx.threadId, taskType: "smm" };
   const progress = (step: string, status: "started" | "ok" | "failed", title: string) => recordTaskEvent({ ...eventBase, event: "task_step", step, status, title });
   progress("research", "started", "Собираю материалы сайта и темы");
-  const dossier = getClientByKey(ctx);
+  const dossier = resolveActiveClient(ctx);
   const vkTargets = extractCompetitorVkTargets(arg, dossier);
   const vkPosts = vkTargets.length ? await fetchVkCompetitors(vkTargets) : [];
   const web = await gatherWebContext([arg || dossier?.business || "", `${arg || dossier?.business || ""} ${dossier?.region ?? ""}`.trim(), `${dossier?.smm_topics ?? ""} тренды`.trim()], dossierUrls(dossier));

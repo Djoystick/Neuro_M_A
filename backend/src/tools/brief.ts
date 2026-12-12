@@ -8,7 +8,7 @@ import { getSettings, limitOrInfinity } from "../settings.ts";
 function briefLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.brief_per_day);
 }
-import { getClientContext, getClientByKey } from "../clients.ts";
+import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
@@ -42,7 +42,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 300)}`)
     .join("\n");
-  const dossier = getClientByKey(ctx);
+  const dossier = resolveActiveClient(ctx);
   const web = await gatherWebContext([topic.trim(), `${topic.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   let raw = await chat(
     "writing",

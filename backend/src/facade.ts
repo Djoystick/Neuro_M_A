@@ -112,13 +112,13 @@ function stepLabel(e: TaskEventRow): string {
 }
 
 /** Живой статус одного редактируемого сообщения: план и фактические шаги из task_events. */
-export function formatLiveStatus(title: string, events: TaskEventRow[]): string {
+export function formatLiveStatus(title: string, events: TaskEventRow[], clientName?: string): string {
   const plan = events.find((e) => e.step === "plan");
   const planned = Array.isArray(plan?.meta.steps) ? (plan.meta.steps as string[]) : [];
   const finalByStep = new Map<string, TaskEventRow>();
   for (const e of events) if (e.event === "task_step" && e.step && e.step !== "plan") finalByStep.set(e.step, e);
   const steps = planned.length ? planned : [...finalByStep.keys()];
-  const lines = [`⏳ ${title}`, ""];
+  const lines = [`⏳ ${title}`, ...(clientName ? [`👤 Клиент: ${clientName}`] : []), ""];
   if (!steps.length) lines.push("● Собираю данные и готовлю результат");
   let currentShown = false;
   for (const step of steps) {

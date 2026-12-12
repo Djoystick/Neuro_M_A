@@ -3,7 +3,7 @@
 // Факты — только из досье и материалов цепочки; проходы качества — как у /brief и /smm.
 import { chat } from "../llm.ts";
 import { addMsg, getThread, type ThreadContext } from "../context.ts";
-import { getClientContext, getClientByKey } from "../clients.ts";
+import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { canUsePaidEmployee } from "../access.ts";
 import { loadSkill } from "../skills.ts";
@@ -38,7 +38,7 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
     .slice(-8)
     .map((m) => `${m.role === "user" ? "клиент" : "бот"}: ${m.text.slice(0, 500)}`)
     .join("\n");
-  const dossier = getClientByKey(ctx);
+  const dossier = resolveActiveClient(ctx);
   const web = await gatherWebContext([arg, `${arg} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   const prompt0 = buildWritePrompt(arg, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
   // Подтверждённые факты ищем по ВСЕЙ сохранённой истории темы, а не по окну последних 8:

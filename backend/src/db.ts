@@ -231,6 +231,7 @@ function migrateAccounts(db: any): void {
     CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY AUTOINCREMENT, owner_tg_id INTEGER NOT NULL UNIQUE, name TEXT NOT NULL, username TEXT, plan TEXT NOT NULL DEFAULT 'free', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS account_members (account_id INTEGER NOT NULL, tg_user_id INTEGER NOT NULL, role TEXT NOT NULL DEFAULT 'member', status TEXT NOT NULL DEFAULT 'active', first_name TEXT, username TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY (account_id, tg_user_id));
     CREATE TABLE IF NOT EXISTS group_bindings (chat_id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, bound_by_tg_id INTEGER, bound_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS active_client (account_id INTEGER NOT NULL, chat_id INTEGER NOT NULL, thread_id INTEGER NOT NULL, client_id INTEGER NOT NULL REFERENCES clients(id) ON DELETE CASCADE, updated_at INTEGER NOT NULL, PRIMARY KEY (account_id, chat_id, thread_id));
     CREATE TABLE IF NOT EXISTS user_active_account (user_id INTEGER PRIMARY KEY, account_id INTEGER NOT NULL, updated_at INTEGER NOT NULL);
   `);
   addColumn(db, 'account_members', 'first_name', 'first_name TEXT');

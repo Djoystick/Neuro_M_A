@@ -86,6 +86,7 @@ export function App(props: { authed: boolean }) {
   const [openShop, setOpenShop] = useState('');
   const [paying, setPaying] = useState(false);
   const [clients, setClients] = useState<Client[]>([]);
+  const [activeClientId, setActiveClientId] = useState<number | null>(null);
   const [settings, setSettings] = useState<UserSettings | null>(null);
   const [query, setQuery] = useState('');
   const [clientQuery, setClientQuery] = useState('');
@@ -127,7 +128,9 @@ export function App(props: { authed: boolean }) {
       if (s.status !== 'fulfilled') throw s.reason;
       setDash(d.value as UserDash);
       setEmployees((e.value as { employees: Emp[] }).employees);
-      setClients((c.value as { clients: Client[] }).clients);
+      const clientsPayload = c.value as { clients: Client[]; active_client_id?: number | null };
+      setClients(clientsPayload.clients);
+      setActiveClientId(clientsPayload.active_client_id ?? null);
       setSettings((s.value as { settings: UserSettings }).settings);
       setShop(shopR.status === 'fulfilled' ? (shopR.value as ShopData) : null);
       setQuota(quotaR.status === 'fulfilled' ? (quotaR.value as QuotaData) : null);
@@ -161,6 +164,7 @@ export function App(props: { authed: boolean }) {
   const visibleClients = clientGroups.filter(({ client: c }) => (c.name + ' ' + c.business + ' ' + c.region).toLowerCase().includes(clientQuery.toLowerCase()));
   const onboardDone = [clients.length > 0, clients.some((c) => c.business && c.business !== c.name), used > 0].filter(Boolean).length;
   const readyClient = clients.find((c) => c.business?.trim() && !['мой первый клиент', 'новый клиент', 'клиент'].includes(c.name.trim().toLowerCase()));
+  const activeClient = activeClientId ? clients.find((c) => c.id === activeClientId) : undefined;
   const saveSettings = async () => {
     if (!settings || saving) return;
     setSaving(true);
@@ -194,6 +198,10 @@ export function App(props: { authed: boolean }) {
   const saveStaff = async () => { if (!staff || savingStaff) return; setSavingStaff(true); try { await putJson('/api/me/staff', { preset_id: staffPreset, enabled: staffEnabled }); setToast('Состав штата сохранён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingStaff(false); } };
   const openClientForm = async (c: Client) => { setOpenClient(c); setClientForm({ ...c }); if (c.id) { try { const s = await getJson('/api/me/clients/' + c.id + '/staff') as { settings: { preset_id: string } }; setClientStaffPreset(s.settings.preset_id); } catch { setClientStaffPreset(''); } } };
   const applyClientPreset = async (presetId: string) => { if (!clientForm?.id || !staff) return; const p = staff.presets.find((x) => x.id === presetId); if (!p) return; setClientStaffPreset(presetId); try { await putJson('/api/me/clients/' + clientForm.id + '/staff', { preset_id: presetId, enabled: p.enabled }); setToast('Состав для клиента сохранён'); haptic('ok'); } catch (err) { setToast((err as Error).message); haptic('error'); } };
+  const activateClient = async (c: Client) => {
+    if (!c.id) return;
+    try { await postJson('/api/me/clients/' + c.id + '/activate', {}); setToast('Бот работает с: ' + c.name); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); }
+  };
   const staffEstimate = staff ? staff.catalog.filter((r) => staffEnabled.includes(r.id)).reduce((acc, r) => ({ seconds: acc.seconds + r.chain_cost.seconds, tokens: acc.tokens + r.chain_cost.tokens }), { seconds: 0, tokens: 0 }) : { seconds: 0, tokens: 0 };
   const staffWarnings = staff ? staff.catalog.filter((r) => staffEnabled.includes(r.id)).flatMap((r) => r.requires.filter((req) => !staffEnabled.includes(req)).map((req) => r.title + ' работает по брифу: в цепочку автоматически встанет ' + (staff.catalog.find((x) => x.id === req)?.title ?? req))) : [];
   const dossierField = (label: string, key: keyof typeof DOSSIER_LIMITS, placeholder: string, area = false) => clientForm ? (
@@ -273,7 +281,7 @@ export function App(props: { authed: boolean }) {
             <section className='panel status-panel'>
               <div className='status-copy'>
                 <h2>Привет{dash && dash.name ? ', ' + dash.name : ''}</h2>
-                <p className='hint'>{readyClient ? 'Досье готово: ' + readyClient.name + '. Выбери задачу ниже или напиши Тимлиду своими словами.' : 'Сначала досье бизнеса: пришли Тимлиду ссылку на сайт или «Название, Город» — он соберёт досье сам.'}</p>
+                <p className='hint'>{activeClient ? 'Бот работает с клиентом «' + activeClient.name + '». ' : ''}{readyClient ? 'Досье готово: ' + readyClient.name + '. Выбери задачу ниже или напиши Тимлиду своими словами.' : 'Сначала досье бизнеса: пришли Тимлиду ссылку на сайт или «Название, Город» — он соберёт досье сам.'}</p>
                 <p className='status-line'>Сегодня использовано {used} из {limit <= 0 ? 'без лимита' : String(limit)} запросов</p>
                 <div className='progress-track'><span style={{ width: (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0) + '%' }} /></div>
               </div>
@@ -426,7 +434,7 @@ export function App(props: { authed: boolean }) {
                 {visibleClients.map(({ client: c, count }, i) => (
                   <button className='emp-row client-row' key={c.id ?? c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); void openClientForm(c); }}>
                     <span className={'staff-avatar g' + ((i % 4) + 1)}>{c.name.slice(0, 1)}</span>
-                    <span className='emp-copy'><b>{c.name}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{c.completeness ? <span className='meta-chip'>Досье {c.completeness.filled}/{c.completeness.total}</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
+                    <span className='emp-copy'><b>{c.name}{activeClientId === c.id ? ' ●' : ''}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{c.completeness ? <span className='meta-chip'>Досье {c.completeness.filled}/{c.completeness.total}</span> : null}{activeClientId === c.id ? <span className='meta-chip'>активный</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
                     <span className='chev'><Icon name='chevron' size={18} /></span>
                   </button>
                 ))}
@@ -455,9 +463,9 @@ export function App(props: { authed: boolean }) {
                   <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
                   <div className='sheet-actions'>
                     <button className='btn' disabled={savingClient || !clientForm.name.trim() || !clientForm.business.trim()} onClick={() => void saveClient()}>{savingClient ? 'Сохраняю…' : 'Сохранить'}</button>
+                    {clientForm.id && activeClientId !== clientForm.id ? <button className='btn ghost' onClick={() => void activateClient(clientForm)}>Работать с этим клиентом</button> : null}
                     <button className='btn ghost' onClick={refillClient}>Заполнить заново</button>
                     <button className='btn ghost' onClick={() => void copy('/goal увеличить заявки с сайта')}><Icon name='target' size={17} /> Цель</button>
-                    {clientForm.id && dash?.account?.role === 'owner' ? <button className='btn danger' onClick={() => void removeClient()}>Удалить</button> : null}
                   </div>
                 </div>
               </div>

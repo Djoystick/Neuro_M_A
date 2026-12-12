@@ -6,6 +6,7 @@
 import { Bot, BotError, InlineKeyboard, InputFile, type Context } from "grammy";
 import type { BotDef } from "./types.ts";
 import { COMMANDS, COMMAND_TITLES, execute, type CommandResult } from "./router.ts";
+import { runClient } from "./tools/client.ts";
 import { addMsg, type ThreadContext } from "./context.ts";
 import { slotsOverview } from "./llm.ts";
 import { mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
@@ -15,7 +16,7 @@ import { activateShopPayment, revokeShopPayment, validateShopPayment } from "./p
 import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
 import { resolveBotAccount, type TgUserLike } from "./accounts.ts";
-import { dossierCompleteness, ensureDraftClient, getClientByKey, listClients, upsertClient } from "./clients.ts";
+import { dossierCompleteness, ensureDraftClient, getClientById, getClientByKey, resolveActiveClient, setActiveClient, upsertClient, listClients } from "./clients.ts";
 import { buildDraft, clearDraft, formatDraft, getDraft, parseOnboardingInput, setDraft } from "./onboarding.ts";
 import type { EnrichResult } from "./enrich.ts";
 import { listTaskEvents, newRunId, recentTaskRuns, recordTaskEvent } from "./task-events.ts";
@@ -149,12 +150,12 @@ export function createBot(def: BotDef, token: string): Bot {
     return kb;
   }
   /** Живой статус: одно сообщение, которое редактируется по мере шагов задачи. */
-  async function withLiveStatus(botCtx: Context, taskTitle: string, runId: string, thread: number | undefined, work: () => Promise<CommandResult>): Promise<CommandResult> {
+  async function withLiveStatus(botCtx: Context, taskTitle: string, runId: string, thread: number | undefined, work: () => Promise<CommandResult>, clientName?: string): Promise<CommandResult> {
     let statusMsg: { message_id: number } | undefined;
-    try { statusMsg = await botCtx.reply(formatLiveStatus(taskTitle, []), { message_thread_id: thread }); } catch { /* статус не должен блокировать задачу */ }
-    let last = formatLiveStatus(taskTitle, []);
+    try { statusMsg = await botCtx.reply(formatLiveStatus(taskTitle, [], clientName), { message_thread_id: thread }); } catch { /* статус не должен блокировать задачу */ }
+    let last = formatLiveStatus(taskTitle, [], clientName);
     const timer = statusMsg && botCtx.chat ? setInterval(() => {
-      const next = formatLiveStatus(taskTitle, listTaskEvents(runId));
+      const next = formatLiveStatus(taskTitle, listTaskEvents(runId), clientName);
       if (next === last) return;
       last = next;
       void botCtx.api.editMessageText(botCtx.chat!.id, statusMsg!.message_id, next).catch(() => {});
@@ -191,10 +192,10 @@ export function createBot(def: BotDef, token: string): Bot {
     const staff = getAccountStaff(account.id);
     const canPaid = (id: string): boolean => canUsePaidEmployee(account.id, uid, id);
     const tctx = threadContext(ctx, account.id);
-    const currentClient = getClientByKey(tctx);
-    const client = currentClient?.business
-      ? currentClient
-      : listClients(account.id).find((c) => c.business && c.name !== "Мой первый клиент" && c.name !== "Новый клиент") ?? currentClient;
+    const currentClient = resolveActiveClient(tctx);
+    const client = currentClient;
+    // Активный клиент — явный выбор (active_client) или досье темы. Молчаливый фолбэк на
+    // «первый попавшийся клиент аккаунта» убран: не выбран — панели сами скажут об этом.
     let text = "";
     let kb = new InlineKeyboard();
     if (screen === "staff") {
@@ -289,17 +290,25 @@ export function createBot(def: BotDef, token: string): Bot {
     });
   }
 
-  async function deliverText(ctx: Context, thread: number | undefined, raw: string, uid?: number, attachments?: CommandResult["attachments"], noPreview = false, fullText?: string): Promise<void> {
+/** Строки кнопок из CommandResult → InlineKeyboard. */
+function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const row of rows) for (const b of row) kb.text(b.text, b.callback);
+  return kb;
+}
+
+  async function deliverText(ctx: Context, thread: number | undefined, raw: string, uid?: number, attachments?: CommandResult["attachments"], noPreview = false, fullText?: string, replyMarkup?: InlineKeyboard): Promise<void> {
     const settings = uid ? getUserSettings(uid) : undefined;
     const effective = fullText && !(settings?.result_detail === "short" && settings.report_file) ? fullText : raw;
     const canPreview = !noPreview && !!settings && settings.result_detail === "short" && settings.report_file && !!attachments?.length;
     const preview = canPreview ? previewMarkdown(effective) : { text: effective, truncated: false };
     const text = preview.truncated ? `${preview.text}\n\nПолная версия — в файле ниже.` : preview.text;
-    for (const chunk of splitText(text)) {
+    for (const [index, chunk] of splitText(text).entries()) {
+      const options = { message_thread_id: thread, ...(replyMarkup && index === 0 ? { reply_markup: replyMarkup } : {}) };
       try {
-        await ctx.reply(mdToTelegramHtml(chunk), { message_thread_id: thread, parse_mode: "HTML" });
+        await ctx.reply(mdToTelegramHtml(chunk), { ...options, parse_mode: "HTML" });
       } catch {
-        await ctx.reply(mdToPlainText(chunk).slice(0, MAX_TG_MESSAGE), { message_thread_id: thread });
+        await ctx.reply(mdToPlainText(chunk).slice(0, MAX_TG_MESSAGE), options);
       }
     }
   }
@@ -310,7 +319,7 @@ export function createBot(def: BotDef, token: string): Bot {
     if (!acctRes.ok) return void ctx.reply(acctRes.reason, { message_thread_id: thread });
     const account = acctRes.account;
     const tctx = threadContext(ctx, account.id);
-    if (task.command !== "analyze" && !isDossierReady(getClientByKey(tctx))) {
+    if (task.command !== "analyze" && !isDossierReady(resolveActiveClient(tctx))) {
       if (ctx.chat?.type === "private") {
         setPendingFacade(uid, { kind: "awaiting_business", task });
         await ctx.reply(`Понял: ${task.title.toLowerCase()}.\n\nСначала один шаг: пришли ссылку на сайт бизнеса или «Название, Город». Соберу досье и сразу перейду к задаче.`, { message_thread_id: thread });
@@ -328,7 +337,7 @@ export function createBot(def: BotDef, token: string): Bot {
 
     addMsg(tctx, "user", task.arg.slice(0, 500));
     const runId = newRunId();
-    const result = await withLiveStatus(ctx, task.title, runId, thread, () => execute(task.command, tctx, task.arg, { runId }));
+    const result = await withLiveStatus(ctx, task.title, runId, thread, () => execute(task.command, tctx, task.arg, { runId }), resolveActiveClient(tctx)?.name);
     addMsg(tctx, "bot", result.text.slice(0, 500));
     await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
     await sendAttachments(ctx, result.attachments, thread, uid);
@@ -604,7 +613,7 @@ export function createBot(def: BotDef, token: string): Bot {
     if (cmd === "start") {
       if (isPrivate && def.id === "lead") {
         if (arg === "pult") return void sendPult(ctx, true);
-        const client = getClientByKey(tctx);
+        const client = resolveActiveClient(tctx);
         const ready = isDossierReady(client);
         if (ready) clearPendingFacade(uid);
         else if (getPendingFacade(uid)?.kind !== "awaiting_business") setPendingFacade(uid, { kind: "awaiting_business" });
@@ -658,7 +667,7 @@ export function createBot(def: BotDef, token: string): Bot {
     addMsg(tctx, "user", `/${cmd} ${arg}`.slice(0, 500));
     console.log(`[run:${def.username}] /${cmd} a${account.id} "${arg.slice(0, 60)}"`);
     const runId = newRunId();
-    const result = await withLiveStatus(ctx, COMMAND_TITLES[cmd] ?? `Выполняю /${cmd}`, runId, ctx.message?.message_thread_id, () => execute(cmd, tctx, arg, { runId }));
+    const result = await withLiveStatus(ctx, COMMAND_TITLES[cmd] ?? `Выполняю /${cmd}`, runId, ctx.message?.message_thread_id, () => execute(cmd, tctx, arg, { runId }), resolveActiveClient(tctx)?.name);
     addMsg(tctx, "bot", result.text.slice(0, 500));
 
     const outputSettings = getUserSettings(uid);
@@ -685,7 +694,8 @@ export function createBot(def: BotDef, token: string): Bot {
       await replyInThread(ctx, short);
       await sendAttachments(ctx, result.attachments, undefined, uid);
     } else {
-      await deliverText(ctx, ctx.message?.message_thread_id, result.text, uid, result.attachments, result.noPreview, result.fullText);
+      const kb = result.keyboard ? keyboardFromRows(result.keyboard) : undefined;
+      await deliverText(ctx, ctx.message?.message_thread_id, result.text, uid, result.attachments, result.noPreview, result.fullText, kb);
       await sendAttachments(ctx, result.attachments, undefined, uid);
     }
     if (!result.failed) {
@@ -789,6 +799,39 @@ export function createBot(def: BotDef, token: string): Bot {
       }
       return void ctx.answerCallbackQuery();
     }
+    if (data.startsWith("aclp:")) {
+      if (def.id !== "lead") return void ctx.answerCallbackQuery();
+      const page = data.slice("aclp:".length);
+      if (page === "noop") return void ctx.answerCallbackQuery();
+      await ctx.answerCallbackQuery();
+      const res = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: false });
+      if (!res.ok) { await ctx.answerCallbackQuery({ text: res.reason }); return; }
+      const thread = ctx.callbackQuery.message?.message_thread_id ?? 0;
+      const result = await runClient({ accountId: res.account.id, chatId: ctx.chat?.id ?? 0, threadId: thread, userId: ctx.from?.id ?? 0 }, `смени ${page}`);
+      const payload = typeof result === "string" ? { text: result } : result;
+      return void ctx.reply(payload.text, { message_thread_id: thread, ...(payload.keyboard ? { reply_markup: keyboardFromRows(payload.keyboard) } : {}) });
+    }
+    if (data.startsWith("acl:")) {
+      if (def.id !== "lead") return void ctx.answerCallbackQuery();
+      const thread = ctx.callbackQuery.message?.message_thread_id;
+      const uid = ctx.from?.id ?? 0;
+      const access = canUse(ctx.chat?.id ?? 0, uid);
+      if (!access.ok) { await ctx.answerCallbackQuery({ text: access.reason }); return; }
+      const res = resolveBotAccount({ chatId: ctx.chat?.id ?? 0, chatType: ctx.chat?.type, user: userLike(ctx), bindGroup: false });
+      if (!res.ok) { await ctx.answerCallbackQuery({ text: res.reason }); return; }
+      const tctx = threadContext(ctx, res.account.id);
+      const clientId = Number(data.slice("acl:".length));
+      try {
+        const client = getClientById(res.account.id, clientId);
+        if (!client) throw new Error("Клиент не найден");
+        setActiveClient(tctx, clientId);
+        await ctx.answerCallbackQuery({ text: `Работаю с: ${client.name}` });
+        return void ctx.reply(`✅ Работаю с: ${client.name}${client.business ? ` — ${client.business}` : ""}.\nВсе задачи в ${thread && thread !== 0 ? "этой теме" : "личке"} теперь используют это досье.`, { message_thread_id: thread });
+      } catch (e) {
+        await ctx.answerCallbackQuery({ text: (e as Error).message.slice(0, 190), show_alert: true });
+      }
+      return;
+    }
     if (data.startsWith("task:")) {
       if (def.id !== "lead") return void ctx.answerCallbackQuery();
       const uid = ctx.from?.id ?? 0;
@@ -887,7 +930,7 @@ export function createBot(def: BotDef, token: string): Bot {
     ensureDraftClient(tctx, "Новый клиент", uid);
     console.log(`[run:${def.username}] /goal шаблон ${templateId} a${account.id}: "${goalText.slice(0, 60)}"`);
     const runId = newRunId();
-    const result = await withLiveStatus(ctx, COMMAND_TITLES.goal, runId, thread, () => execute("goal", tctx, goalText, { runId }));
+    const result = await withLiveStatus(ctx, COMMAND_TITLES.goal, runId, thread, () => execute("goal", tctx, goalText, { runId }), resolveActiveClient(tctx)?.name);
     await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
     await sendAttachments(ctx, result.attachments, thread, uid);
     if (!result.failed) {

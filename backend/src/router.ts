@@ -25,6 +25,8 @@ export interface CommandResult {
   noPreview?: boolean;
   attachments?: Attachment[];
   report?: WidgetData; // структурированные данные — в личке бот покажет их виджетом
+  /** Inline-кнопки к ответу: выбор активного клиента и подобные действия. */
+  keyboard?: Array<Array<{ text: string; callback: string }>>;
   runId?: string;
   failed?: boolean;
 }

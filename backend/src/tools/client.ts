@@ -1,6 +1,6 @@
 // /client — быстрый инструмент досье: черновик одной строкой и правка полей.
 // Обучение и полная форма досье — в пульте (TMA). Опроса из вопросов в боте больше нет.
-import { getClientByKey, upsertClient, ensureDraftClient, validateDossier, dossierCompleteness, DOSSIER_LABELS, DOSSIER_LIMITS, type ClientDossier } from "../clients.ts";
+import { getClientByKey, resolveActiveClient, listClients, setActiveClient, updateClientById, upsertClient, ensureDraftClient, validateDossier, dossierCompleteness, DOSSIER_LABELS, DOSSIER_LIMITS, type ClientDossier } from "../clients.ts";
 import type { ThreadContext } from "../context.ts";
 
 const EDIT_HINT = "Полная форма — в пульте: Клиенты → карточка клиента. Здесь быстро: /client Название — услуги; поле: /client Конкуренты: Имя | vk.com/группа | чем отличается";
@@ -90,12 +90,27 @@ function saveMerged(ctx: ThreadContext, patch: Partial<ClientDossier>, cur?: Cli
     competitors: patch.competitors ?? cur?.competitors ?? "",
   };
   const d = validateDossier(candidate, cur, { requireCore: false });
-  return upsertClient(ctx, d, ctx.userId);
+  return cur?.id ? updateClientById(ctx.accountId, cur.id, d, ctx.userId) : upsertClient(ctx, d, ctx.userId);
 }
 
-export async function runClient(ctx: ThreadContext, input: string): Promise<string> {
+/** Результат /client: текст и, при выборе клиента, inline-клавиатура переключения. */
+export interface ClientCommandResult { text: string; keyboard?: Array<Array<{ text: string; callback: string }>> }
+
+export async function runClient(ctx: ThreadContext, input: string): Promise<ClientCommandResult | string> {
   const text = input.trim();
-  const cur = getClientByKey(ctx);
+  const cur = resolveActiveClient(ctx);
+  const switchMatch = text.match(/^(?:смени|сменить|выбрать|выбор|switch)(?:\s+(\d+))?$/i) || (text === "смена" ? [text, "1"] : null);
+  if (switchMatch) {
+    const clients = listClients(ctx.accountId).filter((c) => c.name && c.name !== "Новый клиент" && c.name !== "Мой первый клиент");
+    if (!clients.length) return "Пока нет ни одного клиента. Создай: /client Название — чем занимается";
+    const pageSize = 8;
+    const pages = Math.max(1, Math.ceil(clients.length / pageSize));
+    const page = Math.min(pages, Math.max(1, Number(switchMatch[1] ?? 1)));
+    const currentId = cur?.id;
+    const keyboard: Array<Array<{ text: string; callback: string }>> = clients.slice((page - 1) * pageSize, page * pageSize).map((c) => [{ text: `${c.id === currentId ? "✓ " : ""}${c.name}`.slice(0, 60), callback: `acl:${c.id}` }]);
+    if (pages > 1) keyboard.push([{ text: page > 1 ? "← Назад" : "·", callback: page > 1 ? `aclp:${page - 1}` : "aclp:noop" }, { text: `${page}/${pages}`, callback: "aclp:noop" }, { text: page < pages ? "Вперёд →" : "·", callback: page < pages ? `aclp:${page + 1}` : "aclp:noop" }]);
+    return { text: `Выбери клиента${cur ? ` (сейчас: ${cur.name})` : ""}: · ${page}/${pages}`, keyboard };
+  }
   if (!text) {
     if (cur?.business) return showDossier(cur);
     const draft = cur ?? ensureDraftClient(ctx, "Новый клиент", ctx.userId);

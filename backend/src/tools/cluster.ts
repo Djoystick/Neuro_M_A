@@ -5,7 +5,7 @@ import { chat } from "../llm.ts";
 import { canUsePaidEmployee } from "../access.ts";
 import { addMsg, type ThreadContext } from "../context.ts";
 import { buildReport, intentStatsFromTable } from "../format.ts";
-import { getClientContext, getClientByKey } from "../clients.ts";
+import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import type { WidgetData } from "../widget.ts";
@@ -98,7 +98,7 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
     return { text: "🗂 Кластеризатор — платный сотрудник: $19/мес или весь штат в тарифе «Команда» ($49/мес). Откроется после оплаты в Магазине пульта. Бесплатная альтернатива: Брифёр (/brief) — готовое ТЗ по вашей теме без семантики." };
   }
   const clientContext = getClientContext(ctx);
-  const dossier = getClientByKey(ctx);
+  const dossier = resolveActiveClient(ctx);
   const web = await gatherWebContext([input.trim(), `${input.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   const webBlock = web ? `\n\n${web}` : "";
   let raw = await chat("writing", clusterSystem(), clientContext + input.trim() + webBlock, {

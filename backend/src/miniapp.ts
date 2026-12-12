@@ -7,7 +7,7 @@ import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
-import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, type ClientDossier } from "./clients.ts";
+import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
 import { createShopInvoiceLink, SHOP_STARS } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
@@ -549,7 +549,20 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         return sendJson(res, 200, { tasks: recentTaskRuns(acct.account.id, 5) });
       }
       if (url.pathname === "/api/me/clients" && req.method === "GET") {
-        return sendJson(res, 200, { clients: listClients(acct.account.id).map((c) => serializeClient(c)) });
+        const clients = listClients(acct.account.id).map((c) => serializeClient(c));
+        const activeId = getActiveClientId({ accountId: acct.account.id, chatId: user.id, threadId: 0 });
+        return sendJson(res, 200, { clients, active_client_id: activeId ?? null });
+      }
+      if (url.pathname.match(/^\/api\/me\/clients\/(\d+)\/activate$/) && req.method === "POST") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не переключает клиентов" });
+        const clientId = Number(url.pathname.match(/^\/api\/me\/clients\/(\d+)\/activate$/)![1]);
+        try {
+          setActiveClient({ accountId: acct.account.id, chatId: user.id, threadId: 0 }, clientId);
+          const c = getClientById(acct.account.id, clientId);
+          return sendJson(res, 200, { ok: true, active_client_id: clientId, name: c?.name ?? "" });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
       }
       if (url.pathname === "/api/me/clients" && req.method === "POST") {
         if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не создаёт клиентов" });
