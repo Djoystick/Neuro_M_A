@@ -8,6 +8,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
+import { prefillDossier } from "./prefill.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
 import { createShopInvoiceLink, SHOP_STARS } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
@@ -575,6 +576,17 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
           return sendJson(res, 201, { client: serializeClient(created) });
         } catch (e) {
           return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
+      }
+      if (url.pathname === "/api/me/clients/prefill" && req.method === "POST") {
+        if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не создаёт клиентов" });
+        const body = await readJsonBody(req);
+        try {
+          const result = await prefillDossier(String(body.query ?? ""));
+          if (!result.ok) return sendJson(res, 400, { error: "invalid", detail: result.reason });
+          return sendJson(res, 200, { ...result.payload, cached: result.cached });
+        } catch (e) {
+          return sendJson(res, 502, { error: "enrich_failed", detail: (e as Error).message });
         }
       }
       const meClientMatch = url.pathname.match(/^\/api\/me\/clients\/(\d+)$/);

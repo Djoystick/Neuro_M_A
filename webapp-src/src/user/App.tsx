@@ -96,6 +96,10 @@ export function App(props: { authed: boolean }) {
   const [openClient, setOpenClient] = useState<Client | null>(null);
   const [clientForm, setClientForm] = useState<Client | null>(null);
   const [savingClient, setSavingClient] = useState(false);
+  const [prefillQuery, setPrefillQuery] = useState('');
+  const [prefillBusy, setPrefillBusy] = useState(false);
+  const [prefillLow, setPrefillLow] = useState<string[]>([]);
+  const [prefillNote, setPrefillNote] = useState('');
   const [accountInfo, setAccountInfo] = useState<{ account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> } | null>(null);
   const [staff, setStaff] = useState<StaffData | null>(null);
   const [staffEnabled, setStaffEnabled] = useState<string[]>([]);
@@ -173,17 +177,40 @@ export function App(props: { authed: boolean }) {
   const saveClient = async () => {
     if (!clientForm || savingClient) return;
     setSavingClient(true);
+    const wasNew = !clientForm.id;
     const payload = { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site ?? '', contacts: clientForm.contacts ?? '', smm_platforms: clientForm.smm_platforms ?? '', smm_topics: clientForm.smm_topics ?? '', smm_frequency: clientForm.smm_frequency ?? '', tone: clientForm.tone ?? '', notes: clientForm.notes ?? '', competitors: clientForm.competitors ?? '' };
     try {
-      if (clientForm.id) await putJson('/api/me/clients/' + clientForm.id, payload); else await postJson('/api/me/clients', payload);
+      let createdId: number | undefined;
+      if (clientForm.id) await putJson('/api/me/clients/' + clientForm.id, payload);
+      else { const created = await postJson('/api/me/clients', payload) as { client: Client }; createdId = created.client?.id; }
+      resetPrefill();
       setClientForm(null); setOpenClient(null); setToast('Досье сохранено'); haptic('ok'); await load();
+      if (wasNew && createdId && confirm('Клиент создан. Работать с ним сейчас?')) {
+        await postJson('/api/me/clients/' + createdId + '/activate', {});
+        setToast('Бот работает с новым клиентом'); haptic('ok'); await load();
+      }
     } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSavingClient(false); }
+  };
+  const resetPrefill = () => { setPrefillQuery(''); setPrefillLow([]); setPrefillNote(''); };
+  const runPrefill = async () => {
+    const q = prefillQuery.trim();
+    if (!q) { setToast('Пришли ссылку на сайт или «Название, Город»'); haptic('error'); return; }
+    if (prefillBusy) return;
+    setPrefillBusy(true);
+    try {
+      const r = await postJson('/api/me/clients/prefill', { query: q }) as { dossier: Client; confidence: Record<string, number>; sources: string[]; socials: unknown[] };
+      const low = Object.entries(r.confidence ?? {}).filter(([, v]) => v < 0.7).map(([k]) => k);
+      setPrefillLow(low);
+      setClientForm((f) => ({ ...(f ?? EMPTY_CLIENT), ...r.dossier, id: f?.id }));
+      setPrefillNote('Источников проверено: ' + (r.sources?.length ?? 0) + (low.length ? ' · проверь поля с пометкой «уточнить»' : ' · проверь перед сохранением'));
+      setToast('Досье собрано — проверь и сохрани'); haptic('ok');
+    } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setPrefillBusy(false); }
   };
   const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '', competitors: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
   const removeClient = async () => {
     if (!clientForm?.id) return;
     if (!confirm('Удалить клиента «' + clientForm.name + '»? Досье будет удалено безвозвратно.')) return;
-    try { await deleteJson('/api/me/clients/' + clientForm.id); setClientForm(null); setOpenClient(null); setToast('Клиент удалён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); }
+    try { await deleteJson('/api/me/clients/' + clientForm.id); resetPrefill(); setClientForm(null); setOpenClient(null); setToast('Клиент удалён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); }
   };
   const switchAccount = async (id: number) => { try { await putJson('/api/me/account/active', { account_id: id }); setToast('Аккаунт переключён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
   const toggleMember = async (m: Member) => { try { await putJson('/api/me/account/members/' + m.tg_user_id, { status: m.status === 'disabled' ? 'active' : 'disabled' }); setToast('Участник обновлён'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } };
@@ -204,8 +231,9 @@ export function App(props: { authed: boolean }) {
   };
   const staffEstimate = staff ? staff.catalog.filter((r) => staffEnabled.includes(r.id)).reduce((acc, r) => ({ seconds: acc.seconds + r.chain_cost.seconds, tokens: acc.tokens + r.chain_cost.tokens }), { seconds: 0, tokens: 0 }) : { seconds: 0, tokens: 0 };
   const staffWarnings = staff ? staff.catalog.filter((r) => staffEnabled.includes(r.id)).flatMap((r) => r.requires.filter((req) => !staffEnabled.includes(req)).map((req) => r.title + ' работает по брифу: в цепочку автоматически встанет ' + (staff.catalog.find((x) => x.id === req)?.title ?? req))) : [];
+  const groupHasData = (keys: Array<keyof typeof DOSSIER_LIMITS>) => Boolean(clientForm) && keys.some((k) => String((clientForm as unknown as Record<string, string | undefined>)[k] ?? '').trim().length > 0);
   const dossierField = (label: string, key: keyof typeof DOSSIER_LIMITS, placeholder: string, area = false) => clientForm ? (
-    <label className='field' key={key}><span>{label} <em className='counter'>{(clientForm[key] ?? '').length}/{DOSSIER_LIMITS[key]}</em></span>{area ? <textarea value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} /> : <input value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} />}</label>
+    <label className='field' key={key}><span>{label}{prefillLow.includes(key) ? <em className='low-note'>уточнить</em> : null} <em className='counter'>{(clientForm[key] ?? '').length}/{DOSSIER_LIMITS[key]}</em></span>{area ? <textarea value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} /> : <input value={clientForm[key] ?? ''} maxLength={DOSSIER_LIMITS[key]} placeholder={placeholder} onChange={(e) => setClientForm({ ...clientForm, [key]: e.target.value })} />}</label>
   ) : null;
   const shopItems: ShopProduct[] = shop ? [...shop.products, shop.team] : [];
   const cartTotal = cart.includes('team') ? 49 : shopItems.filter((p) => cart.includes(p.id)).reduce((a, p) => a + p.price_usd, 0);
@@ -235,7 +263,7 @@ export function App(props: { authed: boolean }) {
   };
   const shopFreeAlt = (id: string) => id === 'copywriter' ? 'Брифёр (/brief) — готовый текст пишешь сам.' : id === 'cluster' ? 'Брифёр (/brief) — ТЗ по теме без семантики.' : 'Брифёр (/brief) — ТЗ на статью, посты по нему пишешь сам.';
   const goTab = (t: Tab) => { haptic('tap'); setTab(t); };
-  const openNewClient = () => { haptic('tap'); setTab('clients'); setClientForm({ ...EMPTY_CLIENT }); };
+  const openNewClient = () => { haptic('tap'); resetPrefill(); setTab('clients'); setClientForm({ ...EMPTY_CLIENT }); };
   const openFirstClient = () => { const c = clients[0]; if (c) { setTab('clients'); void openClientForm(c); } else openNewClient(); };
   const openTelegram = (url: string) => { haptic('tap'); const w = tg(); if (w?.openTelegramLink) w.openTelegramLink(url); else window.open(url, '_blank'); };
   const groupBound = (accountInfo?.groups.length ?? dash?.groups?.length ?? 0) > 0;
@@ -427,7 +455,7 @@ export function App(props: { authed: boolean }) {
         {tab === 'clients' ? (
           <div>
             <div className='page-head'><h2>Мои клиенты</h2><button className='info-btn' aria-label='Подробнее: Мои клиенты' onClick={() => setInfo({ title: 'Мои клиенты', body: 'Клиент — это тема в группе твоего аккаунта. Досье читают все сотрудники: чем точнее поля, тем точнее результат. Чужие аккаунты твоих клиентов не видят.' })}>?</button></div>
-            <button className='btn add-client' onClick={() => { haptic('tap'); setClientForm({ ...EMPTY_CLIENT }); }}><Icon name='plus' size={17} /> Добавить клиента</button>
+            <button className='btn add-client' onClick={() => { haptic('tap'); resetPrefill(); setClientForm({ ...EMPTY_CLIENT }); }}><Icon name='plus' size={17} /> Добавить клиента</button>
             {clients.length > 3 ? <input className='search' value={clientQuery} onChange={(e) => setClientQuery(e.target.value)} placeholder='Поиск по клиентам…' /> : null}
             {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе — черновик досье появится сам, или добавь клиента кнопкой выше. Группа привязывается командой /bind у Тимлида.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
               <div className='card-list'>
@@ -441,24 +469,42 @@ export function App(props: { authed: boolean }) {
               </div>
             )}
             {clientForm ? (
-              <div className='sheet' onClick={() => { setClientForm(null); setOpenClient(null); }}>
+              <div className='sheet' onClick={() => { resetPrefill(); setClientForm(null); setOpenClient(null); }}>
                 <div className='sheet-card' onClick={(e) => e.stopPropagation()}>
                   <div className='sheet-head'>
                     <span className='staff-avatar g1'>{(clientForm.name || 'К').slice(0, 1)}</span>
-                    <span><h3>{clientForm.id ? 'Досье клиента' : 'Новый клиент'}</h3><small>{clientForm.completeness ? 'Заполнено ' + clientForm.completeness.filled + '/' + clientForm.completeness.total + (clientForm.completeness.missing.length ? ' · не хватает: ' + clientForm.completeness.missing.join(', ') : '') : 'Заполни название и услуги — остальное можно позже'}</small></span>
-                    <button className='iconbtn' aria-label='Закрыть' onClick={() => { setClientForm(null); setOpenClient(null); }}><Icon name='close' size={18} /></button>
+                    <span><h3>{clientForm.id ? 'Досье клиента' : 'Новый клиент'}</h3><small>{clientForm.completeness ? 'Заполнено ' + clientForm.completeness.filled + '/' + clientForm.completeness.total + (clientForm.completeness.missing.length ? ' · не хватает: ' + clientForm.completeness.missing.join(', ') : '') : 'Собери досье по ссылке или заполни название и услуги — остальное можно позже'}</small></span>
+                    <button className='iconbtn' aria-label='Закрыть' onClick={() => { resetPrefill(); setClientForm(null); setOpenClient(null); }}><Icon name='close' size={18} /></button>
                   </div>
+                  {!clientForm.id ? (
+                    <div className='prefill'>
+                      <label className='field'><span>Собрать досье за тебя</span><input value={prefillQuery} onChange={(e) => setPrefillQuery(e.target.value)} placeholder='chekgorit.ru или Чек-Горит, Алчевск' onKeyDown={(e) => { if (e.key === 'Enter') void runPrefill(); }} /></label>
+                      <div className='sheet-actions'>
+                        <button className='btn ghost' disabled={prefillBusy || !prefillQuery.trim()} onClick={() => void runPrefill()}>{prefillBusy ? 'Собираю: сайт, поиск, соцсети…' : <><Icon name='search' size={16} /> Собрать по ссылке</>}</button>
+                      </div>
+                      {prefillNote ? <p className='hint'>{prefillNote}</p> : <p className='hint'>Дай ссылку на сайт или «Название, Город» — заполню услуги, контакты и площадки. Ничего не сохраняется, пока не нажмёшь «Сохранить».</p>}
+                    </div>
+                  ) : null}
                   {dossierField('Название', 'name', 'Например: Чек-Горит')}
                   {dossierField('Чем занимается', 'business', 'Услуги и продукты одной фразой', true)}
-                  {dossierField('География', 'region', 'Город и радиус, например: Алчевск +35 км')}
-                  {dossierField('Сайт', 'site', 'example.ru или https://example.ru')}
-                  {dossierField('Контакты', 'contacts', 'Телефон, почта, мессенджер')}
-                  {dossierField('Площадки', 'smm_platforms', 'Telegram, ВК, Reels — где публикуем')}
-                  {dossierField('Рубрики', 'smm_topics', 'Советы, кейсы, разборы ошибок', true)}
-                  {dossierField('Частота постов', 'smm_frequency', 'Например: 3 раза в неделю')}
-                  {dossierField('Тон общения', 'tone', 'деловой, на «вы»')}
-                  {dossierField('Примечания', 'notes', 'Цены, сроки, ограничения — всё, что штат обязан учитывать', true)}
-                  {dossierField('Ближайшие конкуренты', 'competitors', 'Каждая строка: имя | vk.com/группа | чем похож / чем отличается', true)}
+                  <details className='fieldgroup' open={groupHasData(['region', 'site', 'contacts']) || undefined}>
+                    <summary>Контакты и география</summary>
+                    {dossierField('География', 'region', 'Город и радиус, например: Алчевск +35 км')}
+                    {dossierField('Сайт', 'site', 'example.ru или https://example.ru')}
+                    {dossierField('Контакты', 'contacts', 'Телефон, почта, мессенджер')}
+                  </details>
+                  <details className='fieldgroup' open={groupHasData(['smm_platforms', 'smm_topics', 'smm_frequency', 'tone']) || undefined}>
+                    <summary>Соцсети и SMM</summary>
+                    {dossierField('Площадки', 'smm_platforms', 'Telegram, ВК, Reels — где публикуем')}
+                    {dossierField('Рубрики', 'smm_topics', 'Советы, кейсы, разборы ошибок', true)}
+                    {dossierField('Частота постов', 'smm_frequency', 'Например: 3 раза в неделю')}
+                    {dossierField('Тон общения', 'tone', 'деловой, на «вы»')}
+                  </details>
+                  <details className='fieldgroup' open={groupHasData(['notes', 'competitors']) || undefined}>
+                    <summary>Примечания и конкуренты</summary>
+                    {dossierField('Примечания', 'notes', 'Цены, сроки, ограничения — всё, что штат обязан учитывать', true)}
+                    {dossierField('Ближайшие конкуренты', 'competitors', 'Каждая строка: имя | vk.com/группа | чем похож / чем отличается', true)}
+                  </details>
                   {clientForm.id && staff ? <label className='field'><span>Состав штата для этого клиента</span><select value={clientStaffPreset} onChange={(e) => void applyClientPreset(e.target.value)}><option value='' disabled>Как у аккаунта</option><option value='custom'>Свой состав</option>{staff.presets.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label> : null}
                   <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
                   <div className='sheet-actions'>

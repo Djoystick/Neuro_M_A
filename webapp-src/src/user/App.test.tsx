@@ -2,7 +2,7 @@ import React from 'react';
 import { describe, expect, it, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { App } from './App';
-import { getJson } from '../shared/api';
+import { getJson, postJson } from '../shared/api';
 
 vi.mock('../shared/api', () => ({
   ApiError: class ApiError extends Error { status = 401; },
@@ -140,6 +140,28 @@ describe('Пульт пользователя', () => {
     expect(screen.getByDisplayValue('моя заметка')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Заполнить заново' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeTruthy();
+  });
+
+  it('новый клиент: досье собирается по ссылке и помечает неточные поля', async () => {
+    vi.mocked(getJson).mockImplementation(async (path: string) => {
+      if (path === '/api/me/dashboard') return { name: 'Иван', personal: { used_today: 0, limit: 15, left: 15, goal_limit: 3, brief_limit: 10 }, employees_count: 2 } as never;
+      if (path === '/api/me/employees') return { employees: [] } as never;
+      if (path === '/api/me/clients') return { clients: [] } as never;
+      if (path === '/api/me/settings') return { settings: { display_name: 'Иван', appearance: 'system', language: 'ru', compact_mode: false } } as never;
+      if (path === '/api/me/tasks') return { tasks: [] } as never;
+      throw new Error(path);
+    });
+    vi.mocked(postJson).mockResolvedValue({ dossier: { name: 'Чек-Горит', business: 'автоэлектрик, выезд', region: 'Алчевск', site: 'chekgorit.ru', contacts: '+7 959', smm_platforms: 'ВК', smm_topics: 'советы, кейсы', smm_frequency: '2 раза в неделю', tone: 'деловой' }, confidence: { name: 0.9, business: 0.4, region: 0.8 }, sources: ['chekgorit.ru', 'vk.com/chekgorit'], socials: [] } as never);
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Клиенты' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Добавить клиента' }));
+    fireEvent.change(screen.getByPlaceholderText('chekgorit.ru или Чек-Горит, Алчевск'), { target: { value: 'chekgorit.ru' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Собрать по ссылке' }));
+    expect(await screen.findByDisplayValue('автоэлектрик, выезд')).toBeTruthy();
+    expect(vi.mocked(postJson)).toHaveBeenCalledWith('/api/me/clients/prefill', { query: 'chekgorit.ru' });
+    expect(screen.getByText('уточнить')).toBeTruthy();
+    expect(screen.getByText('Контакты и география')).toBeTruthy();
+    expect(screen.getByText(/Источников проверено: 2/)).toBeTruthy();
   });
 
   it('состав штата: пресеты и переключатели сотрудников', async () => {
