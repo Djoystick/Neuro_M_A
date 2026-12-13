@@ -142,6 +142,18 @@ describe('Пульт пользователя', () => {
     expect(screen.getByRole('button', { name: 'Сохранить' })).toBeTruthy();
   });
 
+  it('список клиентов: активного выбирают в строке, досье не открывая', async () => {
+    mockUser();
+    vi.mocked(postJson).mockResolvedValue({} as never);
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Клиенты' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Работать с клиентом Клиника Вита' }));
+    expect(await screen.findByText('Бот работает с: Клиника Вита')).toBeTruthy();
+    expect(vi.mocked(postJson)).toHaveBeenCalledWith('/api/me/clients/7/activate', {});
+    expect(screen.queryByText('Досье клиента')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Открыть досье: Клиника Вита' })).toBeTruthy();
+  });
+
   it('новый клиент: досье собирается по ссылке и помечает неточные поля', async () => {
     vi.mocked(getJson).mockImplementation(async (path: string) => {
       if (path === '/api/me/dashboard') return { name: 'Иван', personal: { used_today: 0, limit: 15, left: 15, goal_limit: 3, brief_limit: 10 }, employees_count: 2 } as never;
@@ -220,6 +232,6 @@ describe('Пульт пользователя', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Клиенты' }));
     expect(await screen.findByText('Чек-Горит')).toBeTruthy();
     expect(screen.getAllByText('Чек-Горит')).toHaveLength(1);
-    expect(screen.getByText('2 тем с одинаковым досье')).toBeTruthy();
+    expect(screen.getByText('2 темы с тем же досье')).toBeTruthy();
   });
 });

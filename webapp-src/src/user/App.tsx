@@ -460,11 +460,14 @@ export function App(props: { authed: boolean }) {
             {clients.length === 0 ? <div className='empty'>Пока нет клиентов. Создай тему в группе — черновик досье появится сам, или добавь клиента кнопкой выше. Группа привязывается командой /bind у Тимлида.</div> : visibleClients.length === 0 ? <div className='empty'>Никого не нашлось по этому запросу.</div> : (
               <div className='card-list'>
                 {visibleClients.map(({ client: c, count }, i) => (
-                  <button className='emp-row client-row' key={c.id ?? c.thread_id} style={{ animationDelay: i * 60 + 'ms' }} onClick={() => { haptic('tap'); void openClientForm(c); }}>
-                    <span className={'staff-avatar g' + ((i % 4) + 1)}>{c.name.slice(0, 1)}</span>
-                    <span className='emp-copy'><b>{c.name}{activeClientId === c.id ? ' ●' : ''}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{c.completeness ? <span className='meta-chip'>Досье {c.completeness.filled}/{c.completeness.total}</span> : null}{activeClientId === c.id ? <span className='meta-chip'>активный</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} тем с одинаковым досье</span> : null}</span> : null}</span>
-                    <span className='chev'><Icon name='chevron' size={18} /></span>
-                  </button>
+                  <div className='emp-row client-row' key={c.id ?? c.thread_id} style={{ animationDelay: i * 60 + 'ms' }}>
+                    <button className='row-main' aria-label={'Открыть досье: ' + c.name} onClick={() => { haptic('tap'); void openClientForm(c); }}>
+                      <span className={'staff-avatar g' + ((i % 4) + 1)}>{c.name.slice(0, 1)}</span>
+                      <span className='emp-copy'><b>{c.name}</b><small>{clientSubtitle(c)}</small>{clientRegion(c) || count > 1 ? <span className='chip-row'>{clientRegion(c) ? <span className='meta-chip'>{clientRegion(c)}</span> : null}{c.completeness ? <span className='meta-chip'>Досье {c.completeness.filled}/{c.completeness.total}</span> : null}{activeClientId === c.id ? <span className='meta-chip active'>активный</span> : null}{count > 1 ? <span className='meta-chip warn'>{count} темы с тем же досье</span> : null}</span> : null}</span>
+                      <span className='chev'><Icon name='chevron' size={18} /></span>
+                    </button>
+                    {c.id && activeClientId === c.id ? <span className='pick-btn on' aria-label={'Активный клиент: ' + c.name}><Icon name='check' size={17} /></span> : c.id ? <button className='pick-btn' aria-label={'Работать с клиентом ' + c.name} onClick={() => void activateClient(c)}><Icon name='target' size={17} /></button> : null}
+                  </div>
                 ))}
               </div>
             )}
