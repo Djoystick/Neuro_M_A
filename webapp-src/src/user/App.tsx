@@ -540,7 +540,6 @@ export function App(props: { authed: boolean }) {
                   <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
                   <div className='sheet-actions'>
                     <button className='btn' disabled={savingClient || !clientForm.name.trim() || !clientForm.business.trim()} onClick={() => void saveClient()}>{savingClient ? 'Сохраняю…' : 'Сохранить'}</button>
-                    {clientForm.id && activeClientId !== clientForm.id ? <button className='btn ghost' onClick={() => void activateClient(clientForm)}>Работать с этим клиентом</button> : null}
                     <button className='btn ghost' onClick={refillClient}>Заполнить заново</button>
                     <button className='btn ghost' onClick={() => void copy('/goal увеличить заявки с сайта')}><Icon name='target' size={17} /> Цель</button>
                   </div>
