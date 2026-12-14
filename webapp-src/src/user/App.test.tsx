@@ -126,6 +126,17 @@ describe('Пульт пользователя', () => {
     expect(screen.queryByText(/токенов/)).toBeNull();
   });
 
+  it('магазин: частые вопросы и пресеты в описании сотрудника', async () => {
+    mockUser();
+    render(<App authed />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Магазин' }));
+    expect(await screen.findByText('Частые вопросы')).toBeTruthy();
+    expect(screen.getByText('Что работает бесплатно?')).toBeTruthy();
+    expect(screen.getByText('Сколько стоит?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Подробнее: SMM-контент' }));
+    expect(await screen.findByText(/Входит в пресеты: Соцсети, Контент-завод/)).toBeTruthy();
+  });
+
   it('клиент открывается формой досье со своими полями', async () => {
     mockUser();
     render(<App authed />);

@@ -45,6 +45,16 @@ function clientRegion(c: Client): string {
   return c.region && c.region !== c.name ? c.region : '';
 }
 
+// Магазин: частые вопросы. Только то, что реально следует из кода оплаты и доступа.
+const SHOP_FAQ: Array<{ q: string; a: string }> = [
+  { q: 'Что работает бесплатно?', a: 'Тимлид, SEO-аналитик и Брифёр — без оплаты и без пробного периода. Дневная норма задач видна на главной.' },
+  { q: 'Что даёт пробный период?', a: 'Семь дней все платные сотрудники: готовые тексты, кластеры ключей и контент-план. Один раз на аккаунт, оплата не нужна.' },
+  { q: 'Сколько стоит?', a: 'Поштучно — $19/мес (950 Stars). «Команда» — все платные сразу за $49/мес (2450 Stars). Оплата в Telegram Stars, карта не нужна.' },
+  { q: 'Что будет, когда срок кончится?', a: 'Ещё три дня доступ сохраняется, потом платные сотрудники отключаются, бесплатный штат продолжает работать. Подписка сама не продлевается.' },
+  { q: 'Можно ли сменить сотрудника в «Старте»?', a: 'Да: в тарифе «Старт» один платный сотрудник, бесплатная смена — один раз в 30 дней. Дальше — покупка отдельно.' },
+  { q: 'Как вернуть деньги?', a: 'Напиши в поддержку в Telegram: Stars вернутся, доступ к платным закроется сразу.' },
+];
+
 function Login(props: { onDone: () => void }) {
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -262,6 +272,7 @@ export function App(props: { authed: boolean }) {
     setSwitchBusy(id);
     try { await postJson('/api/me/shop/start-choice', { employee_id: id }); setToast('Сотрудник в «Старте» сменён'); haptic('ok'); await load(); } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setSwitchBusy(''); }
   };
+  const presetsWith = (id: string) => (staff?.presets ?? []).filter((p) => p.enabled.includes(id)).map((p) => p.title);
   const shopFreeAlt = (id: string) => id === 'copywriter' ? 'Брифёр (/brief) — готовый текст пишешь сам.' : id === 'cluster' ? 'Брифёр (/brief) — ТЗ по теме без семантики.' : 'Брифёр (/brief) — ТЗ на статью, посты по нему пишешь сам.';
   const goTab = (t: Tab) => { haptic('tap'); setTab(t); };
   const openNewClient = () => { haptic('tap'); resetPrefill(); setTab('clients'); setClientForm({ ...EMPTY_CLIENT }); };
@@ -449,7 +460,7 @@ export function App(props: { authed: boolean }) {
                     <span className='staff-avatar'><Icon name={m.icon} size={20} /></span>
                     <span className='emp-copy'><b>{p.title}</b><span className='emp-meta'>платный</span></span>
                     <span className='shop-price'><b>{'$' + p.price_usd}</b><span>/мес</span></span>
-                    <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button>
+                    <button className='info-btn' aria-label={'Подробнее: ' + p.title} onClick={() => setInfo({ title: p.title, body: p.does + '\n\nЧто получишь: ' + m.result + (presetsWith(p.id).length ? '\n\nВходит в пресеты: ' + presetsWith(p.id).join(', ') : '') + '\n\nБесплатная альтернатива: ' + shopFreeAlt(p.id), command: p.command })}>?</button>
                     <button className='btn small ghost' onClick={() => toggleCart(p.id)}>{inCart ? 'В наборе ✓' : 'В набор'}</button>
                   </div>
                 ); })}
@@ -462,6 +473,10 @@ export function App(props: { authed: boolean }) {
                 ); })}
               </div>
             ) : <div className='empty'>Загружаю каталог…</div>}
+            <div className='panel'>
+              <div className='panel-head'><b>Частые вопросы</b><span>оплата и сроки</span></div>
+              {SHOP_FAQ.map((f) => <details className='faq-item' key={f.q}><summary>{f.q}</summary><p className='hint'>{f.a}</p></details>)}
+            </div>
             {cart.length ? <div className='cart-bar'><span><b>{'Мой набор: ' + cart.length}</b><small>{' · $' + cartTotal + '/мес'}</small></span><button className='btn' disabled={paying} onClick={() => void checkout()}>{paying ? 'Открываю счёт…' : 'Оформить · $' + cartTotal + '/мес'}</button></div> : null}
           </div>
         ) : null}
