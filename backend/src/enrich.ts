@@ -150,9 +150,32 @@ async function googleSearch(query: string, limit: number): Promise<DdgResult[]> 
   return out.slice(0, limit);
 }
 
+/**
+ * Serper.dev — платный, но дешёвый шлюз к выдаче Google (2500 запросов бесплатно, потом ~$0.30/1000).
+ * Работает с IP датацентра, в отличие от скрейпинга DDG/Brave. Первый в цепочке, если ключ задан.
+ */
+async function serperSearch(query: string, limit: number): Promise<DdgResult[]> {
+  const key = process.env.SERPER_KEY?.trim();
+  if (!key) throw new Error('Serper: нет SERPER_KEY в .env');
+  const res = await fetch('https://google.serper.dev/search', {
+    method: 'POST',
+    headers: { 'X-API-KEY': key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ q: query, gl: 'ru', hl: 'ru', num: Math.min(Math.max(limit, 1), 20) }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const data = await res.json().catch(() => ({})) as { organic?: Array<{ title?: string; link?: string; snippet?: string }>; message?: string };
+  if (!res.ok) throw new Error('Serper HTTP ' + res.status + ': ' + (data.message ?? 'ошибка запроса'));
+  const out = (data.organic ?? []).filter((i) => i.link && i.title).map((i) => ({ url: i.link as string, title: decode(i.title as string), snippet: decode(i.snippet ?? '') }));
+  if (!out.length) throw new Error('Serper: 0 результатов');
+  return out.slice(0, limit);
+}
+
 /** Поиск: Google (если настроен) -> DDG POST с ретраем -> Brave -> Bing. Заблокированный провайдер пропускается. */
 export async function ddgSearch(query: string, limit = 8): Promise<DdgResult[]> {
   const errors: string[] = [];
+  if (process.env.SERPER_KEY?.trim()) {
+    try { return await serperSearch(query, limit); } catch (e) { errors.push((e as Error).message); }
+  }
   if (Date.now() >= googleBlockedUntil) {
     try { return await googleSearch(query, limit); } catch (e) {
       const msg = (e as Error).message;

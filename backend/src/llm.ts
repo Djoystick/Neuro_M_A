@@ -36,30 +36,40 @@ export async function chat(
   }
 
   const errors: string[] = [];
-  for (let i = 0; i < list.length; i++) {
-    const entry = list[i];
-    const isLast = i === list.length - 1;
-    const key = apiKeyFor(entry);
-    if (!key) {
-      errors.push(`нет ключа (${entry.api_key_env ?? "не задан"}) для ${entry.base_url}`);
-      continue;
+  // Вторая попытка цепочки, если все модели ответили отказом-заглушкой: у шлюза это
+  // бывает пачкой (перегрузка/анти-абуз), а через несколько секунд тот же запрос проходит.
+  for (let pass = 0; pass < 2; pass++) {
+    if (pass > 0) {
+      const allRefused = errors.length > 0 && errors.every((e) => e.includes("отказ провайдера"));
+      if (!allRefused) break;
+      await new Promise((r) => setTimeout(r, REFUSAL_RETRY_MS));
+      errors.length = 0;
     }
-    const cKey = slot === "orchestration" || !ctx.accountId ? null : cacheKey({ accountId: ctx.accountId, model: entry.model, baseUrl: entry.base_url }, slot, system, user, opts.maxTokens, opts.temperature);
-    if (cKey) {
-      const hit = cacheGet(cKey);
-      if (hit) { logUsage(slot, "cache", undefined, {}, true, ctx); return hit; }
-    }
-    try {
-      const out = await callOnce(entry, key, slot, system, user, opts, isLast);
-      // Отказ фильтра провайдера — не результат: пробуем следующую модель слота.
-      if (isProviderRefusal(out)) {
-        errors.push(`${entry.model}: отказ провайдера вместо ответа`);
+    for (let i = 0; i < list.length; i++) {
+      const entry = list[i];
+      const isLast = i === list.length - 1;
+      const key = apiKeyFor(entry);
+      if (!key) {
+        errors.push(`нет ключа (${entry.api_key_env ?? "не задан"}) для ${entry.base_url}`);
         continue;
       }
-      if (cKey) cacheSet(cKey, out, cacheTtlMs());
-      return out;
-    } catch (err) {
-      errors.push(`${entry.model}: ${(err as Error).message}`);
+      const cKey = slot === "orchestration" || !ctx.accountId ? null : cacheKey({ accountId: ctx.accountId, model: entry.model, baseUrl: entry.base_url }, slot, system, user, opts.maxTokens, opts.temperature);
+      if (cKey) {
+        const hit = cacheGet(cKey);
+        if (hit) { logUsage(slot, "cache", undefined, {}, true, ctx); return hit; }
+      }
+      try {
+        const out = await callOnce(entry, key, slot, system, user, opts, isLast);
+        // Отказ фильтра провайдера — не результат: пробуем следующую модель слота.
+        if (isProviderRefusal(out)) {
+          errors.push(`${entry.model}: отказ провайдера вместо ответа`);
+          continue;
+        }
+        if (cKey) cacheSet(cKey, out, cacheTtlMs());
+        return out;
+      } catch (err) {
+        errors.push(`${entry.model}: ${(err as Error).message}`);
+      }
     }
   }
   throw new Error("LLM недоступен. " + errors.join("; "));
@@ -70,6 +80,9 @@ export async function chat(
 // /brief умирал по aborted на всех моделях слота, если резать все попытки под 60 с.
 const SOFT_TIMEOUT_MS = 90_000;
 const HARD_TIMEOUT_MS = 180_000;
+
+/** Пауза перед повтором цепочки после пачки отказов провайдера. */
+const REFUSAL_RETRY_MS = 7_000;
 
 /** Ответы-заглушки провайдера приходят как обычный content: это не ответ модели, а отказ фильтра. */
 const PROVIDER_REFUSAL = /^(нейросеть не может обработать|не могу обработать|я не могу помочь|i can(?:no|')t help|i'?m sorry,? but i can)/i;

@@ -37,6 +37,11 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 6
+    # Межканальный резерв: если шлюз positionapi отдаёт отказы-заглушки, слот уходит на reformboss.
+    - model: deepseek-v4-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 7
   research:
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
