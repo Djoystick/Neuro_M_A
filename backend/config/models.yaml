@@ -17,104 +17,167 @@ slots:
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 1
+    - model: deepseek-v4.1-flash-1017
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
     - model: gemini-3.8-flash
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 2
+      priority: 3
+    - model: kimi-k3.1-pro
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 4
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 3
+      priority: 5
+    - model: glm-5.3
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
     - model: gpt-6-astra
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 4
+      priority: 7
+    - model: minimax-m3
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 8
     - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 5
+      priority: 9
+    - model: deepseek-v4.1-flash-1017-fast
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 10
     - model: deepseek-v4-pro
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 6
-    # Межканальный резерв: если шлюз positionapi отдаёт отказы-заглушки, слот уходит на reformboss.
-    - model: deepseek-v4-flash
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 7
+      priority: 11
   research:
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 1
+    - model: deepseek-v4.1-flash-1017
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
     - model: gpt-6-astra
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 2
+      priority: 3
+    - model: kimi-k3.1-pro
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 4
     - model: deepseek-v4-pro
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 3
+      priority: 5
+    - model: glm-5.3
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
     - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 4
+      priority: 7
     - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      priority: 5
+      priority: 8
   editing:
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 1
+    - model: deepseek-v4.1-flash-1017
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
     - model: gpt-6-astra
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 2
+      priority: 3
+    - model: kimi-k3.1-pro
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 4
     - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 3
+      priority: 5
+    - model: glm-5.3
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
     - model: gemini-3.8-flash
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 4
+      priority: 7
     - model: deepseek-v4-flash
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      priority: 5
+      priority: 8
   reporting:
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 1
+    - model: deepseek-v4.1-flash-1017
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
     - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 2
-    - model: gemini-3.8-flash
-      base_url: https://positionapi.top/v1
-      api_key_env: POSITIONAPI_KEY
       priority: 3
-    - model: deepseek-v4-flash
+    - model: kimi-k3.1-pro
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: gemini-3.8-flash
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 5
+    - model: glm-5.3
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
+    - model: deepseek-v4-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 7
   orchestration:
     - model: claude-sonnet-5
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
       priority: 1
+    - model: deepseek-v4.1-flash-1017
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
     - model: gpt-5.6-sol
       base_url: https://positionapi.top/v1
       api_key_env: POSITIONAPI_KEY
-      priority: 2
-    - model: gpt-6-astra
-      base_url: https://positionapi.top/v1
-      api_key_env: POSITIONAPI_KEY
       priority: 3
-    - model: deepseek-v4-flash
+    - model: kimi-k3.1-pro
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: gpt-6-astra
+      base_url: https://positionapi.top/v1
+      api_key_env: POSITIONAPI_KEY
+      priority: 5
+    - model: glm-5.3
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 6
+    - model: deepseek-v4-flash
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 7

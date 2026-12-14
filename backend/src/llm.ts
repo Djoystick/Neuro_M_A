@@ -36,13 +36,16 @@ export async function chat(
   }
 
   const errors: string[] = [];
-  // Вторая попытка цепочки, если все модели ответили отказом-заглушкой: у шлюза это
-  // бывает пачкой (перегрузка/анти-абуз), а через несколько секунд тот же запрос проходит.
-  for (let pass = 0; pass < 2; pass++) {
+  // Повторы цепочки, если все модели отказали по временной причине: у шлюза отказы-заглушки
+  // и таймауты идут пачками (перегрузка/анти-абуз), а через несколько секунд тот же запрос проходит.
+  // Постоянные ошибки (нет ключа, HTTP 400/401) не повторяем — это не лечится паузой.
+  const transient = (e: string) => /отказ провайдера|таймаут|HTTP (429|5\d\d)|пустой ответ модели|бюджет .* токенов/.test(e);
+  const RETRY_DELAYS_MS = [REFUSAL_RETRY_MS, 20_000];
+  for (let pass = 0; pass <= RETRY_DELAYS_MS.length; pass++) {
     if (pass > 0) {
-      const allRefused = errors.length > 0 && errors.every((e) => e.includes("отказ провайдера"));
-      if (!allRefused) break;
-      await new Promise((r) => setTimeout(r, REFUSAL_RETRY_MS));
+      const allTransient = errors.length > 0 && errors.every(transient);
+      if (!allTransient) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAYS_MS[pass - 1]));
       errors.length = 0;
     }
     for (let i = 0; i < list.length; i++) {

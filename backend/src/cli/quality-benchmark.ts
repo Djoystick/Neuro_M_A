@@ -157,7 +157,10 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
 ];
 
 const parts: string[] = [`# Бенчмарк B1–B6 — ${label}`, "", `Дата: ${new Date().toISOString()}`, `БД: ${process.env.APP_DB_PATH} (изолированная, TTL кэша 0)`, ""];
-for (const task of tasks) {
+// Отладка: `--only B5,B6` прогоняет выбранные задачи и не пишет полный отчёт.
+const only = (process.argv[3] ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+const picked = only.length ? tasks.filter((t) => only.includes(t.id)) : tasks;
+for (const task of picked) {
   const t0 = Date.now();
   let text = "";
   let err = "";
