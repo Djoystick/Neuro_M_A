@@ -81,7 +81,7 @@ export async function chat(
 // 0.9.6: мягкий порог 60 с — первая модель, не ответившая за 60 с, уступает место следующей по рейтингу.
 // Жёсткие 120 с остаются только для последней модели слота: 60 с не хватало при латентности канала 2026-12-05,
 // /brief умирал по aborted на всех моделях слота, если резать все попытки под 60 с.
-const SOFT_TIMEOUT_MS = 90_000;
+const SOFT_TIMEOUT_MS = 120_000;
 const HARD_TIMEOUT_MS = 180_000;
 
 /** Пауза перед повтором цепочки после пачки отказов провайдера. */
@@ -173,7 +173,7 @@ async function callOnce(
     // было не видно, где именно сгорел brief на 433 с: в генерации, ожидании или fallback.
     logUsage(slot, entry.model, entry.provider, {}, false, currentUsageContext(), durationMs);
     const aborted = (err as Error).name === "AbortError";
-    console.log(`[llm] ${slot} ${entry.model}: ошибка за ${(durationMs / 1000).toFixed(1)} с: ${aborted ? `таймаут ${timeoutMs / 1000} с${isLast ? "" : " (мягкий, переход к следующей модели)"}` : (err as Error).message}`);
+    console.log(`[llm] ${slot} ${entry.model}: ошибка за ${(durationMs / 1000).toFixed(1)} с (промпт ${system.length + user.length} симв.): ${aborted ? `таймаут ${timeoutMs / 1000} с${isLast ? "" : " (мягкий, переход к следующей модели)"}` : (err as Error).message}`);
     throw aborted ? new Error(`таймаут ${timeoutMs / 1000} с`) : err;
   } finally {
     clearTimeout(timer);

@@ -48,7 +48,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     "writing",
     briefSystem(),
     buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : "")),
-    { maxTokens: 1700, temperature: 0.6 },
+    { maxTokens: 3000, temperature: 0.6 },
   );
   raw = unwrapModelJson(raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   // 0.8.6: обрывки «Цифры —.», доли без источника и URL вне материалов чистит код, а не модель.
