@@ -106,6 +106,7 @@ export function App(props: { authed: boolean }) {
   const [staffPreset, setStaffPreset] = useState('seo');
   const [savingStaff, setSavingStaff] = useState(false);
   const [clientStaffPreset, setClientStaffPreset] = useState('');
+  const [presetsOpen, setPresetsOpen] = useState(false);
   const [toast, setToast] = useState('');
   const [showGoal, setShowGoal] = useState(false);
   const [activity, setActivity] = useState<PersonalActivity | null>(null);
@@ -268,6 +269,16 @@ export function App(props: { authed: boolean }) {
   const openTelegram = (url: string) => { haptic('tap'); const w = tg(); if (w?.openTelegramLink) w.openTelegramLink(url); else window.open(url, '_blank'); };
   const groupBound = (accountInfo?.groups.length ?? dash?.groups?.length ?? 0) > 0;
   const selectedPreset = staff?.presets.find((p) => p.id === staffPreset);
+  // Первый экран штата: четыре пресета, с которых реально начинают. Остальные - за «Ещё N».
+  const topPresetIds = ['audit', 'social', 'seo', 'full'];
+  const presetGroups = (() => {
+    const all = staff?.presets ?? [];
+    const top = topPresetIds.map((id) => all.find((p) => p.id === id)).filter((p): p is StaffPreset => Boolean(p));
+    const rest = all.filter((p) => !topPresetIds.includes(p.id));
+    const activeHidden = rest.find((p) => p.id === staffPreset);
+    return { top: activeHidden ? [...top, activeHidden] : top, rest };
+  })();
+  const presetChip = (p: StaffPreset) => <button key={p.id} className={'preset-chip' + (staffPreset === p.id ? ' active' : '')} aria-pressed={staffPreset === p.id} onClick={() => applyPreset(p)}>{staffPreset === p.id ? '✓ ' : ''}{p.title}</button>;
   const learnSteps: Array<{ id: string; title: string; done: boolean; what: string; where: string; copyText?: string; goLabel: string; go: () => void; result: string }> = [
     { id: 'bind', title: 'Привяжи группу к аккаунту', done: groupBound, what: 'Без привязки штат не знает, какая группа твоя, и клиенты не появятся в пульте.', where: 'В Telegram: открой свою группу, вставь команду в General и отправь.', copyText: '/bind', goLabel: 'Открыть Тимлида', go: () => openTelegram('https://t.me/NeuroMarketLeadBot'), result: 'Группа станет аккаунтом, участники группы — твоей командой.' },
     { id: 'client', title: 'Создай первого клиента', done: clients.length > 0, what: 'Один клиент — одна тема в группе и одно досье. Начни с названия и услуг, остальное можно дозаполнить позже.', where: 'Здесь в пульте: кнопка справа откроет форму нового клиента. Или в теме группы — командой /client.', copyText: '/client Название — услуги', goLabel: 'Открыть форму клиента', go: openNewClient, result: 'Клиент появится во вкладке «Клиенты», штат будет знать, о ком идёт речь.' },
@@ -380,7 +391,9 @@ export function App(props: { authed: boolean }) {
               <div className='panel'>
                 <div className='panel-head'><b>Состав для /goal</b><span>{staffEnabled.length} из {staff.limits.maxActive} выбрано</span></div>
                 <div className='preset-strip'>
-                  {staff.presets.map((p) => <button key={p.id} className={'preset-chip' + (staffPreset === p.id ? ' active' : '')} aria-pressed={staffPreset === p.id} onClick={() => applyPreset(p)}>{staffPreset === p.id ? '✓ ' : ''}{p.title}</button>)}
+                  {presetGroups.top.map(presetChip)}
+                  {presetsOpen ? presetGroups.rest.map(presetChip) : null}
+                  {presetGroups.rest.length ? <button className='preset-more' aria-expanded={presetsOpen} onClick={() => { haptic('tap'); setPresetsOpen(!presetsOpen); }}>{presetsOpen ? 'Свернуть' : 'Ещё ' + presetGroups.rest.length}</button> : null}
                   <button className='info-btn' aria-label='Подробнее о пресете' onClick={showPresetInfo}>?</button>
                 </div>
                 <div className='staff-list'>
