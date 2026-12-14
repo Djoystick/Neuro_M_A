@@ -1,6 +1,6 @@
 // Оплата Stars (0.9.9): invoice XTR → pre_checkout → successful_payment → entitlement + состав.
 // Цены Stars: $19 = 950, $49 = 2450 (1 Star ≈ $0.02). USD — только для витрины.
-import { grantEntitlement, recordPayment, revokeEntitlementByChargeId, listEntitlements } from "./access.ts";
+import { grantEntitlement, recordPayment, revokeEntitlementByChargeId, listEntitlements, ownerId } from "./access.ts";
 import { getAccountStaff, setAccountStaff, STAFF_CATALOG } from "./staff.ts";
 
 export const SHOP_STARS = { employee: 950, team: 2450 } as const;
@@ -12,6 +12,14 @@ export function shopProduct(productId: string): { kind: "team" | "employee"; emp
   const role = STAFF_CATALOG.find((r) => r.id === productId && r.tier === "paid" && r.available);
   if (!role) return null;
   return { kind: "employee", employee_id: role.id, title: role.title, price_usd: 19, stars: SHOP_STARS.employee };
+}
+
+/**
+ * Цена в Stars для конкретного плательщика. Тестовая цена 1 Star действует только
+ * на владельца и только при OWNER_TEST_BUY=1 — чтобы проверить оплату, не тратя 950 Stars.
+ */
+export function shopStarsFor(productStars: number, userId: number): number {
+  return process.env.OWNER_TEST_BUY === "1" && userId === ownerId() ? 1 : productStars;
 }
 
 export function shopPayload(accountId: number, userId: number, kind: "team" | "employee", employeeId: string | null): string {
@@ -33,17 +41,18 @@ export async function createShopInvoiceLink(accountId: number, userId: number, p
   if (!product) throw new Error("Товар не найден");
   const token = process.env.LEAD_BOT_TOKEN ?? "";
   if (!token) throw new Error("LEAD_BOT_TOKEN не задан");
+  const stars = shopStarsFor(product.stars, userId);
   const title = product.kind === "team" ? "Подписка «Команда» — 1 месяц" : `Сотрудник «${product.title}» — 1 месяц`;
   const description = product.kind === "team" ? "Все платные сотрудники: Копирайтер, Кластеризатор, SMM-контент. На месяц." : `${product.title}: подписка на месяц. После оплаты сотрудник появится в Штате.`;
   const res = await fetch(`https://api.telegram.org/bot${token}/createInvoiceLink`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, description, payload: shopPayload(accountId, userId, product.kind, product.employee_id), provider_token: "", currency: "XTR", prices: [{ label: title, amount: product.stars }] }),
+    body: JSON.stringify({ title, description, payload: shopPayload(accountId, userId, product.kind, product.employee_id), provider_token: "", currency: "XTR", prices: [{ label: title, amount: stars }] }),
     signal: AbortSignal.timeout(15000),
   });
   const data = await res.json() as { ok?: boolean; result?: string; description?: string };
   if (!data.ok || !data.result) throw new Error(`createInvoiceLink: ${data.description ?? "неизвестная ошибка"}`);
-  return { ...product, invoice_link: data.result };
+  return { ...product, stars, invoice_link: data.result };
 }
 
 export interface ShopPaymentInfo { amount: number; currency: string; payerId: number; providerChargeId?: string | null; }
@@ -55,8 +64,9 @@ export function validateShopPayment(payload: string, amount: number, currency: s
   if (currency !== "XTR") throw new Error(`Валюта оплаты не XTR: ${currency}`);
   const product = shopProduct(parsed.kind === "team" ? "team" : parsed.employeeId ?? "");
   if (!product || product.kind !== parsed.kind) throw new Error("Товар из payload не найден в каталоге");
-  if (amount !== product.stars) throw new Error(`Сумма оплаты ${amount} не совпадает с ценой ${product.stars} Stars`);
-  return { ...parsed, stars: product.stars };
+  const expected = new Set([product.stars, shopStarsFor(product.stars, payerId)]);
+  if (!expected.has(amount)) throw new Error(`Сумма оплаты ${amount} не совпадает с ценой ${product.stars} Stars`);
+  return { ...parsed, stars: amount };
 }
 
 export async function activateShopPayment(payload: string, chargeId: string, payment?: ShopPaymentInfo): Promise<{ title: string; expires_at: number }> {

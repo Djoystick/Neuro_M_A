@@ -7,7 +7,8 @@ const TEST_DB = 'data/test-payments.db';
 for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(TEST_DB + suffix, { force: true });
 process.env.APP_DB_PATH = TEST_DB;
 process.env.LEAD_BOT_TOKEN = 'test-token';
-const { shopProduct, shopPayload, parseShopPayload, activateShopPayment, createShopInvoiceLink, SHOP_STARS, validateShopPayment, revokeShopPayment } = await import('../src/payments.ts');
+const { shopProduct, shopPayload, parseShopPayload, activateShopPayment, createShopInvoiceLink, SHOP_STARS, shopStarsFor, validateShopPayment, revokeShopPayment } = await import('../src/payments.ts');
+const { ownerId } = await import('../src/access.ts');
 const { hasEntitlement, listEntitlements, grantTrial, hasUsedTrial } = await import('../src/access.ts');
 const { getAccountStaff } = await import('../src/staff.ts');
 
@@ -55,6 +56,24 @@ test('invoice: ссылка создаётся через createInvoiceLink', as
     assert.equal(inv.invoice_link, 'https://t.me/$invoice-link');
     assert.equal(inv.stars, 950);
   } finally { (globalThis as any).fetch = origFetch; }
+});
+
+test('тестовая цена 1 Star: только владельцу и только при OWNER_TEST_BUY=1', () => {
+  const owner = ownerId();
+  delete process.env.OWNER_TEST_BUY;
+  assert.equal(shopStarsFor(SHOP_STARS.employee, owner), SHOP_STARS.employee);
+  process.env.OWNER_TEST_BUY = '1';
+  try {
+    assert.equal(shopStarsFor(SHOP_STARS.employee, owner), 1);
+    assert.equal(shopStarsFor(SHOP_STARS.team, owner), 1);
+    assert.equal(shopStarsFor(SHOP_STARS.employee, owner + 1), SHOP_STARS.employee, 'чужим тестовая цена не достаётся');
+    const p = shopPayload(1, owner, 'employee', 'smm');
+    assert.equal(validateShopPayment(p, 1, 'XTR', owner).stars, 1, 'оплата 1 Star владельцем принимается');
+    assert.equal(validateShopPayment(p, SHOP_STARS.employee, 'XTR', owner).stars, SHOP_STARS.employee, 'полная цена тоже принимается');
+    assert.throws(() => validateShopPayment(p, 5, 'XTR', owner), /Сумма оплаты/, 'произвольная сумма отклоняется');
+  } finally {
+    delete process.env.OWNER_TEST_BUY;
+  }
 });
 
 test('validateShopPayment: отклоняет чужую сумму, валюту и плательщика', () => {

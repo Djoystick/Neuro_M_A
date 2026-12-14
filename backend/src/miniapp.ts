@@ -10,7 +10,7 @@ import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { prefillDossier } from "./prefill.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
-import { createShopInvoiceLink, SHOP_STARS } from "./payments.ts";
+import { createShopInvoiceLink, SHOP_STARS, shopStarsFor } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
 import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
 import { accountTokenUsage, allow, quotaStatus } from "./rate.ts";
@@ -447,8 +447,8 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         // 0.9.9: витрина + мои подписки. Оплата — POST /api/me/shop/invoice, подтверждение — из бота.
         const all = employeesData();
         return sendJson(res, 200, {
-          team: { id: "team", title: "Команда", does: "Все платные сотрудники и повышенные лимиты", price_usd: 49, stars: SHOP_STARS.team, kind: "team" },
-          products: all.filter((e) => e.tier === "paid").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command, price_usd: e.price_usd, stars: SHOP_STARS.employee, kind: "employee" })),
+          team: { id: "team", title: "Команда", does: "Все платные сотрудники и повышенные лимиты", price_usd: 49, stars: shopStarsFor(SHOP_STARS.team, user.id), kind: "team" },
+          products: all.filter((e) => e.tier === "paid").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command, price_usd: e.price_usd, stars: shopStarsFor(SHOP_STARS.employee, user.id), kind: "employee" })),
           free: all.filter((e) => e.tier === "free").map((e) => ({ id: e.id, title: e.title, does: e.does, command: e.command })),
           entitlements: listEntitlements(acct.account.id).map((en) => ({ kind: en.kind, employee_id: en.employee_id, expires_at: en.expires_at, status: en.status })),
           trial_available: !hasUsedTrial(acct.account.id),
