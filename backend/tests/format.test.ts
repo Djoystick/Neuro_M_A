@@ -65,6 +65,7 @@ test("content plan: Telegram-сводка по неделям без сплющ�
   assert.ok(summary.includes("CTA: Позвонить"));
   assert.ok(!summary.includes("Дата · Площадка"));
   assert.ok(!summary.includes("299-31-30"));
+  assert.ok(!/CTA: [^\n]*:\s*(,|$)/m.test(summary), "нет висящего «Позвонить: ,»");
   assert.ok(summary.includes("нужен реальный кейс"));
   const html = mdToTelegramHtml(CONTENT_PLAN);
   assert.ok(html.includes("<b>Пн · Telegram · Обучающее</b>"));

@@ -74,7 +74,11 @@ function ctaShort(cta: string): string {
   const s = cta
     .replace(/\+?\d[\d\s()-]{9,}\d/g, "")
     .replace(/(?:https?:\/\/)?(?:www\.)?[\w.-]+\.[a-z]{2,}(?:\/\S*)?/gi, "")
+    // После вырезания телефона/ссылки остаётся «Позвоните: , выезд…» — склеиваем в читаемое «Позвоните — выезд…».
+    .replace(/\s*:\s*,\s*/g, " — ")
+    .replace(/\s*,\s*(?=[,;.])/g, "")
     .replace(/\s*[:—-]\s*$/, "")
+    .replace(/\s*,\s*$/, "")
     .replace(/\s+/g, " ")
     .trim();
   return s.length > 72 ? `${s.slice(0, 71).trimEnd()}…` : s;
