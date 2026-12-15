@@ -27,12 +27,19 @@ export async function fetchWebText(url: string): Promise<string> {
   } catch { return ""; }
 }
 
+/** Поисковый запрос не должен тащить материалы цепочки: Serper отклоняет строки >2048 символов. */
+export function sanitizeQuery(raw: string): string {
+  return raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].replace(/\s+/g, " ").trim().slice(0, 240);
+}
+
 export async function searchWeb(query: string, limit = 6): Promise<Array<{ title: string; url: string; snippet: string }>> {
-  const key = `${limit}:${query}`;
+  const q = sanitizeQuery(query);
+  if (!q) return [];
+  const key = `${limit}:${q}`;
   const hit = searchCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.value;
   try {
-    const value = await ddgSearch(query, limit);
+    const value = await ddgSearch(q, limit);
     searchCache.set(key, { at: Date.now(), value });
     return value;
   } catch (e) { console.log(`[research] search fail ${query}: ${(e as Error).message}`); return []; }
