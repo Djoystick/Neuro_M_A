@@ -29,6 +29,7 @@ const MANAGER_SYSTEM = `Ты — менеджер-диспетчер Neuro_M_A �
 - cluster: кластеризация ключей (arg: тема или ключи через запятую)
 - analyze: разбор конкурента (arg: URL — ОБЯЗАТЕЛЬНО первым шагом, если в цели есть URL или домен; без анализа сайта план неполный)
 - smm: контент-план и посты (arg: тема или площадки клиента; используй досье: площадки, рубрики, тон)
+- compare: сравнение с конкурентами из досье (arg: фокус сравнения или пусто; ставь, когда цель про конкурентов, «что у них лучше», сравнение позиций)
 - copywriter: готовый текст страницы или статьи по ТЗ (arg: тема страницы; ставь ТОЛЬКО после brief в той же цепочке и только когда цель требует готовый текст, а не только ТЗ)
 ВАЖНОЕ ПРАВИЛО: цель — это РЕЗУЛЬТАТ («увеличить звонки x2»), а НЕ тема для семантики.
 Аргументы строй вокруг БИЗНЕСА КЛИЕНТА из досье/цели (услуги, товары, гео), а не
@@ -62,6 +63,7 @@ const EMPLOYEE_ALIASES: Record<string, string> = {
   cluster: "cluster", кластер: "cluster", кластеризатор: "cluster", ключи: "cluster",
   analyze: "analyze", анализ: "analyze", аналитик: "analyze", seo: "analyze", исследователь: "analyze", ресёрч: "analyze",
   smm: "smm", смм: "smm", соцсети: "smm", контент: "smm", посты: "smm",
+  compare: "compare", сравнение: "compare", сравни: "compare", конкуренты: "compare", конкурент: "compare", соперники: "compare",
 };
 
 /** Толерантный парсер плана: принимает разные имена полей и синонимы исполнителей. */
@@ -77,7 +79,7 @@ export function parsePlan(text: string): Subtask[] {
         const arg = String(t.arg ?? t.args ?? t.input ?? t.task ?? t.query ?? "").trim();
         return { employee, arg, why: t.why ? String(t.why) : undefined } as Subtask;
       })
-      .filter((t) => t.employee && t.arg && COMMANDS[t.employee])
+      .filter((t) => t.employee && COMMANDS[t.employee] && (t.arg || t.employee === "compare"))
       .slice(0, 4);
   } catch {
     return [];
@@ -86,6 +88,22 @@ export function parsePlan(text: string): Subtask[] {
 
 export function buildGoalPrompt(goal: string, client = ""): string {
   return `${client}Цель клиента: ${goal}`;
+}
+
+/** Цель явно про конкурентов — шаг сравнения добавляем кодом, а не надеждой на план. */
+export function needsCompetitorCompare(goal: string): boolean {
+  return /конкурент|сравн|сопостав|соперник|\bvs\b|compar/i.test(goal);
+}
+
+/** Вставка compare после analyze (если он есть), иначе первым шагом; не больше 4 шагов. */
+export function withCompareStep(plan: Subtask[], goal: string): Subtask[] {
+  if (!needsCompetitorCompare(goal)) return plan;
+  if (plan.some((p) => p.employee === "compare")) return plan;
+  const step: Subtask = { employee: "compare", arg: "", why: "цель про конкурентов — сравнение по досье" };
+  const at = plan.findIndex((p) => p.employee === "analyze");
+  const out = [...plan];
+  out.splice(at >= 0 ? at + 1 : 0, 0, step);
+  return out.slice(0, 4);
 }
 
 export async function runGoal(ctx: ThreadContext, goal: string, opts?: { runId?: string }): Promise<CommandResult> {
@@ -142,7 +160,8 @@ export async function runGoal(ctx: ThreadContext, goal: string, opts?: { runId?:
   if (siteInGoal && !_presetPlan.some((p) => p.employee === "analyze")) {
     _planWithAnalyze = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ..._presetPlan].slice(0, 4);
   }
-  const _checked = validatePlan(_planWithAnalyze, [..._accessibleEnabled, "analyze"]);
+  const _planWithCompare = withCompareStep(_planWithAnalyze, goal);
+  const _checked = validatePlan(_planWithCompare, [..._accessibleEnabled, "analyze", "compare"]);
   if (!_checked.ok) console.warn(`[goal] план скорректирован: ${_checked.errors.join("; ")}`);
   plan = _checked.plan;
   console.log(`[goal] цепочка: ${plan.map((p) => p.employee).join(' -> ')} оценка ~${_checked.estimate.seconds} с, ${_checked.estimate.tokens} токенов`);
@@ -168,7 +187,7 @@ export async function runGoal(ctx: ThreadContext, goal: string, opts?: { runId?:
   let clusterMarkdown = "";
   let digest = "";
   for (const task of plan) {
-    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент", copywriter: "✍️ Копирайтер" }[task.employee] ?? task.employee;
+    const label = { brief: "🖋 Брифёр", cluster: "🗂 Кластеризатор", analyze: "🔍 SEO-аналитик", smm: "📱 SMM-контент", copywriter: "✍️ Копирайтер", compare: "🔁 Сравнение с конкурентами" }[task.employee] ?? task.employee;
     const stepStartedAt = Date.now();
     recordTaskEvent({
       ...eventBase,

@@ -30,6 +30,7 @@ export const STAFF_CATALOG: StaffRole[] = [
   { id: "brief", title: "Брифёр", does: "Готовое ТЗ копирайтеру по теме или товару", command: "/brief", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 90, tokens: 12000 }, available: true, tier: "free" },
   { id: "smm", title: "SMM-контент", does: "Контент-план и посты под площадки клиента: рубрики, хуки, CTA", command: "/smm", slot: "writing", requires: [], conflicts: [], chain_cost: { seconds: 80, tokens: 10000 }, available: true, tier: "paid" },
   { id: "copywriter", title: "Копирайтер", does: "Готовый текст по брифу: статья, лендинг, карточка товара", command: "/write", slot: "writing", requires: ["brief"], conflicts: [], chain_cost: { seconds: 120, tokens: 16000 }, available: true, tier: "paid" },
+  { id: "compare", title: "Сравнение с конкурентами", does: "Стены ВК и сайты конкурентов: частота и темы постов, цены, CTA, что забрать", command: "/compare", slot: "research", requires: [], conflicts: [], chain_cost: { seconds: 20, tokens: 1500 }, available: true, tier: "free" },
 ];
 
 export interface StaffPreset {
