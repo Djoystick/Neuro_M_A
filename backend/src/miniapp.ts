@@ -9,6 +9,7 @@ import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { prefillDossier } from "./prefill.ts";
+import { discoverCompetitors } from "./competitors.ts";
 import { saveSerperKey, searchStatus, testSearch } from "./search-admin.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
 import { createShopInvoiceLink, SHOP_STARS, shopStarsFor } from "./payments.ts";
@@ -578,6 +579,11 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         } catch (e) {
           return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
         }
+      }
+      if (url.pathname === "/api/me/clients/competitors" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const candidates = await discoverCompetitors({ name: String(body.name ?? ""), business: String(body.business ?? ""), region: String(body.region ?? ""), site: String(body.site ?? "") });
+        return sendJson(res, 200, { candidates });
       }
       if (url.pathname === "/api/me/clients/prefill" && req.method === "POST") {
         if (acct.role === "viewer") return sendJson(res, 403, { error: "forbidden", detail: "Наблюдатель не создаёт клиентов" });

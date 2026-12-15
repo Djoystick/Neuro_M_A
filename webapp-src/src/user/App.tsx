@@ -110,6 +110,9 @@ export function App(props: { authed: boolean }) {
   const [prefillBusy, setPrefillBusy] = useState(false);
   const [prefillLow, setPrefillLow] = useState<string[]>([]);
   const [prefillNote, setPrefillNote] = useState('');
+  const [compBusy, setCompBusy] = useState(false);
+  const [compCands, setCompCands] = useState<Array<{ name: string; url: string; platform: string; reasons: string[] }>>([]);
+  const [compPicked, setCompPicked] = useState<string[]>([]);
   const [accountInfo, setAccountInfo] = useState<{ account: AccountInfo; accounts: AccountInfo[]; members: Member[]; groups: Array<{ chat_id: number }> } | null>(null);
   const [staff, setStaff] = useState<StaffData | null>(null);
   const [staffEnabled, setStaffEnabled] = useState<string[]>([]);
@@ -218,6 +221,27 @@ export function App(props: { authed: boolean }) {
     } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setPrefillBusy(false); }
   };
   const refillClient = () => { if (!clientForm) return; setClientForm({ ...clientForm, business: '', region: '', site: '', contacts: '', smm_platforms: '', smm_topics: '', smm_frequency: '', tone: 'деловой, на «вы»', notes: '', competitors: '' }); setToast('Старое досье сохранится, пока не нажмёшь «Сохранить»'); };
+  const findCompetitors = async () => {
+    if (!clientForm || compBusy) return;
+    setCompBusy(true);
+    try {
+      const r = await postJson('/api/me/clients/competitors', { name: clientForm.name, business: clientForm.business, region: clientForm.region, site: clientForm.site }) as { candidates: Array<{ name: string; url: string; platform: string; reasons: string[] }> };
+      setCompCands(r.candidates ?? []);
+      setCompPicked((r.candidates ?? []).map((c) => c.url));
+      setToast((r.candidates?.length ?? 0) ? 'Нашёл ' + r.candidates.length + ' кандидатов' : 'Ничего не нашлось — уточни услуги и город');
+      haptic('ok');
+    } catch (err) { setToast((err as Error).message); haptic('error'); } finally { setCompBusy(false); }
+  };
+  const toggleComp = (url: string) => setCompPicked((prev) => prev.includes(url) ? prev.filter((u) => u !== url) : [...prev, url]);
+  const addCompetitors = () => {
+    if (!clientForm) return;
+    const lines = compCands.filter((c) => compPicked.includes(c.url)).map((c) => `${c.name.slice(0, 42)} | ${c.url} | ${c.reasons[0] ?? 'похожая услуга'}`);
+    if (!lines.length) return;
+    const next = [clientForm.competitors ?? '', ...lines].filter(Boolean).join('\n').slice(0, 600);
+    setClientForm({ ...clientForm, competitors: next });
+    setCompCands([]); setCompPicked([]);
+    setToast('Добавлено в досье — не забудь сохранить'); haptic('ok');
+  };
   const removeClient = async () => {
     if (!clientForm?.id) return;
     if (!confirm('Удалить клиента «' + clientForm.name + '»? Досье будет удалено безвозвратно.')) return;
@@ -535,6 +559,11 @@ export function App(props: { authed: boolean }) {
                     <summary>Примечания и конкуренты</summary>
                     {dossierField('Примечания', 'notes', 'Цены, сроки, ограничения — всё, что штат обязан учитывать', true)}
                     {dossierField('Ближайшие конкуренты', 'competitors', 'Каждая строка: имя | vk.com/группа | чем похож / чем отличается', true)}
+                    <div className='comp-find'>
+                      <button className='btn small ghost' disabled={compBusy || !clientForm.business.trim()} onClick={() => void findCompetitors()}>{compBusy ? 'Ищу по поиску…' : 'Найти конкурентов'}</button>
+                      {compCands.length ? <div className='comp-list'>{compCands.map((c) => <label className='comp-row' key={c.url}><input type='checkbox' checked={compPicked.includes(c.url)} onChange={() => toggleComp(c.url)} /><span><b>{c.name}</b><small>{c.url}</small><small>{c.reasons.join(' · ')}</small></span></label>)}</div> : null}
+                      {compCands.length ? <button className='btn small' disabled={!compPicked.length} onClick={addCompetitors}>Добавить выбранных: {compPicked.length}</button> : null}
+                    </div>
                   </details>
                   {clientForm.id && staff ? <label className='field'><span>Состав штата для этого клиента</span><select value={clientStaffPreset} onChange={(e) => void applyClientPreset(e.target.value)}><option value='' disabled>Как у аккаунта</option><option value='custom'>Свой состав</option>{staff.presets.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label> : null}
                   <p className='hint'>Сохраняется только по кнопке ниже. «Заполнить заново» очищает поля на экране, но старое досье в базе не трогает до сохранения.</p>
