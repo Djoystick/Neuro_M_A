@@ -9,6 +9,8 @@ export interface AccessConfig {
   mode: "allowlist" | "open";
   allowed_chats: number[];
   admin_users: number[];
+  /** Личные доступы беты: пользователь в личке, без прав администратора. */
+  beta_users?: number[];
   beta_message?: string;
   paid_users?: number[];
   paid_accounts?: number[];
@@ -24,6 +26,7 @@ export function loadAccess(path = "config/access.json"): AccessConfig {
     mode: stored.mode,
     allowed_chats: stored.allowed_chats,
     admin_users: stored.admin_users.length ? stored.admin_users : fromFile.admin_users,
+    beta_users: stored.beta_users?.length ? stored.beta_users : fromFile.beta_users,
     beta_message: stored.beta_message ?? fromFile.beta_message,
   };
 }
@@ -161,6 +164,6 @@ export function canUsePaidEmployee(accountId: number, userId: number, employeeId
 export function canUse(chatId: number, userId: number, path?: string): AccessDecision {
   const cfg = loadAccess(path);
   if (cfg.mode === "open") return { ok: true };
-  if (cfg.allowed_chats.includes(chatId) || cfg.admin_users.includes(userId)) return { ok: true };
+  if (cfg.allowed_chats.includes(chatId) || cfg.admin_users.includes(userId) || (cfg.beta_users ?? []).includes(userId)) return { ok: true };
   return { ok: false, reason: cfg.beta_message ?? "Доступ закрыт." };
 }

@@ -1,0 +1,183 @@
+// Ночные и утренние работы: напоминание об окончании подписки и снимок воронки владельцу.
+// В проекте не было ни cron, ни таймеров — подписка истекала молча, KPI не собирались.
+// Здесь только два дела, оба идемпотентные: повторный запуск в тот же день ничего не дублирует.
+import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+import { funnelStats } from "./task-events.ts";
+import { getDb } from "./db.ts";
+
+export interface ExpiringRow {
+  id: number;
+  account_id: number;
+  user_id: number;
+  kind: string;
+  employee_id: string | null;
+  expires_at: number;
+}
+
+export interface CronState {
+  funnelDate?: string;
+  reminders?: Record<string, string>;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+
+export function loadCronState(path: string): CronState {
+  if (!existsSync(path)) return {};
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as CronState;
+  } catch {
+    return {};
+  }
+}
+
+export function saveCronState(path: string, state: CronState): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, JSON.stringify(state, null, 2) + "\n", "utf8");
+}
+
+/** Подписки, которые истекают в ближайшие `days` дней и ещё не напоминали в этот бакет. */
+export function pickExpiryReminders(
+  rows: ExpiringRow[],
+  state: CronState,
+  now: number,
+  days = 3,
+): Array<{ row: ExpiringRow; daysLeft: number; key: string }> {
+  const out: Array<{ row: ExpiringRow; daysLeft: number; key: string }> = [];
+  for (const row of rows) {
+    if (row.expires_at <= now || row.expires_at > now + days * DAY) continue;
+    const daysLeft = Math.max(1, Math.ceil((row.expires_at - now) / DAY));
+    const bucket = daysLeft >= 3 ? "3d" : daysLeft === 2 ? "2d" : "1d";
+    const key = `${row.id}:${bucket}`;
+    if (state.reminders?.[key]) continue;
+    out.push({ row, daysLeft, key });
+  }
+  return out;
+}
+
+export function formatExpiryReminder(row: ExpiringRow, daysLeft: number): string {
+  const what = row.kind === "team" ? "весь штат" : row.employee_id ?? "сотрудник";
+  const when = daysLeft === 1 ? "завтра" : `через ${daysLeft} дн.`;
+  return (
+    `⏳ Подписка заканчивается ${when}: ${what}.\n` +
+    `Чтобы боты не остановились, продлите в пульте → Магазин (Telegram Stars). ` +
+    `После окончания доступ сохраняется 3 дня, дальше платные сотрудники отключатся.`
+  );
+}
+
+export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days: number, date = new Date()): string {
+  const e = stats.events;
+  const line = (name: string) => (e[name] ? `${name}: ${e[name].count} соб. / ${e[name].accounts} акк.` : `${name}: —`);
+  const med = stats.medianMsToFirstDelivered == null ? null : Math.round(stats.medianMsToFirstDelivered / 1000);
+  return [
+    `📊 Воронка за ${days} дн. (${date.toISOString().slice(0, 10)})`,
+    line("onboarding_start"),
+    line("enrich_ok"),
+    line("task_started"),
+    line("task_completed"),
+    line("task_failed"),
+    line("task_delivered"),
+    med == null ? "медиана до первого результата: —" : `медиана до первого результата: ${med} с`,
+    `аккаунтов с результатом: ${stats.accountsWithDeliveredTask ?? 0}, со второй задачей: ${stats.accountsWithSecondTask ?? 0}`,
+  ].join("\n");
+}
+
+interface CronOptions {
+  token: string;
+  ownerId: number;
+  statePath?: string;
+  dataDir?: string;
+  funnelDays?: number;
+  hour?: number;
+  /** Для тестов: подмена «сейчас» и отправки. */
+  now?: () => number;
+  send?: (text: string) => Promise<void>;
+  loadExpiring?: (now: number, days: number) => ExpiringRow[];
+}
+
+/** Отправка сообщения владельцу через Bot API (без grammy — cron живёт вне хендлеров). */
+async function telegramSend(token: string, chatId: number, text: string): Promise<void> {
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, disable_web_page_preview: true }),
+  });
+  if (!res.ok) throw new Error(`telegram ${res.status}: ${(await res.text()).slice(0, 160)}`);
+}
+
+/** Активные подписки, истекающие в ближайшие дни: источник для напоминаний. */
+export function loadExpiringEntitlements(now: number, days = 3): ExpiringRow[] {
+  try {
+    return getDb()
+      .prepare(
+        `SELECT id, account_id, user_id, kind, employee_id, expires_at
+           FROM entitlements
+          WHERE status = 'active' AND expires_at > ? AND expires_at <= ?
+          ORDER BY expires_at ASC`,
+      )
+      .all(now, now + days * DAY) as ExpiringRow[];
+  } catch (e) {
+    console.error(`[cron] entitlements: ${(e as Error).message}`);
+    return [];
+  }
+}
+
+export function startCronJobs(opts: CronOptions): { stop: () => void; tick: () => Promise<void> } {
+  const statePath = opts.statePath ?? "data/cron-state.json";
+  const dataDir = opts.dataDir ?? "data";
+  const now = opts.now ?? Date.now;
+  const send = opts.send ?? ((text: string) => telegramSend(opts.token, opts.ownerId, text));
+  const funnelDays = opts.funnelDays ?? 30;
+  const hour = opts.hour ?? 9;
+
+  const run = async () => {
+    const ts = now();
+    const date = new Date(ts).toISOString().slice(0, 10);
+    const state = loadCronState(statePath);
+    let dirty = false;
+
+    // 1. Напоминания об окончании подписки — раз в сутки на бакет.
+    try {
+      const rows = opts.loadExpiring?.(ts, 3) ?? loadExpiringEntitlements(ts, 3);
+      for (const { row, daysLeft, key } of pickExpiryReminders(rows, state, ts)) {
+        await send(formatExpiryReminder(row, daysLeft));
+        (state.reminders ??= {})[key] = date;
+        dirty = true;
+        console.log(`[cron] напоминание: entitlement ${row.id} (${daysLeft} дн.)`);
+      }
+    } catch (e) {
+      console.error(`[cron] напоминания: ${(e as Error).message}`);
+    }
+
+    // 2. Снимок воронки — раз в день в указанный час, с файлом-архивом.
+    if (new Date(ts).getHours() >= hour && state.funnelDate !== date) {
+      try {
+        const stats = funnelStats(ts - funnelDays * DAY);
+        mkdirSync(dataDir, { recursive: true });
+        writeFileSync(`${dataDir}/funnel-${date}.json`, JSON.stringify({ date, days: funnelDays, ...stats }, null, 2), "utf8");
+        await send(formatFunnelMessage(stats, funnelDays, new Date(ts)));
+        state.funnelDate = date;
+        dirty = true;
+        console.log(`[cron] воронка за ${funnelDays} дн. отправлена владельцу`);
+      } catch (e) {
+        console.error(`[cron] воронка: ${(e as Error).message}`);
+      }
+    }
+
+    if (dirty) saveCronState(statePath, state);
+  };
+
+  // Тики сериализованы: параллельный запуск (старт + тест, или два таймера) не должен
+  // прочитать одно состояние дважды и отправить одно и то же сообщение.
+  let inflight: Promise<void> | null = null;
+  const tick = (): Promise<void> => {
+    if (!inflight) inflight = run().finally(() => { inflight = null; });
+    return inflight;
+  };
+
+  const timer = setInterval(() => void tick(), 60 * 60 * 1000);
+  timer.unref?.();
+  void tick();
+  // tick отдаётся наружу: тесты гоняют время детерминированно, без реальных таймеров.
+  return { stop: () => clearInterval(timer), tick };
+}

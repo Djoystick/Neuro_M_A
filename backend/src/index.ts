@@ -6,6 +6,8 @@ import { createBot } from "./bot.ts";
 import { createAdminBot } from "./admin-bot.ts";
 import { probeTelegram } from "./net.ts";
 import { startMiniAppServer } from "./miniapp.ts";
+import { startCronJobs } from "./cron.ts";
+import { ownerId } from "./access.ts";
 
 const army = loadArmy();
 startMiniAppServer(); // Mini App v1: пульт на :8787, рядом с long-polling, процесс один
@@ -44,6 +46,12 @@ for (const def of army.bots) {
   }
   supervisor(def, token);
   started++;
+}
+
+// Cron: напоминания об окончании подписки и утренний снимок воронки — владельцу в личку.
+if (firstToken) {
+  startCronJobs({ token: firstToken, ownerId: ownerId() });
+  console.log("[cron] напоминания о подписке и воронка включены (проверка каждый час)");
 }
 
 if (started === 0) {

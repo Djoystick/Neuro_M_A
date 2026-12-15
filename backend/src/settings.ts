@@ -6,14 +6,14 @@ import { existsSync, readFileSync } from "node:fs";
 
 export interface Settings {
   limits: { free_user_daily: number; global_daily_limit: number; goal_per_day: number; brief_per_day: number; user_tokens_daily: number; user_tokens_monthly: number; global_tokens_daily: number; global_tokens_monthly: number };
-  access: { mode: "open" | "allowlist"; allowed_chats: number[]; admin_users: number[]; beta_message: string };
+  access: { mode: "open" | "allowlist"; allowed_chats: number[]; admin_users: number[]; beta_users?: number[]; beta_message: string };
   cache: { ttl_hours: number };
   notify: { daily_report: boolean; time: string };
   models: { overrides: Record<string, string> };
 }
 
 export function defaultSettings(): Settings {
-  let access: Settings["access"] = { mode: "open", allowed_chats: [], admin_users: [], beta_message: "Доступ закрыт: идёт закрытая бета." };
+  let access: Settings["access"] = { mode: "open", allowed_chats: [], admin_users: [], beta_users: [], beta_message: "Доступ закрыт: идёт закрытая бета." };
   try {
     if (existsSync("config/access.json")) {
       const a = JSON.parse(readFileSync("config/access.json", "utf8")) as Partial<Settings["access"]>;
