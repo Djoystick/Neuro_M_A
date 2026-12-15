@@ -689,6 +689,7 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
               mode: storedAccess?.mode ?? a.mode,
               allowed_chats: storedAccess?.allowed_chats ?? a.allowed_chats,
               admin_count: a.admin_users.length,
+              beta_users: storedAccess?.beta_users ?? a.beta_users ?? [],
               beta_message: storedAccess?.beta_message ?? a.beta_message ?? "",
             },
             cache: s.cache,

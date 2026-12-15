@@ -136,6 +136,7 @@ export function validateSettings(patch: unknown): Partial<Settings> {
         if (a.admin_users !== undefined) throw new Error("Список администраторов меняется только вручную владельцем на сервере");
         return base.admin_users;
       })(),
+      beta_users: a.beta_users === undefined ? (base.beta_users ?? []) : ids(a.beta_users, "Личные доступы беты"),
       beta_message: a.beta_message === undefined ? base.beta_message : String(a.beta_message).slice(0, 400),
     };
   }

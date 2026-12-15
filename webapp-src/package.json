@@ -1,32 +1,33 @@
 {
-  "name": "neuro_m_a-pult",
-  "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {
-    "dev": "vite --config vite.user.config.ts --open /index-user.html",
-    "dev:admin": "vite --config vite.admin.config.ts --open /index-admin.html",
-    "build": "vite build --config vite.user.config.ts && vite build --config vite.admin.config.ts",
-    "build:user": "vite build --config vite.user.config.ts",
-    "build:admin": "vite build --config vite.admin.config.ts",
-    "preview": "vite preview --config vite.user.config.ts",
-    "test": "vitest run"
-  },
-  "dependencies": {
-    "@telegram-apps/telegram-ui": "2.1.13",
-    "react": "18.3.1",
-    "react-dom": "18.3.1"
-  },
-  "devDependencies": {
-    "@testing-library/jest-dom": "^6.6.3",
-    "@testing-library/react": "^16.1.0",
-    "@types/react": "18.3.12",
-    "@types/react-dom": "18.3.1",
-    "@vitejs/plugin-react": "4.3.4",
-    "jsdom": "^25.0.1",
-    "typescript": "5.6.3",
-    "vite": "5.4.11",
-    "vite-plugin-singlefile": "2.0.3",
-    "vitest": "^2.1.5"
-  }
+ "name": "neuro_m_a-pult",
+ "private": true,
+ "version": "1.0.0",
+ "type": "module",
+ "scripts": {
+  "dev": "vite --config vite.user.config.ts --open /index-user.html",
+  "dev:admin": "vite --config vite.admin.config.ts --open /index-admin.html",
+  "build": "vite build --config vite.user.config.ts && vite build --config vite.admin.config.ts",
+  "build:user": "vite build --config vite.user.config.ts",
+  "build:admin": "vite build --config vite.admin.config.ts",
+  "preview": "vite preview --config vite.user.config.ts",
+  "test": "vitest run",
+  "postbuild:admin": "cp ../backend/webapp/index-admin.html ../deploy/vercel-frontend/admin/index.html && cp ../backend/webapp/index-admin.html ../deploy/vercel-frontend/index-admin.html"
+ },
+ "dependencies": {
+  "@telegram-apps/telegram-ui": "2.1.13",
+  "react": "18.3.1",
+  "react-dom": "18.3.1"
+ },
+ "devDependencies": {
+  "@testing-library/jest-dom": "^6.6.3",
+  "@testing-library/react": "^16.1.0",
+  "@types/react": "18.3.12",
+  "@types/react-dom": "18.3.1",
+  "@vitejs/plugin-react": "4.3.4",
+  "jsdom": "^25.0.1",
+  "typescript": "5.6.3",
+  "vite": "5.4.11",
+  "vite-plugin-singlefile": "2.0.3",
+  "vitest": "^2.1.5"
+ }
 }
