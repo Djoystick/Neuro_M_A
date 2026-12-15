@@ -53,8 +53,16 @@ for (const def of army.bots) {
 const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
 const cronToken = adminToken ?? firstToken;
 if (cronToken) {
-  startCronJobs({ token: cronToken, ownerId: ownerId() });
-  console.log("[cron] напоминания о подписке и воронка включены (проверка каждый час)");
+  startCronJobs({
+    token: cronToken,
+    ownerId: ownerId(),
+    qbench: {
+      enabled: process.env.QBENCH_SCHEDULE !== "off",
+      weekDay: Number(process.env.QBENCH_WEEKDAY ?? 0),
+      hour: Number(process.env.QBENCH_HOUR ?? 3),
+    },
+  });
+  console.log("[cron] напоминания о подписке, воронка и недельный бенчмарк включены (проверка каждый час)");
 }
 
 if (started === 0) {

@@ -1,8 +1,9 @@
 // Ночные и утренние работы: напоминание об окончании подписки и снимок воронки владельцу.
 // В проекте не было ни cron, ни таймеров — подписка истекала молча, KPI не собирались.
 // Здесь только два дела, оба идемпотентные: повторный запуск в тот же день ничего не дублирует.
-import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, openSync } from "node:fs";
 import { dirname } from "node:path";
+import { spawn } from "node:child_process";
 import { funnelStats } from "./task-events.ts";
 import { getDb } from "./db.ts";
 import { listPendingBetaRequests, betaStats, formatBetaReminder, type BetaRequest, type BetaStats } from "./beta-requests.ts";
@@ -20,9 +21,41 @@ export interface CronState {
   funnelDate?: string;
   reminders?: Record<string, string>;
   betaReminders?: Record<string, string>;
+  /** Дата последнего поставленного в очередь бенчмарка (YYYY-MM-DD). */
+  qbenchLastRun?: string;
+  /** Метка запуска: по ней находится файл отчёта. */
+  qbenchLabel?: string;
+  /** mtime отчёта, о котором уже сообщили владельцу. */
+  qbenchNotified?: number;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
+
+/** Еженедельный прогон бенчмарка: раз в неделю, в указанный день и после указанного часа. */
+export function shouldRunQbench(now: number, state: CronState, opts: { weekDay?: number; hour?: number } = {}): boolean {
+  const weekDay = opts.weekDay ?? 0;
+  const hour = opts.hour ?? 3;
+  const d = new Date(now);
+  if (d.getDay() !== weekDay || d.getHours() < hour) return false;
+  return state.qbenchLastRun !== d.toISOString().slice(0, 10);
+}
+
+/**
+ * Итог бенчмарка по сохранённому отчёту. Провалом считается только явная проверка:
+ * «НЕТ» вместо элемента, «ОШИБКА» шага, известные дефекты (обрывки, штампы, лишний шаг).
+ */
+export function parseBenchSummary(md: string): { total: number; ok: number; bad: Array<{ id: string; reason: string }> } {
+  const bad: Array<{ id: string; reason: string }> = [];
+  let total = 0;
+  for (const block of md.split(/^## /m).slice(1)) {
+    const m = /^(B\d+)\./.exec(block);
+    if (!m) continue;
+    total += 1;
+    const checks = /^Проверки: (.*)$/m.exec(block)?.[1] ?? "";
+    if (/ОШИБКА|НЕТ|ЕСТЬ \(дефект|обрывки: ЕСТЬ/.test(checks)) bad.push({ id: m[1], reason: checks.slice(0, 160) });
+  }
+  return { total, ok: total - bad.length, bad };
+}
 
 export function loadCronState(path: string): CronState {
   if (!existsSync(path)) return {};
@@ -118,6 +151,16 @@ interface CronOptions {
   loadExpiring?: (now: number, days: number) => ExpiringRow[];
   loadBeta?: () => BetaRequest[];
   getBetaStats?: () => BetaStats;
+  /** Еженедельный бенчмарк B1–B9 на сервере (без GitHub Actions). */
+  qbench?: {
+    enabled?: boolean;
+    weekDay?: number;
+    hour?: number;
+    scriptPath?: string;
+    reportPath?: string;
+  };
+  /** Для тестов: подмена запуска бенчмарка. */
+  runQbench?: (label: string) => void;
 }
 
 /** Отправка сообщения владельцу через Bot API (без grammy — cron живёт вне хендлеров). */
@@ -145,6 +188,22 @@ export function loadExpiringEntitlements(now: number, days = 3): ExpiringRow[] {
     console.error(`[cron] entitlements: ${(e as Error).message}`);
     return [];
   }
+}
+
+/** Запуск бенчмарка в отдельном процессе: изолированная БД, лог рядом с данными. */
+function spawnQbench(label: string, qb: NonNullable<CronOptions["qbench"]>): void {
+  const script = qb.scriptPath ?? "src/cli/quality-benchmark.ts";
+  const db = `data/qbench-${label}.db`;
+  const log = `data/qbench-${label}.log`;
+  mkdirSync(dirname(db), { recursive: true });
+  const fd = openSync(log, "a");
+  const child = spawn(process.execPath, ["--env-file=.env", script, label], {
+    cwd: process.cwd(),
+    env: { ...process.env, APP_DB_PATH: db },
+    detached: true,
+    stdio: ["ignore", fd, fd],
+  });
+  child.unref();
 }
 
 export function startCronJobs(opts: CronOptions): { stop: () => void; tick: () => Promise<void> } {
@@ -208,6 +267,45 @@ export function startCronJobs(opts: CronOptions): { stop: () => void; tick: () =
         console.log(`[cron] воронка за ${funnelDays} дн. отправлена владельцу`);
       } catch (e) {
         console.error(`[cron] воронка: ${(e as Error).message}`);
+      }
+    }
+
+    // 3. Еженедельный бенчмарк B1–B9: ставим в очередь раз в неделю, в отдельном процессе.
+    const qb = opts.qbench;
+    if (qb?.enabled && shouldRunQbench(ts, state, qb)) {
+      const label = `sched-${date}`;
+      try {
+        const start = opts.runQbench ?? ((l: string) => spawnQbench(l, qb));
+        start(label);
+        state.qbenchLastRun = date;
+        state.qbenchLabel = label;
+        dirty = true;
+        console.log(`[cron] бенчмарк поставлен в очередь: ${label}`);
+      } catch (e) {
+        console.error(`[cron] бенчмарк: ${(e as Error).message}`);
+      }
+    }
+
+    // 4. Готовый отчёт бенчмарка: одна сводка на файл.
+    if (qb?.enabled && state.qbenchLabel) {
+      const reportPath = qb.reportPath ?? `../testing/qbench-${state.qbenchLabel}.md`;
+      try {
+        if (existsSync(reportPath)) {
+          const mtime = statSync(reportPath).mtimeMs;
+          if ((state.qbenchNotified ?? 0) < mtime) {
+            const summary = parseBenchSummary(readFileSync(reportPath, "utf8"));
+            const text = summary.bad.length
+              ? `🧪 Бенчмарк B1–B9: ${summary.ok}/${summary.total}\nПровалились: ${summary.bad.map((b) => b.id).join(", ")}\n\n` +
+                summary.bad.map((b) => `• ${b.id}: ${b.reason}`).join("\n")
+              : `🧪 Бенчмарк B1–B9: ${summary.ok}/${summary.total} — все задачи прошли.`;
+            await send(text);
+            state.qbenchNotified = mtime;
+            dirty = true;
+            console.log(`[cron] бенчмарк: сводка отправлена (${summary.ok}/${summary.total})`);
+          }
+        }
+      } catch (e) {
+        console.error(`[cron] отчёт бенчмарка: ${(e as Error).message}`);
       }
     }
 
