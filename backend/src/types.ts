@@ -38,6 +38,12 @@ export interface ModelEntry {
   provider?: string;
   priority: number;
   max_cost_per_1k?: number;
+  /** Предел размера промпта (символов): на длинных запросах модель деградирует
+   *  (deepseek на reformboss: 2,5 с до 8k и таймаут 120 с на 16k). Превысили — сразу следующая. */
+  max_prompt_chars?: number;
+  /** Выключить «размышления» у reasoning-модели: без этого gemini/deepseek тратят весь
+   *  бюджет на reasoning_content и возвращают пустой content на длинных промптах. */
+  no_thinking?: boolean;
   // рантайм-состояние health-check
   down?: boolean;
   downUntil?: number;

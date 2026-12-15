@@ -51,6 +51,12 @@ export async function chat(
     for (let i = 0; i < list.length; i++) {
       const entry = list[i];
       const isLast = i === list.length - 1;
+      // Модель с пределом размера промпта: на длинном запросе она всё равно уйдёт в таймаут,
+      // поэтому не тратим время и сразу передаём следующей.
+      if (entry.max_prompt_chars && system.length + user.length > entry.max_prompt_chars) {
+        errors.push(`${entry.model}: промпт ${system.length + user.length} > лимита ${entry.max_prompt_chars}`);
+        continue;
+      }
       const key = apiKeyFor(entry);
       if (!key) {
         errors.push(`нет ключа (${entry.api_key_env ?? "не задан"}) для ${entry.base_url}`);
@@ -120,8 +126,10 @@ async function postChat(
       ],
       max_tokens: opts.maxTokens ?? 1200,
       temperature: opts.temperature ?? 0.7,
-      // reasoning-модели: ограничиваем «раздумья», иначе латентность x10
-      ...(entry.model.includes("deepseek") ? { reasoning_effort: "low" } : {}),
+      // reasoning-модели: ограничиваем «раздумья», иначе латентность x10 и пустой content.
+      // reformboss-семейство понимает thinking.type=disabled (замер: 2,5 с вместо 16 с, reasoning 0).
+      ...(entry.no_thinking ? { thinking: { type: "disabled" } } : {}),
+      ...(!entry.no_thinking && entry.model.includes("deepseek") ? { reasoning_effort: "low" } : {}),
     }),
     signal,
   });

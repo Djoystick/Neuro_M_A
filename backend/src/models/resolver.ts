@@ -33,6 +33,9 @@ export function loadModels(path = "config/models.yaml"): ModelsConfig {
         priority: Number(e.priority ?? 100),
         max_cost_per_1k:
           e.max_cost_per_1k != null ? Number(e.max_cost_per_1k) : undefined,
+        no_thinking: e.no_thinking === true,
+        max_prompt_chars:
+          e.max_prompt_chars != null ? Number(e.max_prompt_chars) : undefined,
       }));
     }
     return { slots };
