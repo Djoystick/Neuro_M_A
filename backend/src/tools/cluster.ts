@@ -9,6 +9,7 @@ import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { enforceMarkers } from "../repair.ts";
+import { cleanDangling, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -126,6 +127,8 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
     }
   }
   raw = await enforceMarkers("writing", clusterSystem(), raw, ["Каннибализация"], `кластеризация ключей: ${originalInput.slice(0, 200)}`, { maxTokens: 1800, temperature: 0.3 });
+  // 0.22: цифры частотности и объёмов вне входного списка ключей — с пометкой, а не как факт.
+  raw = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), originalInput), originalInput);
   const issues = [...missing.map((k) => `не распределён ключ «${k}»`), ...defects];
   const text = issues.length ? `${raw}\n\n⚠️ Проверка качества: ${issues.join("; ")}. Проверь вручную.` : raw;
   addMsg(ctx, "bot", text.slice(0, 500));

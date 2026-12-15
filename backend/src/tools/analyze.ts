@@ -7,6 +7,7 @@ import { gatherWebContext } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { enforceMarkers } from "../repair.ts";
+import { cleanDangling, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import { splitAuditSections } from "../site-audit.ts";
 import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
@@ -137,7 +138,9 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
   let raw = await chat("research", seoSystem(), facts, { maxTokens: 2400, temperature: 0.3 });
   raw = await enforceMarkers("research", seoSystem(), raw, ["Интент", "Что работает", "Что теряет", "Приоритетные действия", "Было → стало", "Чек-лист внедрения"], `разбор страницы ${url}`, { maxTokens: 2400, temperature: 0.2 });
   // Q3: самостоятельный разбор сверяем с фактами страницы и досье; внутри /goal фактчек делает резюме менеджера.
-  const summary = opts.skipPasses ? raw : await factcheckPass(raw, "SEO-разбор /analyze", facts);
+  // 0.22: единый факт-гард как у /brief и /write — цифры вне страницы и досье помечаются кодом.
+  const guarded = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), facts), facts);
+  const summary = opts.skipPasses ? guarded : await factcheckPass(guarded, "SEO-разбор /analyze", facts);
   const header = `🔍 Разбор: ${url.trim()}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
   addMsg(ctx, "bot", summary.slice(0, 500));
   const text = `${header}\n${summary}`;

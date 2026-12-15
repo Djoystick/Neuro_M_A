@@ -281,6 +281,8 @@ ${digest}`,
     plan: planChips,
     sections: reportSections,
     stats: clusterMarkdown ? intentStatsFromTable(clusterMarkdown) : undefined,
+    // След цепочки в файле: видно, чьи материалы внутри и в каком порядке они собирались.
+    footer: `${planChips.join(" → ")} · ${reportSections.length} разделов · полные тексты шагов выше · проверьте перед отправкой клиенту`,
   });
 
   const widgetData: WidgetData = {
