@@ -6,3 +6,6 @@ backend/config/clients.json
 config/clients.json
 VERSION
 design-refs/
+site/.secrets.env
+site/releases/
+site/.cache/
