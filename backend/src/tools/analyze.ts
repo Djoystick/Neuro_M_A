@@ -7,6 +7,7 @@ import { gatherWebContext } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { enforceMarkers } from "../repair.ts";
+import { splitAuditSections } from "../site-audit.ts";
 import { buildReport } from "../format.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
@@ -133,8 +134,8 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
     getClientContext(ctx),
   ].join("\n");
 
-  let raw = await chat("research", seoSystem(), facts, { maxTokens: 1100, temperature: 0.3 });
-  raw = await enforceMarkers("research", seoSystem(), raw, ["Интент", "Что работает", "Что теряет", "Приоритетные действия"], `разбор страницы ${url}`, { maxTokens: 1400, temperature: 0.2 });
+  let raw = await chat("research", seoSystem(), facts, { maxTokens: 2200, temperature: 0.3 });
+  raw = await enforceMarkers("research", seoSystem(), raw, ["Интент", "Что работает", "Что теряет", "Приоритетные действия", "Было → стало", "Чек-лист внедрения"], `разбор страницы ${url}`, { maxTokens: 2200, temperature: 0.2 });
   // Q3: самостоятельный разбор сверяем с фактами страницы и досье; внутри /goal фактчек делает резюме менеджера.
   const summary = opts.skipPasses ? raw : await factcheckPass(raw, "SEO-разбор /analyze", facts);
   const header = `🔍 Разбор: ${url.trim()}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
@@ -143,12 +144,15 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
   // Внутри цепочки /goal нужен только текст: HTML собирает менеджер.
   if (opts.skipPasses) return text;
   const visible = `Title: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}`;
+  // Блоки аудита — отдельными карточками: «Интент», «Что работает», «Что теряет», «Действия»,
+  // плюс таблица «Было → стало» и чек-лист внедрения, если модель их дала.
+  const auditBlocks = splitAuditSections(summary);
   const report = buildReport({
     title: `Разбор страницы: ${url.trim()}`,
     subtitle: "SEO-аналитик · Neuro_M_A — проверьте факты и приоритеты перед отправкой клиенту",
     sections: [
       { label: "Что видно на странице", markdown: visible },
-      { label: "Анализ и приоритеты", markdown: summary },
+      ...(auditBlocks.length >= 2 ? auditBlocks : [{ label: "Анализ и приоритеты", markdown: summary }]),
     ],
   });
   const widgetData: WidgetData = {
