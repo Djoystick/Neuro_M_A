@@ -239,7 +239,7 @@ ${getClientContext(ctx)}
 
 МАТЕРИАЛЫ:
 ${digest}`,
-      { maxTokens: 900, temperature: 0.3 },
+      { maxTokens: 1200, temperature: 0.3 },
     );
     // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
     if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(ctx));

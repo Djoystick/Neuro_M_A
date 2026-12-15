@@ -46,7 +46,7 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   const factSource = thread.map((m) => m.text).join("\n");
   const facts = [...new Set(factSource.match(/\+7 \(\d{3}\) [\d-]+|от 2 500 ₽|от 30 мин|гаранти\w* от 14 дней/gi) ?? [])];
   const prompt = facts.length ? `${prompt0}\n\nПОДТВЕРЖДЁННЫЕ ФАКТЫ ИЗ ИСТОРИИ ТЕМЫ (используй дословно в тексте, НЕ помечай [подтвердить у клиента]):\n${facts.join("\n")}` : prompt0;
-  const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 3000, temperature: 0.6 });
+  const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 4000, temperature: 0.6 });
   const raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   const cleaned = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), prompt), prompt);
   const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "Текст копирайтера /write", getClientContext(ctx));
