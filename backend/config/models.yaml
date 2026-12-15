@@ -13,77 +13,87 @@
 # Hot-swap: npm run model:set -- --slot writing --model ... --base-url ... ; обзор: npm run model:health
 slots:
   writing:
-    - model: deepseek-v4.1-flash-1017
+    - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 14000
       priority: 1
-    - model: glm-5.4
+    - model: qwen3.8-omni-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 3
-    - model: kimi-k3.1-pro
+    - model: glm-5.3-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
   research:
-    - model: deepseek-v4.1-flash-1017
+    - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 14000
       priority: 2
-    - model: glm-5.4
+    - model: qwen3.8-omni-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 3
-    - model: kimi-k3.1-pro
+    - model: glm-5.3-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
   editing:
-    - model: deepseek-v4.1-flash-1017
+    - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 14000
       priority: 2
-    - model: glm-5.4
+    - model: qwen3.8-omni-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 3
-    - model: kimi-k3.1-pro
+    - model: glm-5.3-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
   reporting:
-    - model: deepseek-v4.1-flash-1017
+    - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 14000
       priority: 2
-    - model: glm-5.4
+    - model: qwen3.8-omni-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 3
-    - model: kimi-k3.1-pro
+    - model: glm-5.3-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
   orchestration:
-    - model: deepseek-v4.1-flash-1017
+    - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 14000
       priority: 2
-    - model: glm-5.4
+    - model: qwen3.8-omni-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 3
-    - model: kimi-k3.1-pro
+    - model: glm-5.3-flash
+      no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4

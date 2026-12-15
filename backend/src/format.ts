@@ -259,6 +259,21 @@ export interface ReportSection {
   posts?: Map<number, string>;
 }
 
+const SELF_INTRO = /^(?:Я\s*[—–-]\s*)?(?:DeepSeek|GPT(?:-\d[\w.]*)?|Claude|Gemini|Kimi|GLM|Qwen|Llama|Grok|MiniMax)(?:[\s\w.()\-·]{0,60})?[.:\n]\s*/i;
+const AI_INTRO = /^(?:Как\s+(?:ИИ|AI)|Я\s*[—–-]\s*(?:ИИ|AI))[^.:\n]{0,80}[.:\n]\s*/i;
+
+/**
+ * Модели иногда начинают ответ самопрезентацией («Я — DeepSeek V4.1 Flash…»).
+ * В отчётах и резюме это мусор: убираем только первую фразу, остальной текст не трогаем.
+ */
+export function stripSelfIntro(text: string): string {
+  const t = text.trimStart();
+  const m = SELF_INTRO.exec(t) ?? AI_INTRO.exec(t);
+  if (!m) return text;
+  const rest = t.slice(m[0].length).trimStart();
+  return rest.split(/\s+/).filter(Boolean).length >= 3 ? rest : text;
+}
+
 /** Однофайльный HTML-отчёт: бренд, план-чипы, секции, графики. Без внешних ресурсов. */
 export function buildReport(opts: {
   title: string;

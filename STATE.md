@@ -34,6 +34,6 @@
 
 ## Проверки
 
-- Бэкенд: **242/242**, `npm run typecheck` чистый.
+- Бэкенд: **243/243**, `npm run typecheck` чистый.
 - Пульт: 24/24.
 - Прод: `neuro-army active`, `/app` 200, `/api/health` 401 без initData (норма).

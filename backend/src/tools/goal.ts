@@ -11,7 +11,7 @@ import { canUsePaidEmployee } from "../access.ts";
 function goalLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.goal_per_day);
 }
-import { buildReport, intentStatsFromTable } from "../format.ts";
+import { buildReport, intentStatsFromTable, stripSelfIntro } from "../format.ts";
 import { summarizeContentPlanMarkdown } from "../content-plan.ts";
 import { getClientContext, getClientSite, resolveActiveClient } from "../clients.ts";
 import { getAccountStaff, getClientStaff, validatePlan, staffPreset, staffRole, applyPresetChain } from "../staff.ts";
@@ -260,6 +260,7 @@ ${getClientContext(ctx)}
 ${digest}`,
       { maxTokens: 1500, temperature: 0.3 },
     );
+    if (executive) executive = stripSelfIntro(executive);
     // Q2: редакторский проход резюме менеджера перед сборкой отчёта и сводки в чат
     if (executive) executive = await editPass(executive, "резюме менеджера /goal", getClientContext(ctx));
     // Q3: фактчек резюме — против цели, досье и ФАКТОВ разбора страницы (секция SEO-аналитика:
@@ -355,5 +356,5 @@ async function executeResult(task: Subtask, ctx: ThreadContext): Promise<string>
   const full = typeof out === "string" ? out : out.text;
   // Сотрудники получают материалы цепочки на вход и иногда повторяют их в выдаче:
   // режем служебный хвост по маркеру — в отчёт, чат и дайджест он попадать не должен.
-  return full.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd();
+  return stripSelfIntro(full.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
 }

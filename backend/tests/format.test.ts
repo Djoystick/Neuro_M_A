@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildReport, mdToHtml, mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "../src/format.ts";
+import { buildReport, mdToHtml, mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram, stripSelfIntro } from "../src/format.ts";
 import { summarizeContentPlanMarkdown } from "../src/content-plan.ts";
 
 test("telegram html: заголовки, ссылки, списки и цитаты без сырого markdown", () => {
@@ -97,4 +97,15 @@ test("split: длинный ответ режется по блокам и не 
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every((c) => c.length <= 900));
   assert.ok(chunks.some((c) => c.includes("| строка 19 | значение 19 |")));
+});
+
+test("самопрезентация модели срезается, содержательный текст не трогается", () => {
+  const leak = "Я — DeepSeek V4.1 Flash (DeepSeek). По материалам вижу: досье клиента пустое, поэтому план качественный.";
+  assert.equal(stripSelfIntro(leak).startsWith("По материалам"), true);
+  assert.equal(stripSelfIntro("Как ИИ-ассистент, я вижу три проблемы. Первая — сниппет.").startsWith("Первая") || stripSelfIntro("Как ИИ-ассистент, я вижу три проблемы. Первая — сниппет.").startsWith("я вижу"), true);
+
+  const clean = "По материалам вижу три проблемы: сниппет, H1 и скорость.";
+  assert.equal(stripSelfIntro(clean), clean);
+  // Короткий остаток не считается содержательным: лучше оставить исходный текст, чем пустоту.
+  assert.equal(stripSelfIntro("Я — GPT-6. Astra. ок"), "Я — GPT-6. Astra. ок");
 });
