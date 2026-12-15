@@ -49,9 +49,11 @@ for (const def of army.bots) {
   started++;
 }
 
-// Cron: напоминания об окончании подписки и утренний снимок воронки — владельцу в личку.
-if (firstToken) {
-  startCronJobs({ token: firstToken, ownerId: ownerId() });
+// Cron: напоминания, воронка и заявки на бету — владельцу в личку через админ-бота.
+const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
+const cronToken = adminToken ?? firstToken;
+if (cronToken) {
+  startCronJobs({ token: cronToken, ownerId: ownerId() });
   console.log("[cron] напоминания о подписке и воронка включены (проверка каждый час)");
 }
 
@@ -61,7 +63,6 @@ if (started === 0) {
   console.log(`[army] Активно ботов: ${started}. Ctrl+C — остановить.`);
 }
 
-const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
 if (adminToken) {
   const adminBot = createAdminBot(adminToken);
   adminBot.start({ drop_pending_updates: true, onStart: () => console.log("[army] Скрытый админ-бот запущен (только владелец, личка)") }).catch((e: Error) => console.error(`[army] Админ-бот остановился: ${e.message}`));

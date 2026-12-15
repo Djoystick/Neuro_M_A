@@ -12,7 +12,7 @@ import { slotsOverview } from "./llm.ts";
 import { mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse, canUsePaidEmployee, planForAccount, ownerId } from "./access.ts";
-import { createBetaRequest, notifyAdminAboutBeta } from "./beta-requests.ts";
+import { createBetaRequest, notifyAdminAboutBeta, hasPendingRequest, betaWelcomeText } from "./beta-requests.ts";
 import { activateShopPayment, revokeShopPayment, validateShopPayment } from "./payments.ts";
 import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
@@ -56,6 +56,20 @@ async function replyInThread(ctx: Context, raw: string): Promise<void> {
       }
     }
   }
+}
+
+const betaWelcomeDay = new Map<number, string>();
+
+/** Экран закрытой беты: показываем его вместо сухого «доступ закрыт», но не чаще раза в день. */
+async function sendBetaWelcome(ctx: Context, uid: number): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
+  if (betaWelcomeDay.get(uid) !== today) {
+    betaWelcomeDay.set(uid, today);
+    recordTaskEvent({ userId: uid, chatId: ctx.chat?.id, taskType: "beta", event: "beta_welcome", title: "Показан экран закрытой беты" });
+  }
+  const pending = hasPendingRequest(uid);
+  const kb = pending ? undefined : new InlineKeyboard().text("📝 Подать заявку", "beta:apply");
+  await ctx.reply(betaWelcomeText(pending), kb ? { reply_markup: kb } : undefined);
 }
 
 async function sendAttachments(ctx: Context, atts: CommandResult["attachments"], threadOverride?: number, uid?: number): Promise<void> {
@@ -591,6 +605,9 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
         firstName: ctx.from?.first_name,
         note: arg.trim(),
       });
+      if (!duplicate) {
+        recordTaskEvent({ userId: uid, chatId: ctx.chat.id, taskType: "beta", event: "beta_request", title: "Заявка на бету", meta: { note: arg.trim().slice(0, 120) } });
+      }
       const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
       if (adminToken) {
         void notifyAdminAboutBeta(adminToken, ownerId(), request).catch((e: Error) => console.error(`[beta] уведомление админа: ${e.message}`));
@@ -606,7 +623,11 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
     }
 
     const access = canUse(ctx.chat.id, uid);
-    if (!access.ok) return void replyInThread(ctx, access.reason);
+    if (!access.ok) {
+      // Закрытая бета — это не тупик: в личке Тимлида показываем экран с кнопкой «Подать заявку».
+      if (isPrivate && def.id === "lead") return void sendBetaWelcome(ctx, uid);
+      return void replyInThread(ctx, access.reason);
+    }
 
     // Аккаунт: в группе — аккаунт привязанной группы (первый запуск привязывает),
     // в личке — личный аккаунт по Telegram ID. Создаётся сам при первом обращении.
@@ -748,6 +769,24 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
 
   bot.on("callback_query:data", async (ctx) => {
     const data = ctx.callbackQuery.data ?? "";
+    // Кнопка с экрана беты: работает без доступа, иначе человек не смог бы подать заявку.
+    if (data === "beta:apply") {
+      if (def.id !== "lead") return void ctx.answerCallbackQuery();
+      const uid = ctx.from?.id ?? 0;
+      const { request, duplicate } = createBetaRequest({ id: uid, username: ctx.from?.username, firstName: ctx.from?.first_name });
+      if (!duplicate) {
+        recordTaskEvent({ userId: uid, chatId: ctx.chat?.id, taskType: "beta", event: "beta_request", title: "Заявка на бету (кнопка)" });
+      }
+      const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
+      if (adminToken) {
+        void notifyAdminAboutBeta(adminToken, ownerId(), request).catch((e: Error) => console.error(`[beta] уведомление админа: ${e.message}`));
+      }
+      await ctx.answerCallbackQuery({ text: duplicate ? "Заявка уже отправлена" : "Заявка отправлена" });
+      const chatId = ctx.callbackQuery.message?.chat.id;
+      const msgId = ctx.callbackQuery.message?.message_id;
+      if (chatId && msgId) await ctx.api.editMessageText(chatId, msgId, betaWelcomeText(true)).catch(() => {});
+      return;
+    }
     if (data.startsWith("onb:")) {
       if (def.id !== "lead") return void ctx.answerCallbackQuery();
       const uid = ctx.from?.id ?? 0;

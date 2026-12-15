@@ -6,6 +6,7 @@ import { Bot, InlineKeyboard, type Context } from "grammy";
 import { isProjectOwner } from "./miniapp.ts";
 import { getBetaRequest, markBetaRequest, sendUserMessage } from "./beta-requests.ts";
 import { grantBetaUser } from "./access.ts";
+import { recordTaskEvent } from "./task-events.ts";
 
 export const ADMIN_APP_URL = "https://vercel-frontend-three-sandy.vercel.app/admin";
 const OWNER_ID = Number(process.env.OWNER_TG_ID ?? 6208918931);
@@ -53,6 +54,7 @@ export function createAdminBot(token: string): Bot {
     if (action === "ok") {
       grantBetaUser(req.user_id);
       markBetaRequest(id, "approved");
+      recordTaskEvent({ userId: req.user_id, chatId: req.user_id, taskType: "beta", event: "beta_approved", title: "Доступ к бете открыт" });
       const leadToken = process.env.LEAD_BOT_TOKEN;
       if (leadToken) {
         await sendUserMessage(leadToken, req.user_id, "✅ Доступ к бете открыт. Пришли ссылку на сайт клиента или «Название, Город» — соберу досье и покажу, что умеем.").catch((e: Error) => console.error(`[beta] ответ человеку: ${e.message}`));

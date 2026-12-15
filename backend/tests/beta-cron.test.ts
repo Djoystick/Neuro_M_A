@@ -5,7 +5,8 @@ import { mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { applyBetaCommand, readBetaConfig, writeBetaConfig, formatList } from "../src/cli/beta.ts";
-import { pickExpiryReminders, formatExpiryReminder, formatFunnelMessage, loadCronState, startCronJobs } from "../src/cron.ts";
+import { pickExpiryReminders, formatExpiryReminder, formatFunnelMessage, loadCronState, startCronJobs, pickBetaReminders } from "../src/cron.ts";
+import { formatBetaReminder } from "../src/beta-requests.ts";
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -96,6 +97,8 @@ test("cron: воронка уходит один раз в день, повто�
     now: () => clock,
     send: async (t) => void sent.push(t),
     loadExpiring: () => [],
+    loadBeta: () => [],
+    getBetaStats: () => ({ pending: 0, requests: 0, approved: 0 }),
   });
   await job.tick();
   const first = sent.length;
@@ -109,4 +112,22 @@ test("cron: воронка уходит один раз в день, повто�
   const dump = JSON.parse(readFileSync(join(dir, "funnel-2026-12-15.json"), "utf8"));
   assert.equal(dump.date, "2026-12-15");
   job.stop();
+});
+
+test("заявки: напоминание только после 12 часов и не чаще раза в день", () => {
+  const now = new Date("2026-12-15T12:00:00Z").getTime();
+  const base = { user_id: 5, username: "a", first_name: null, note: null, status: "pending", decided_at: null };
+  const fresh = { ...base, id: 1, created_at: now - 5 * 60 * 60 * 1000 };
+  const old = { ...base, id: 2, created_at: now - 13 * 60 * 60 * 1000 };
+  assert.deepEqual(pickBetaReminders([fresh, old], {}, now).map((x) => x.request.id), [2]);
+  const state = { betaReminders: { "beta:2:2026-12-15": "2026-12-15" } };
+  assert.equal(pickBetaReminders([old], state, now).length, 0);
+  assert.match(formatBetaReminder(old, 13), /Заявка на бету №2 ждёт 13 ч/);
+});
+
+test("воронка: строки про заявки добавляются, когда есть статистика", () => {
+  const stats = { sinceMs: 0, events: {}, accountsWithDeliveredTask: 0, accountsWithSecondTask: 0, medianMsToFirstDelivered: null };
+  const msg = formatFunnelMessage(stats, 7, new Date("2026-12-15T09:00:00Z"), { pending: 2, requests: 5, approved: 3 });
+  assert.match(msg, /Заявки на бету за 7 дн.: новых 5, ждут решения 2, одобрено 3/);
+  assert.doesNotMatch(formatFunnelMessage(stats, 7, new Date("2026-12-15T09:00:00Z")), /Заявки на бету/);
 });

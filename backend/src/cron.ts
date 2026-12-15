@@ -5,6 +5,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import { funnelStats } from "./task-events.ts";
 import { getDb } from "./db.ts";
+import { listPendingBetaRequests, betaStats, formatBetaReminder, type BetaRequest, type BetaStats } from "./beta-requests.ts";
 
 export interface ExpiringRow {
   id: number;
@@ -18,6 +19,7 @@ export interface ExpiringRow {
 export interface CronState {
   funnelDate?: string;
   reminders?: Record<string, string>;
+  betaReminders?: Record<string, string>;
 }
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -65,7 +67,27 @@ export function formatExpiryReminder(row: ExpiringRow, daysLeft: number): string
   );
 }
 
-export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days: number, date = new Date()): string {
+/** Заявки, которые ждут решения дольше N часов: напоминаем админу, но не чаще раза в день. */
+export function pickBetaReminders(
+  rows: BetaRequest[],
+  state: CronState,
+  now: number,
+  hours = 12,
+  date = new Date(now).toISOString().slice(0, 10),
+): Array<{ request: BetaRequest; hoursLeft: number; key: string }> {
+  const out: Array<{ request: BetaRequest; hoursLeft: number; key: string }> = [];
+  for (const r of rows) {
+    if (r.status !== "pending") continue;
+    const ageH = (now - r.created_at) / (60 * 60 * 1000);
+    if (ageH < hours) continue;
+    const key = `beta:${r.id}:${date}`;
+    if (state.betaReminders?.[key]) continue;
+    out.push({ request: r, hoursLeft: Math.floor(ageH), key });
+  }
+  return out;
+}
+
+export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days: number, date = new Date(), beta?: BetaStats): string {
   const e = stats.events;
   const line = (name: string) => (e[name] ? `${name}: ${e[name].count} соб. / ${e[name].accounts} акк.` : `${name}: —`);
   const med = stats.medianMsToFirstDelivered == null ? null : Math.round(stats.medianMsToFirstDelivered / 1000);
@@ -79,6 +101,7 @@ export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days:
     line("task_delivered"),
     med == null ? "медиана до первого результата: —" : `медиана до первого результата: ${med} с`,
     `аккаунтов с результатом: ${stats.accountsWithDeliveredTask ?? 0}, со второй задачей: ${stats.accountsWithSecondTask ?? 0}`,
+    ...(beta ? [`Заявки на бету за ${days} дн.: новых ${beta.requests}, ждут решения ${beta.pending}, одобрено ${beta.approved}`] : []),
   ].join("\n");
 }
 
@@ -93,6 +116,8 @@ interface CronOptions {
   now?: () => number;
   send?: (text: string) => Promise<void>;
   loadExpiring?: (now: number, days: number) => ExpiringRow[];
+  loadBeta?: () => BetaRequest[];
+  getBetaStats?: () => BetaStats;
 }
 
 /** Отправка сообщения владельцу через Bot API (без grammy — cron живёт вне хендлеров). */
@@ -149,13 +174,35 @@ export function startCronJobs(opts: CronOptions): { stop: () => void; tick: () =
       console.error(`[cron] напоминания: ${(e as Error).message}`);
     }
 
+    // 1b. Заявки на бету, которые висят больше 12 часов: напоминание админу.
+    try {
+      const loadBeta = () => {
+        try {
+          return opts.loadBeta ? opts.loadBeta() : listPendingBetaRequests();
+        } catch (e) {
+          console.error(`[cron] заявки: ${(e as Error).message}`);
+          return [];
+        }
+      };
+      for (const { request, hoursLeft, key } of pickBetaReminders(loadBeta(), state, ts)) {
+        await send(formatBetaReminder(request, hoursLeft));
+        (state.betaReminders ??= {})[key] = date;
+        dirty = true;
+        console.log(`[cron] напоминание о заявке ${request.id}`);
+      }
+    } catch (e) {
+      console.error(`[cron] напоминания о заявках: ${(e as Error).message}`);
+    }
+
     // 2. Снимок воронки — раз в день в указанный час, с файлом-архивом.
     if (new Date(ts).getHours() >= hour && state.funnelDate !== date) {
       try {
         const stats = funnelStats(ts - funnelDays * DAY);
+        let beta: BetaStats | undefined;
+        try { beta = opts.getBetaStats ? opts.getBetaStats() : betaStats(funnelDays, ts); } catch (e) { console.error(`[cron] бета-статистика: ${(e as Error).message}`); }
         mkdirSync(dataDir, { recursive: true });
-        writeFileSync(`${dataDir}/funnel-${date}.json`, JSON.stringify({ date, days: funnelDays, ...stats }, null, 2), "utf8");
-        await send(formatFunnelMessage(stats, funnelDays, new Date(ts)));
+        writeFileSync(`${dataDir}/funnel-${date}.json`, JSON.stringify({ date, days: funnelDays, ...stats, beta }, null, 2), "utf8");
+        await send(formatFunnelMessage(stats, funnelDays, new Date(ts), beta));
         state.funnelDate = date;
         dirty = true;
         console.log(`[cron] воронка за ${funnelDays} дн. отправлена владельцу`);

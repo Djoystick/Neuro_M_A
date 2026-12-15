@@ -12,7 +12,7 @@ process.env.APP_DB_PATH = TEST_DB;
 process.env.ACCESS_PATH = join(dir, "access.json");
 writeFileSync(process.env.ACCESS_PATH, JSON.stringify({ mode: "allowlist", allowed_chats: [], admin_users: [1], beta_users: [] }));
 
-const { createBetaRequest, listPendingBetaRequests, markBetaRequest, getBetaRequest, formatBetaRequest } = await import("../src/beta-requests.ts");
+const { createBetaRequest, listPendingBetaRequests, markBetaRequest, getBetaRequest, formatBetaRequest, hasPendingRequest, betaStats, betaWelcomeText } = await import("../src/beta-requests.ts");
 const { grantBetaUser, loadAccess } = await import("../src/access.ts");
 
 test("повторный /beta не плодит дубликат и обновляет пометку", () => {
@@ -22,6 +22,14 @@ test("повторный /beta не плодит дубликат и обнов�
   assert.equal(again.duplicate, true);
   assert.equal(again.request.note, "салон красоты, Алчевск");
   assert.equal(listPendingBetaRequests().length, 1);
+  assert.equal(hasPendingRequest(500), true);
+  assert.deepEqual(betaStats(7, Date.now()), { pending: 1, requests: 1, approved: 0 });
+});
+
+test("экран беты: до заявки — кнопка и подсказка, после — «уже отправлена»", () => {
+  assert.match(betaWelcomeText(false), /Подать заявку/);
+  assert.match(betaWelcomeText(false), /\/beta салон красоты/);
+  assert.match(betaWelcomeText(true), /Заявка уже отправлена/);
 });
 
 test("карточка владельцу содержит id и нишу", () => {
@@ -38,6 +46,7 @@ test("решение владельца закрывает заявку и бо�
   assert.equal(done?.status, "approved");
   assert.equal(getBetaRequest(r.id)?.status, "approved");
   assert.equal(listPendingBetaRequests().length, 0);
+  assert.equal(hasPendingRequest(500), false);
 });
 
 test("grantBetaUser пишет файл и сохранённые настройки, повтор не задваивает", () => {
