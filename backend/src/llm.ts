@@ -35,6 +35,9 @@ export async function chat(
     throw new Error(`Слот «${slot}» не описан в config/models.yaml`);
   }
 
+  // Один канал = один поставщик: параллельные вызовы упираются в его лимит («Все каналы под лимитом»)
+  // и превращаются в таймауты. Сериализуем запросы процесса и держим паузу между ними.
+  return llmSlots(async () => {
   const errors: string[] = [];
   // Повторы цепочки, если все модели отказали по временной причине: у шлюза отказы-заглушки
   // и таймауты идут пачками (перегрузка/анти-абуз), а через несколько секунд тот же запрос проходит.
@@ -82,6 +85,7 @@ export async function chat(
     }
   }
   throw new Error("LLM недоступен. " + errors.join("; "));
+  });
 }
 
 // 0.9.6: мягкий порог 60 с — первая модель, не ответившая за 60 с, уступает место следующей по рейтингу.
@@ -210,6 +214,21 @@ export function stripThinkingPreamble(text: string): string {
     if (lat > 20 && cyr * 4 < lat) return after;
   }
   return text;
+}
+
+// Глобальная очередь LLM-запросов: только один активный вызов на процесс + пауза.
+const LLM_GAP_MS = 250;
+let llmQueue: Promise<unknown> = Promise.resolve();
+function llmSlots<T>(fn: () => Promise<T>): Promise<T> {
+  const run = llmQueue.then(async () => {
+    try {
+      return await fn();
+    } finally {
+      await new Promise((r) => setTimeout(r, LLM_GAP_MS));
+    }
+  });
+  llmQueue = run.catch(() => undefined);
+  return run as Promise<T>;
 }
 
 /** Для /status: резолвим каждый слот без реальных вызовов. */

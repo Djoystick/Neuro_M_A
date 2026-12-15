@@ -56,12 +56,12 @@ export async function gatherWebContext(queries: string[], directUrls: string[] =
     if (!url || seen.has(url)) return;
     seen.add(url);
     const txt = await fetchWebText(url);
-    if (txt) { lines.push(`- Прямой источник ${url}: ${txt.slice(0, 1000)}`); found++; }
+    if (txt) { lines.push(`- Прямой источник ${url}: ${txt.slice(0, 600)}`); found++; }
   };
   for (const u of directUrls) await addDirect(u);
   for (const q of queries.map((s) => s.trim()).filter(Boolean).slice(0, 3)) {
     for (const w of q.split(/\s+/)) if (w.startsWith('http')) await addDirect(w.replace(/[,;]+$/, ''));
-    const results = await searchWeb(q, 6);
+    const results = await searchWeb(q, 4);
     const toks = tokensOf(q);
     const relevant = toks.length ? results.filter((r) => { const h = (r.title + ' ' + r.snippet + ' ' + r.url).toLowerCase(); return toks.some((t) => h.includes(t)); }) : results;
     if (results.length && !relevant.length) console.log(`[research] отброшен нерелевантный SERP по запросу: ${q}`);
@@ -75,7 +75,7 @@ export async function gatherWebContext(queries: string[], directUrls: string[] =
     for (const r of relevant) {
       if (fetched >= 2) break;
       const txt = await fetchWebText(r.url);
-      if (txt) { lines.push(`  Фрагмент ${r.url}: ${txt.slice(0, 800)}`); fetched++; }
+      if (txt) { lines.push(`  Фрагмент ${r.url}: ${txt.slice(0, 500)}`); fetched++; }
     }
     await sleep(1200);
   }

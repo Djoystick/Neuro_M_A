@@ -6,6 +6,7 @@ import { getClientContext } from "../clients.ts";
 import { gatherWebContext } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
+import { enforceMarkers } from "../repair.ts";
 
 // Скилл читаем при КАЖДОМ вызове: правка skills/seo-audit.md применяется без рестарта (кэш в skills.ts — по mtime)
 const seoSystem = (): string => loadSkill("seo-audit") || `Ты — SEO-аналитик. Краткий разбор: интент, плюсы, минусы, 3 действия.`;
@@ -129,7 +130,8 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
     getClientContext(ctx),
   ].join("\n");
 
-  const raw = await chat("research", seoSystem(), facts, { maxTokens: 1100, temperature: 0.3 });
+  let raw = await chat("research", seoSystem(), facts, { maxTokens: 1100, temperature: 0.3 });
+  raw = await enforceMarkers("research", seoSystem(), raw, ["Интент", "Что работает", "Что теряет", "Приоритетные действия"], `разбор страницы ${url}`, { maxTokens: 1400, temperature: 0.2 });
   // Q3: самостоятельный разбор сверяем с фактами страницы и досье; внутри /goal фактчек делает резюме менеджера.
   const summary = opts.skipPasses ? raw : await factcheckPass(raw, "SEO-разбор /analyze", facts);
   const header = `🔍 Разбор: ${url.trim()}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;

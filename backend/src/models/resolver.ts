@@ -101,6 +101,10 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   const cfg = loadModels();
   const list = sortedEntries(cfg, slot);
   if (list.length === 0) return [];
+  // Один канал в слоте: пинговать нечего, порядок известен из конфига.
+  // Раньше каждый вызов модели стоил ещё 5 health-запросов — это упирало ключ в лимит
+  // («Все каналы под лимитом») и давало таймауты на ровном месте.
+  if (new Set(list.map((e) => e.base_url)).size === 1) return list;
 
   const byRating = (a: ModelEntry, b: ModelEntry) => a.priority - b.priority;
   const cached = probeCache.get(slot);

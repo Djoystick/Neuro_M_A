@@ -11,6 +11,7 @@ function briefLimitPerDay(): number {
 import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
+import { enforceMarkers } from "../repair.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
@@ -51,6 +52,7 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     { maxTokens: 3000, temperature: 0.6 },
   );
   raw = unwrapModelJson(raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
+  raw = await enforceMarkers("writing", briefSystem(), raw, ["### 1", "### 2", "### 3", "### 4", "### 5", "### 6"], `бриф по теме «${topic}»`, { maxTokens: 2600, temperature: 0.3 });
   // 0.8.6: обрывки «Цифры —.», доли без источника и URL вне материалов чистит код, а не модель.
   const briefSource = buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
   raw = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), briefSource), briefSource);

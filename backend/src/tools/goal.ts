@@ -200,7 +200,7 @@ ${digest}`;
       });
       sections.push({ label: `${label} — ${task.arg.slice(0, 60)}`, markdown: res });
       if (task.employee === "cluster") { clusterMarkdown = res; }
-      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 6000)).slice(-14000);
+      digest = (digest + "\n\n" + label + ":\n" + res.slice(0, 3000)).slice(-6000);
       // В чат — только сам анализ: шапка «Что видно» (Title/H1/Description) уже цитируется в резюме
       // и съедала лимит строк сводки, обрывая разбор на «Что работает:». Полный текст остаётся в HTML-отчёте.
       // SMM в чат — редакционная сводка по неделям, не сплющенная таблица «дата — площадка — …».

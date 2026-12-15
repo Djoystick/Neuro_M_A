@@ -8,6 +8,7 @@ import { buildReport, intentStatsFromTable } from "../format.ts";
 import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
+import { enforceMarkers } from "../repair.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -124,6 +125,7 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
       console.warn(`[cluster] автоисправление не удалось (${(e as Error).message}) — отдаю исходник с предупреждением`);
     }
   }
+  raw = await enforceMarkers("writing", clusterSystem(), raw, ["Каннибализация"], `кластеризация ключей: ${originalInput.slice(0, 200)}`, { maxTokens: 1800, temperature: 0.3 });
   const issues = [...missing.map((k) => `не распределён ключ «${k}»`), ...defects];
   const text = issues.length ? `${raw}\n\n⚠️ Проверка качества: ${issues.join("; ")}. Проверь вручную.` : raw;
   addMsg(ctx, "bot", text.slice(0, 500));
