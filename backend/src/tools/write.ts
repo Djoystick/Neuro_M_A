@@ -11,6 +11,7 @@ import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
+import { parseLanding, renderLandingSections, countWords } from "../landing.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -47,7 +48,25 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   const facts = [...new Set(factSource.match(/\+7 \(\d{3}\) [\d-]+|от 2 500 ₽|от 30 мин|гаранти\w* от 14 дней/gi) ?? [])];
   const prompt = facts.length ? `${prompt0}\n\nПОДТВЕРЖДЁННЫЕ ФАКТЫ ИЗ ИСТОРИИ ТЕМЫ (используй дословно в тексте, НЕ помечай [подтвердить у клиента]):\n${facts.join("\n")}` : prompt0;
   const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 4000, temperature: 0.6 });
-  const raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
+  let raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
+  // 0.21: текст может обрезаться на бюджете — одна догенерация с хвостом как контекстом.
+  if (!opts.skipPasses && countWords(raw) < 900) {
+    try {
+      const tail = raw.slice(-900);
+      const more = await chat(
+        "writing",
+        writeSystem(),
+        `${prompt}\n\nТЕКСТ УЖЕ НАЧАТ (продолжи с места обрыва, начало не повторяй, сохраняй заголовки и тон). Доведи объём до 1200–1500 слов: добавь недостающие блоки — цена, этапы работы, FAQ из 4–6 вопросов, финальный CTA. Не повторяй написанное. Хвост текста:\n…${tail}`,
+        { maxTokens: 2600, temperature: 0.5 },
+      );
+      const cont = unwrapModelJson(more.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd())
+        .replace(/^#{1,3}\s*Текст:\s*.+\n?/i, "")
+        .trim();
+      if (countWords(cont) > 120) raw = `${raw.trimEnd()}\n\n${cont}`;
+    } catch (e) {
+      console.warn(`[write] догенерация не удалась (${(e as Error).message}) — отдаю как есть`);
+    }
+  }
   const cleaned = markUnsourcedStats(stripInventedUrls(cleanDangling(raw), prompt), prompt);
   const edited = opts.skipPasses ? cleaned : await editPass(cleaned, "Текст копирайтера /write", getClientContext(ctx));
   const checked = opts.skipPasses ? edited : await factcheckPass(edited, "Текст копирайтера /write", prompt);
@@ -59,15 +78,19 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(noEmptyCells), prompt), prompt);
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
+  // Статья — документ: вступление и блоки H2 отдельными секциями, в шапке оглавление.
+  const doc = parseLanding(text);
+  const sections = renderLandingSections(doc, text);
   const report = buildReport({
     title: `Текст: ${arg.slice(0, 80)}`,
-    subtitle: "Копирайтер · Neuro_M_A — проверьте и отредактируйте перед публикацией",
-    sections: [{ label: "Готовый текст", markdown: text }],
+    subtitle: `Копирайтер · Neuro_M_A — ${doc.words} слов, проверьте перед публикацией`,
+    plan: sections.length > 2 ? sections.map((sec) => sec.label) : undefined,
+    sections,
   });
   const widgetData: WidgetData = {
     title: `Текст: ${arg.slice(0, 90)}`,
     subtitle: "Копирайтер · Neuro_M_A",
-    sections: [{ label: "Готовый текст", text: text.slice(0, 1200) }],
+    sections: sections.slice(0, 3).map((sec) => ({ label: sec.label, text: sec.markdown.slice(0, 700) })),
   };
   return { text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData };
 }
