@@ -103,7 +103,7 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
   const web = await gatherWebContext([input.trim(), `${input.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   const webBlock = web ? `\n\n${web}` : "";
   let raw = await chat("writing", clusterSystem(), clientContext + input.trim() + webBlock, {
-    maxTokens: 1500,
+    maxTokens: 2600,
     temperature: 0.4,
   });
   const originalInput = input.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trim();
@@ -114,7 +114,7 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
   if (missing.length || defects.length) {
     console.warn(`[cluster] дефекты выдачи: потеряно=${missing.join(", ") || "нет"}; ${defects.join("; ") || "нет"} — пробую автоисправление`);
     try {
-      const repaired = clean(await chat("writing", clusterSystem(), `${clientContext}${webBlock}\nИсходные ключи: ${input.trim()}\n\nПредыдущая кластеризация содержит дефекты:\n${[...missing.map((k) => `- потерян ключ: ${k}`), ...defects.map((d) => `- ${d}`)].join("\n")}\nВерни ту же таблицу исправленной: все входные ключи — дословно и целиком, разрезанные фразы склей (гео — внутри фразы с услугой), неподтверждённые атрибуты из ключей убери. Остальные ключи не удаляй. После таблицы — те же 4 рекомендации.`, { maxTokens: 1500, temperature: 0.3 }));
+      const repaired = clean(await chat("writing", clusterSystem(), `${clientContext}${webBlock}\nИсходные ключи: ${input.trim()}\n\nПредыдущая кластеризация содержит дефекты:\n${[...missing.map((k) => `- потерян ключ: ${k}`), ...defects.map((d) => `- ${d}`)].join("\n")}\nВерни ту же таблицу исправленной: все входные ключи — дословно и целиком, разрезанные фразы склей (гео — внутри фразы с услугой), неподтверждённые атрибуты из ключей убери. Остальные ключи не удаляй. После таблицы — те же 4 рекомендации.`, { maxTokens: 2600, temperature: 0.3 }));
       const stillMissing = findMissingKeys(originalInput, repaired);
       const stillDefects = findClusterDefects(repaired, `${originalInput}\n${clientContext}`);
       if (stillMissing.length + stillDefects.length < missing.length + defects.length) {
