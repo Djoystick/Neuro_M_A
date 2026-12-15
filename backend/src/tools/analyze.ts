@@ -7,6 +7,9 @@ import { gatherWebContext } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { enforceMarkers } from "../repair.ts";
+import { buildReport } from "../format.ts";
+import type { WidgetData } from "../widget.ts";
+import type { CommandResult } from "../router.ts";
 
 // Скилл читаем при КАЖДОМ вызове: правка skills/seo-audit.md применяется без рестарта (кэш в skills.ts — по mtime)
 const seoSystem = (): string => loadSkill("seo-audit") || `Ты — SEO-аналитик. Краткий разбор: интент, плюсы, минусы, 3 действия.`;
@@ -102,7 +105,7 @@ async function fetchPage(url: string): Promise<{ html: string; via: string }> {
   throw new Error(`не удалось загрузить страницу (${errors.join("; ")}) — проверь, что адрес существует и доступен`);
 }
 
-export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { skipPasses?: boolean } = {}): Promise<string> {
+export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { skipPasses?: boolean } = {}): Promise<string | CommandResult> {
   // из аргумента (может быть цепочка с контекстом) берём первый http(s)-URL
   let url = (rawArg.match(/https?:\/\/[^\s,;"'<>\u0410-\u044F]+/i) ?? [""])[0].trim();
   if (!url) {
@@ -136,5 +139,25 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
   const summary = opts.skipPasses ? raw : await factcheckPass(raw, "SEO-разбор /analyze", facts);
   const header = `🔍 Разбор: ${url.trim()}\n\n**Что видно:**\nTitle: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}\n\n**Анализ:**`;
   addMsg(ctx, "bot", summary.slice(0, 500));
-  return `${header}\n${summary}`;
+  const text = `${header}\n${summary}`;
+  // Внутри цепочки /goal нужен только текст: HTML собирает менеджер.
+  if (opts.skipPasses) return text;
+  const visible = `Title: ${meta.title || "—"}\nH1: ${meta.h1s.join(" | ") || "—"}\nDescription: ${meta.description || "—"}`;
+  const report = buildReport({
+    title: `Разбор страницы: ${url.trim()}`,
+    subtitle: "SEO-аналитик · Neuro_M_A — проверьте факты и приоритеты перед отправкой клиенту",
+    sections: [
+      { label: "Что видно на странице", markdown: visible },
+      { label: "Анализ и приоритеты", markdown: summary },
+    ],
+  });
+  const widgetData: WidgetData = {
+    title: `Разбор: ${url.trim().slice(0, 80)}`,
+    subtitle: "SEO-аналитик · Neuro_M_A",
+    sections: [
+      { label: "Что видно", text: visible.slice(0, 600) },
+      { label: "Анализ", text: summary.slice(0, 1600) },
+    ],
+  };
+  return { text, attachments: [{ filename: `analyze-${Date.now()}.html`, html: report }], report: widgetData };
 }
