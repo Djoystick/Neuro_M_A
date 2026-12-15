@@ -16,7 +16,8 @@
     "usage": "node --env-file=.env src/cli/usage.ts",
     "doctor": "node --env-file=.env src/cli/doctor.ts",
     "funnel": "node --env-file=.env src/cli/funnel.ts",
-    "beta": "node --env-file=.env src/cli/beta.ts"
+    "beta": "node --env-file=.env src/cli/beta.ts",
+    "watchdog": "node --env-file=.env src/cli/watchdog.ts"
   },
   "dependencies": {
     "grammy": "^1.34.0",

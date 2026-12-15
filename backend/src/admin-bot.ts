@@ -4,6 +4,8 @@
 // Чужой — молча игнорируется, без ответа и без подсказок.
 import { Bot, InlineKeyboard, type Context } from "grammy";
 import { isProjectOwner } from "./miniapp.ts";
+import { getBetaRequest, markBetaRequest, sendUserMessage } from "./beta-requests.ts";
+import { grantBetaUser } from "./access.ts";
 
 export const ADMIN_APP_URL = "https://vercel-frontend-three-sandy.vercel.app/admin";
 const OWNER_ID = Number(process.env.OWNER_TG_ID ?? 6208918931);
@@ -29,10 +31,43 @@ async function sendAdminButton(ctx: Context): Promise<void> {
   }
 }
 
+const reqLabel = (r: { id: number; username: string | null; user_id: number }) => `${r.username ? "@" + r.username : r.user_id} (заявка ${r.id})`;
+
 export function createAdminBot(token: string): Bot {
   const bot = new Bot(token);
   bot.command("start", (ctx) => sendAdminButton(ctx));
   bot.command("admin", (ctx) => sendAdminButton(ctx));
+
+  // Заявки на бету: решает только владелец. Открытие доступа пишет в config/access.json
+  // и в сохранённые настройки, затем отвечает человеку через Тимлида.
+  bot.on("callback_query:data", async (ctx) => {
+    const data = ctx.callbackQuery.data ?? "";
+    if (!data.startsWith("breq:")) return void ctx.answerCallbackQuery();
+    const uid = ctx.from?.id ?? 0;
+    if (!isProjectOwner(uid)) return void ctx.answerCallbackQuery();
+    const [, action, raw] = data.split(":");
+    const id = Number(raw);
+    const req = getBetaRequest(id);
+    if (!req) return void ctx.answerCallbackQuery({ text: "Заявка не найдена" });
+    if (req.status !== "pending") return void ctx.answerCallbackQuery({ text: `Уже обработана: ${req.status}` });
+    if (action === "ok") {
+      grantBetaUser(req.user_id);
+      markBetaRequest(id, "approved");
+      const leadToken = process.env.LEAD_BOT_TOKEN;
+      if (leadToken) {
+        await sendUserMessage(leadToken, req.user_id, "✅ Доступ к бете открыт. Пришли ссылку на сайт клиента или «Название, Город» — соберу досье и покажу, что умеем.").catch((e: Error) => console.error(`[beta] ответ человеку: ${e.message}`));
+      }
+      await ctx.editMessageText(`✅ Доступ открыт: ${reqLabel(req)}`).catch(() => {});
+      return void ctx.answerCallbackQuery({ text: "Доступ открыт" });
+    }
+    if (action === "no") {
+      markBetaRequest(id, "rejected");
+      await ctx.editMessageText(`✖️ Отклонена: ${reqLabel(req)}`).catch(() => {});
+      return void ctx.answerCallbackQuery({ text: "Отклонена" });
+    }
+    return void ctx.answerCallbackQuery();
+  });
+
   void setOwnerMenu(bot.api, OWNER_ID);
   return bot;
 }

@@ -13,16 +13,12 @@
 # Hot-swap: npm run model:set -- --slot writing --model ... --base-url ... ; обзор: npm run model:health
 slots:
   writing:
-    - model: deepseek-v4.1-flash-1214
+    - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 14000
       priority: 1
-    - model: gpt-6-astra
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 2
     - model: glm-5.4
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
@@ -32,11 +28,7 @@ slots:
       api_key_env: REFORMBOSS_KEY
       priority: 4
   research:
-    - model: gpt-6-astra
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 1
-    - model: deepseek-v4.1-flash-1214
+    - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
@@ -51,11 +43,7 @@ slots:
       api_key_env: REFORMBOSS_KEY
       priority: 4
   editing:
-    - model: gpt-6-astra
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 1
-    - model: deepseek-v4.1-flash-1214
+    - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
@@ -70,11 +58,7 @@ slots:
       api_key_env: REFORMBOSS_KEY
       priority: 4
   reporting:
-    - model: gpt-6-astra
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 1
-    - model: deepseek-v4.1-flash-1214
+    - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
@@ -89,11 +73,7 @@ slots:
       api_key_env: REFORMBOSS_KEY
       priority: 4
   orchestration:
-    - model: gpt-6-astra
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 1
-    - model: deepseek-v4.1-flash-1214
+    - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY

@@ -2,7 +2,8 @@
 // Заменяется платной подпиской на Этапе 4 — интерфейс тот же: canUse() -> причина отказа.
 import { existsSync } from "node:fs";
 import { cachedParse } from "./file-cache.ts";
-import { getStoredSection } from "./settings.ts";
+import { getStoredSection, updateSettings } from "./settings.ts";
+import { readBetaConfig, writeBetaConfig, applyBetaCommand } from "./cli/beta.ts";
 import { getDb } from "./db.ts";
 
 export interface AccessConfig {
@@ -29,6 +30,33 @@ export function loadAccess(path = "config/access.json"): AccessConfig {
     beta_users: stored.beta_users?.length ? stored.beta_users : fromFile.beta_users,
     beta_message: stored.beta_message ?? fromFile.beta_message,
   };
+}
+
+/**
+ * Открыть личный доступ бете. Пишет и файл (для CLI), и сохранённую секцию настроек:
+ * если владелец правил доступ из админки, именно секция перекрывает файл, и запись только
+ * в файл молча не сработала бы.
+ */
+export function grantBetaUser(userId: number, accessPath = process.env.ACCESS_PATH ?? "config/access.json"): { added: boolean; beta_users: number[] } {
+  const current = loadAccess(accessPath);
+  const before = current.beta_users ?? [];
+  const added = !before.includes(userId);
+  try {
+    const fileCfg = readBetaConfig(accessPath);
+    writeBetaConfig(accessPath, applyBetaCommand(fileCfg, "add", userId, "user").cfg);
+  } catch (e) {
+    console.error(`[access] файл беты не обновился: ${(e as Error).message}`);
+  }
+  const beta_users = [...new Set([...before, userId])].sort((a, b) => a - b);
+  updateSettings({
+    access: {
+      mode: current.mode,
+      allowed_chats: current.allowed_chats,
+      beta_users,
+      beta_message: current.beta_message ?? "",
+    },
+  });
+  return { added, beta_users };
 }
 
 export type AccessDecision = { ok: true } | { ok: false; reason: string };

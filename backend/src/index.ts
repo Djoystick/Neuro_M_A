@@ -7,6 +7,7 @@ import { createAdminBot } from "./admin-bot.ts";
 import { probeTelegram } from "./net.ts";
 import { startMiniAppServer } from "./miniapp.ts";
 import { startCronJobs } from "./cron.ts";
+import { startWatchdog } from "./watchdog.ts";
 import { ownerId } from "./access.ts";
 
 const army = loadArmy();
@@ -64,6 +65,9 @@ const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
 if (adminToken) {
   const adminBot = createAdminBot(adminToken);
   adminBot.start({ drop_pending_updates: true, onStart: () => console.log("[army] Скрытый админ-бот запущен (только владелец, личка)") }).catch((e: Error) => console.error(`[army] Админ-бот остановился: ${e.message}`));
+  // Сторож каналов и моделей: отчёт каждые 30 минут в админ-бот, сам чинит переименования.
+  startWatchdog({ token: adminToken, ownerId: ownerId() });
+  console.log("[watchdog] каналы и модели: проверка каждые 30 мин, отчёт в админ-бот");
 } else {
   console.warn("[army] Скрытый админ-бот НЕ запущен: ADMIN_SETTING_BOT пуст в .env — впиши токен @AdmnSet_Bot");
 }

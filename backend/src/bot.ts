@@ -11,7 +11,8 @@ import { addMsg, type ThreadContext } from "./context.ts";
 import { slotsOverview } from "./llm.ts";
 import { mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
-import { canUse, canUsePaidEmployee, planForAccount } from "./access.ts";
+import { canUse, canUsePaidEmployee, planForAccount, ownerId } from "./access.ts";
+import { createBetaRequest, notifyAdminAboutBeta } from "./beta-requests.ts";
 import { activateShopPayment, revokeShopPayment, validateShopPayment } from "./payments.ts";
 import { allowUser, allowGlobalBudget, checkTokenBudgets } from "./rate.ts";
 import { isProjectOwner, issueLoginCode } from "./miniapp.ts";
@@ -563,7 +564,7 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
     const { cmd, arg, mention } = parsed;
     const isPrivate = ctx.chat.type === "private";
 
-    const SERVICE = ["start", "help", "status", "pult", "bind", "control", "settings"];
+    const SERVICE = ["start", "help", "status", "pult", "bind", "control", "settings", "beta"];
     if (SERVICE.includes(cmd) && !isPrivate) {
       const isMentioned = mention === def.username.toLowerCase();
       const isPrimaryBot = def.id === "lead";
@@ -574,6 +575,35 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
     if (cmd === "client" && def.id !== "lead") return;
     if (cmd === "bind" && def.id !== "lead") return;
     if (!COMMANDS[cmd] && !SERVICE.includes(cmd)) return;
+
+    // Заявка на бету: единственная команда, доступная БЕЗ доступа. Сайт ведёт сюда,
+    // поэтому проверка canUse стоит ниже — иначе человек упирался бы в «Доступ закрыт».
+    if (cmd === "beta") {
+      if (!isPrivate) {
+        return void replyInThread(ctx, "Заявка на бету — в личке Тимлида: напиши ему /beta.");
+      }
+      if (isProjectOwner(uid) || canUse(ctx.chat.id, uid).ok) {
+        return void replyInThread(ctx, "✅ Доступ уже открыт. Пришли ссылку на сайт клиента или «Название, Город» — соберу досье.");
+      }
+      const { request, duplicate } = createBetaRequest({
+        id: uid,
+        username: ctx.from?.username,
+        firstName: ctx.from?.first_name,
+        note: arg.trim(),
+      });
+      const adminToken = process.env.ADMIN_SETTING_BOT ?? process.env.ADMIN_BOT_TOKEN;
+      if (adminToken) {
+        void notifyAdminAboutBeta(adminToken, ownerId(), request).catch((e: Error) => console.error(`[beta] уведомление админа: ${e.message}`));
+      } else {
+        console.warn("[beta] ADMIN_SETTING_BOT пуст — заявка сохранена, но владельцу не отправлена");
+      }
+      return void replyInThread(
+        ctx,
+        duplicate
+          ? "Заявка уже у меня — открою доступ и напишу сюда."
+          : "✅ Заявка принята. Открою доступ в порядке очереди и напишу в этот чат.\n\nМожно добавить нишу и город одним сообщением: /beta салон красоты, Алчевск — так я быстрее пойму, что показать.",
+      );
+    }
 
     const access = canUse(ctx.chat.id, uid);
     if (!access.ok) return void replyInThread(ctx, access.reason);

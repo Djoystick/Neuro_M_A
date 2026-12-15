@@ -169,6 +169,18 @@ export function getDb(): any {
     );
     CREATE INDEX IF NOT EXISTS idx_entitlements_account ON entitlements(account_id, employee_id, expires_at);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_entitlements_charge ON entitlements(telegram_payment_charge_id) WHERE telegram_payment_charge_id IS NOT NULL;
+    CREATE TABLE IF NOT EXISTS beta_requests (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      username TEXT,
+      first_name TEXT,
+      note TEXT,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      decided_at INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_beta_requests_status ON beta_requests(status, created_at);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_beta_requests_pending ON beta_requests(user_id) WHERE status = 'pending';
     CREATE TABLE IF NOT EXISTS payments (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       account_id INTEGER NOT NULL,
