@@ -45,11 +45,11 @@ describe('Админка владельца', () => {
   });
 
 
-  it('вкладка «Бета»: список доступов и отзыв одного id', async () => {
+  it('вкладка «Доступ»: список доступов и отзыв одного id', async () => {
     mockAdmin();
     const { putJson } = await import('../shared/api');
     render(<App authed />);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Бета' })[0]);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Доступ' })[0]);
     expect(await screen.findByText('111222333')).toBeTruthy();
     expect(screen.getByText('-1006060760534')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Убрать доступ 111222333' }));

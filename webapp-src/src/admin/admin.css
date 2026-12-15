@@ -90,3 +90,10 @@ button.trow:hover { background:var(--accent-soft); }
 @media (min-width: 720px) { .shell { display: grid; grid-template-columns: 220px 1fr; } .sidebar { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; background: var(--surface); border-right: 1px solid var(--border); } .brand { padding: 4px 8px 14px; } .brand b { display: block; font-size: 15px; } .brand small { color: var(--ink-secondary); font-size: 11px; } .sidebar nav { display: grid; gap: 2px; } .sidebar nav button { text-align: left; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--ink-secondary); font: inherit; cursor: pointer; } .sidebar nav button[aria-selected='true'] { background: var(--accent-soft); color: var(--accent); font-weight: 600; } .to-user { margin-top: auto; padding: 9px 10px; color: var(--ink-secondary); font-size: 12px; text-decoration: none; } .mobile-nav { display: none; } .kpi-grid { grid-template-columns: repeat(4, 1fr); } }
 
 .chip-x{margin-left:6px;border:0;background:transparent;color:var(--ink-muted);font-size:14px;line-height:1;cursor:pointer;padding:2px 2px}.chip-x:active{color:var(--danger)}
+
+.panel + .panel{margin-top:12px}
+.panel h3{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.iconbtn.help{width:22px;height:22px;border-radius:50%;border:1px solid var(--border);background:var(--surface-subtle);color:var(--ink-muted);font-size:12px;font-weight:700;display:inline-flex;align-items:center;justify-content:center;padding:0;line-height:1}
+.iconbtn.help:active{background:var(--accent-soft);color:var(--accent)}
+.mobile-nav{overflow-x:auto;scrollbar-width:none}
+.mobile-nav::-webkit-scrollbar{display:none}
