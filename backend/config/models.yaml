@@ -17,7 +17,7 @@ slots:
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 14000
+      max_prompt_chars: 8000
       priority: 1
     - model: qwen3.8-omni-flash
       no_thinking: true
@@ -34,7 +34,7 @@ slots:
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 14000
+      max_prompt_chars: 8000
       priority: 2
     - model: qwen3.8-omni-flash
       no_thinking: true
@@ -51,7 +51,7 @@ slots:
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 14000
+      max_prompt_chars: 8000
       priority: 2
     - model: qwen3.8-omni-flash
       no_thinking: true
@@ -68,7 +68,7 @@ slots:
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 14000
+      max_prompt_chars: 8000
       priority: 2
     - model: qwen3.8-omni-flash
       no_thinking: true
@@ -85,7 +85,7 @@ slots:
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 14000
+      max_prompt_chars: 8000
       priority: 2
     - model: qwen3.8-omni-flash
       no_thinking: true
