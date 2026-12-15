@@ -92,7 +92,7 @@ const tasks: Array<{ id: string; title: string; run: () => Promise<any>; check: 
       const sections = [1, 2, 3, 4, 5, 6].map((i) => (t.includes(`### ${i}`) ? String(i) : `-${i}`)).join(" ");
       return [
         `разделы ###1-6: ${sections}`,
-        `строк с цифрами без пометки: ${digitLines(t).length}`,
+        `строк с цифрами для ручной сверки: ${digitLines(t).length} (непокрытые источники код уже пометил ⚠)`,
         `штампы: ${bannedIn(t).join(", ") || "нет"}`,
       ];
     },

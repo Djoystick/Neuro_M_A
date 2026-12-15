@@ -16,6 +16,7 @@ import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
+import { parseBriefSections, enrichBriefBlocks } from "../content-brief.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -69,15 +70,23 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   // Самостоятельный /brief: в чат — rich-превью + короткая сводка от бота,
   // полный текст — презентабельным HTML-файлом, а не простынёй на 6 000 знаков,
   // которую Telegram режет на куски посреди разделов.
+  // Разделы 1–6 — отдельными карточками; структура деревом, заголовки с длиной.
+  const blocks = parseBriefSections(text);
+  const reportSections = blocks.length >= 4
+    ? enrichBriefBlocks(blocks)
+    : [{ label: "ТЗ копирайтеру", markdown: text }];
   const report = buildReport({
     title: `ТЗ копирайтеру: ${topic.slice(0, 80)}`,
     subtitle: "Брифёр · Neuro_M_A — проверьте и отредактируйте перед отправкой клиенту",
-    sections: [{ label: "ТЗ копирайтеру", markdown: text }],
+    plan: blocks.length >= 4 ? blocks.map((b) => `${b.num}. ${b.label}`) : undefined,
+    sections: reportSections,
   });
   const widgetData: WidgetData = {
     title: `ТЗ: ${topic.slice(0, 90)}`,
     subtitle: "Брифёр · Neuro_M_A",
-    sections: [{ label: "ТЗ копирайтеру", text: text.slice(0, 1200) }],
+    sections: blocks.length >= 3
+      ? blocks.slice(0, 3).map((b) => ({ label: b.label, text: b.markdown.slice(0, 700) }))
+      : [{ label: "ТЗ копирайтеру", text: text.slice(0, 1200) }],
   };
   return {
     text,
