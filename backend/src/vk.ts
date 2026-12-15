@@ -46,7 +46,7 @@ export function parseVkTarget(raw: string): string | null {
   if (!s) return null;
   if (/^-\d+$/.test(s)) return s;
   if (/^\d+$/.test(s)) return null; // положительные id — пользователи, не конкуренты
-  const m = s.match(/(?:https?:\/\/)?(?:m\.)?vk\.com\/([A-Za-z0-9_.]+)|^([A-Za-z][A-Za-z0-9_.]{2,})$/i);
+  const m = s.match(/(?:https?:\/\/)?(?:m\.)?vk\.(?:com|ru)\/([A-Za-z0-9_.]+)|^([A-Za-z][A-Za-z0-9_.]{2,})$/i);
   if (!m) return null;
   const screen = m[1] ?? m[2];
   const id = screen.match(/^(?:club|public)(\d+)$/i);

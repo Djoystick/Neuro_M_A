@@ -4,6 +4,7 @@
 import { runBrief } from "./tools/brief.ts";
 import { runAnalyze } from "./tools/analyze.ts";
 import { runCluster } from "./tools/cluster.ts";
+import { runCompare } from "./tools/compare.ts";
 import { runGoal } from "./tools/goal.ts";
 import { runClient } from "./tools/client.ts";
 import { runSmm } from "./tools/smm.ts";
@@ -75,6 +76,12 @@ export const COMMANDS: Record<string, CommandDef> = {
     help: "/write <тема страницы или статьи> — готовый текст по ТЗ Брифёра (платный сотрудник)",
     progress: "⏳ Копирайтер работает: пишу текст по ТЗ… (обычно 1,5–2,5 мин)",
   },
+  compare: {
+    slot: "research",
+    run: runCompare,
+    help: "/compare — сравнение с конкурентами из досье: частота и темы постов, цены и CTA на сайтах",
+    progress: "⏳ Сравниваю с конкурентами: читаю стены ВК и сайты из досье… (обычно 10–30 с)",
+  },
   goal: {
     slot: "orchestration",
     run: runGoal,
@@ -97,12 +104,13 @@ export const COMMAND_TITLES: Record<string, string> = {
   write: "Пишу текст страницы",
   goal: "Выполняю цель командой сотрудников",
   client: "Создаю черновик досье",
+  compare: "Сравниваю с конкурентами",
 };
 
 export async function execute(command: string, ctx: ThreadContext, arg: string, opts?: { runId?: string }): Promise<CommandResult> {
   const cmd = COMMANDS[command];
   if (!cmd) {
-    return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /smm, /write, /goal, /help, /status", failed: true };
+    return { text: "Неизвестная команда. Доступно: /brief, /analyze, /cluster, /smm, /write, /compare, /goal, /help, /status", failed: true };
   }
   const runId = opts?.runId ?? newRunId();
   const startedAt = Date.now();
