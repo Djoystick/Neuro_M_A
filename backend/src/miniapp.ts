@@ -9,6 +9,7 @@ import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { prefillDossier } from "./prefill.ts";
+import { saveSerperKey, searchStatus, testSearch } from "./search-admin.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
 import { createShopInvoiceLink, SHOP_STARS, shopStarsFor } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
@@ -711,6 +712,21 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       if (url.pathname === "/api/admin/settings/reset" && req.method === "POST") {
         if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Сброс настроек — только владельцу" });
         return sendJson(res, 200, { ok: true, settings: resetSettings() });
+      }
+      if (url.pathname === "/api/admin/search/status" && req.method === "GET") {
+        return sendJson(res, 200, searchStatus());
+      }
+      if (url.pathname === "/api/admin/search/key" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        try {
+          saveSerperKey(String(body.key ?? ""));
+          return sendJson(res, 200, { ok: true, status: searchStatus(), test: await testSearch() });
+        } catch (e) {
+          return sendJson(res, 400, { error: "invalid", detail: (e as Error).message });
+        }
+      }
+      if (url.pathname === "/api/admin/search/test" && req.method === "POST") {
+        return sendJson(res, 200, { ok: true, status: searchStatus(), test: await testSearch() });
       }
       if (url.pathname === "/api/admin/cache/clear" && req.method === "POST") {
         if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Очистка кэша — только владельцу" });
