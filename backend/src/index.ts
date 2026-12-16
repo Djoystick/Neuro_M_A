@@ -76,7 +76,7 @@ if (adminToken) {
   adminBot.start({ drop_pending_updates: true, onStart: () => console.log("[army] Скрытый админ-бот запущен (только владелец, личка)") }).catch((e: Error) => console.error(`[army] Админ-бот остановился: ${e.message}`));
   // Сторож каналов и моделей: отчёт каждые 30 минут в админ-бот, сам чинит переименования.
   startWatchdog({ token: adminToken, ownerId: ownerId() });
-  console.log("[watchdog] каналы и модели: проверка каждые 30 мин, отчёт в админ-бот");
+  console.log("[watchdog] каналы и модели: проверка каждые 30 мин, пишет только при сбое");
 } else {
   console.warn("[army] Скрытый админ-бот НЕ запущен: ADMIN_SETTING_BOT пуст в .env — впиши токен @AdmnSet_Bot");
 }

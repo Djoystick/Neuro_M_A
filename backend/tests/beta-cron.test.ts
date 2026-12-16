@@ -131,3 +131,13 @@ test("воронка: строки про заявки добавляются, �
   assert.match(msg, /Заявки на бету за 7 дн.: новых 5, ждут решения 2, одобрено 3/);
   assert.doesNotMatch(formatFunnelMessage(stats, 7, new Date("2026-12-15T09:00:00Z")), /Заявки на бету/);
 });
+
+test("воронка: тихий сторож попадает строкой только когда были автозамены", () => {
+  const stats = { sinceMs: 0, events: {}, accountsWithDeliveredTask: 0, accountsWithSecondTask: 0, medianMsToFirstDelivered: null };
+  const date = new Date("2026-12-15T09:00:00Z");
+  const one = formatFunnelMessage(stats, 7, date, undefined, ["y → x"]);
+  assert.match(one, /Сторож моделей за сутки: 1 автозамена — y → x/);
+  const many = formatFunnelMessage(stats, 7, date, undefined, ["a → b", "c → d", "e → f", "g → h"]);
+  assert.match(many, /4 автозамены — a → b; c → d; e → f …/);
+  assert.doesNotMatch(formatFunnelMessage(stats, 7, date, undefined, []), /Сторож моделей/);
+});

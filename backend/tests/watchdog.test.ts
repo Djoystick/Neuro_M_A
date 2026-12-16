@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync, writeFileSync, readFileSync, existsSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { normalizeModelId, familyOf, pickReplacement, applyModelRenames, formatWatchdogMessage } from "../src/watchdog.ts";
+import { normalizeModelId, familyOf, pickReplacement, applyModelRenames, formatWatchdogMessage, watchdogDecision, loadWatchdogState, saveWatchdogState } from "../src/watchdog.ts";
 
 test("точка и тире не мешают: одинаковая модель в другом написании", () => {
   assert.equal(normalizeModelId("deepseek-v4.1-flash-1214"), "deepseekv41flash1214");
@@ -32,6 +32,46 @@ test("правка YAML: заменяет имя, не трогает проче
   assert.ok(readdirSync(dir).some((f) => f.startsWith("models.yaml.bak-")), "бэкап должен остаться");
   assert.deepEqual(applyModelRenames(path, new Map([["nope", "x"]])), []);
   assert.ok(existsSync(path));
+});
+
+test("тихий сторож: всё живо — молчит, поломка — пишет, та же поломка — не чаще раза в 6 ч", () => {
+  const healthy = {
+    channels: [{ id: "a", name: "A", ok: true, status: "OK", ms: 200, models: ["m1"] }],
+    registryModels: 1,
+    availableModels: 1,
+    applied: [],
+    missing: [],
+  };
+  const quiet = watchdogDecision(healthy, {}, 1_000);
+  assert.equal(quiet.send, false);
+  assert.equal(quiet.signature, "");
+
+  const broken = { ...healthy, missing: ["m2"] };
+  const first = watchdogDecision(broken, {}, 1_000);
+  assert.equal(first.send, true);
+  assert.match(first.text, /модель выпала/);
+  assert.match(first.text, /Без замены: m2/);
+
+  const again = watchdogDecision(broken, { signature: first.signature, sentAt: 1_000 }, 1_000 + 5 * 60 * 60 * 1000);
+  assert.equal(again.send, false, "тот же набор проблем в пределах 6 часов не спамит");
+
+  const later = watchdogDecision(broken, { signature: first.signature, sentAt: 1_000 }, 1_000 + 7 * 60 * 60 * 1000);
+  assert.equal(later.send, true, "через 6 часов напоминаем");
+
+  const other = watchdogDecision({ ...healthy, missing: ["m3"] }, { signature: first.signature, sentAt: 1_000 }, 2_000);
+  assert.equal(other.send, true, "новая поломка — сразу");
+
+  const allDown = watchdogDecision({ ...healthy, channels: [], registryModels: 0, availableModels: 0 }, {}, 1_000);
+  assert.equal(allDown.send, true);
+  assert.match(allDown.text, /нет включённых каналов/);
+});
+
+test("состояние сторожа: подпись, время и автозамены переживают запись на диск", () => {
+  const dir = mkdtempSync(join(tmpdir(), "wd-state-"));
+  const path = join(dir, "nested", "watchdog-state.json");
+  const state = { signature: "a:HTTP 500", sentAt: 123, fixes: [{ at: 100, text: "x → y" }] };
+  saveWatchdogState(state, path);
+  assert.deepEqual(loadWatchdogState(path), state);
 });
 
 test("отчёт: при всех мёртвых каналах — красная строка, замены и промахи видны", () => {

@@ -4,10 +4,10 @@
 # /providers в волне D). Ключи — только через key_env (секреты в .env).
 providers:
   - id: positionapi
-    name: "PositionAPI — основной (200M токенов)"
+    name: "PositionAPI — ключ отозван, канал выключен"
     base_url: https://positionapi.top/v1
     key_env: POSITIONAPI_KEY
-    enabled: true
+    enabled: false
 
   - id: reformboss
     name: "Reformboss — резервный (ранг «Профи», 4 ключа)"

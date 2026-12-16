@@ -2,11 +2,12 @@
 // В проекте не было ни cron, ни таймеров — подписка истекала молча, KPI не собирались.
 // Здесь только два дела, оба идемпотентные: повторный запуск в тот же день ничего не дублирует.
 import { readFileSync, writeFileSync, existsSync, mkdirSync, statSync, openSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { spawn } from "node:child_process";
 import { funnelStats } from "./task-events.ts";
 import { getDb } from "./db.ts";
 import { listPendingBetaRequests, betaStats, formatBetaReminder, type BetaRequest, type BetaStats } from "./beta-requests.ts";
+import { loadWatchdogState } from "./watchdog.ts";
 
 export interface ExpiringRow {
   id: number;
@@ -120,7 +121,8 @@ export function pickBetaReminders(
   return out;
 }
 
-export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days: number, date = new Date(), beta?: BetaStats): string {
+export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days: number, date = new Date(), beta?: BetaStats, fixes?: string[]): string {
+  const plural = fixes ? (fixes.length === 1 ? "а" : fixes.length < 5 ? "ы" : "") : "";
   const e = stats.events;
   const line = (name: string) => (e[name] ? `${name}: ${e[name].count} соб. / ${e[name].accounts} акк.` : `${name}: —`);
   const med = stats.medianMsToFirstDelivered == null ? null : Math.round(stats.medianMsToFirstDelivered / 1000);
@@ -135,6 +137,7 @@ export function formatFunnelMessage(stats: ReturnType<typeof funnelStats>, days:
     med == null ? "медиана до первого результата: —" : `медиана до первого результата: ${med} с`,
     `аккаунтов с результатом: ${stats.accountsWithDeliveredTask ?? 0}, со второй задачей: ${stats.accountsWithSecondTask ?? 0}`,
     ...(beta ? [`Заявки на бету за ${days} дн.: новых ${beta.requests}, ждут решения ${beta.pending}, одобрено ${beta.approved}`] : []),
+    ...(fixes && fixes.length ? [`Сторож моделей за сутки: ${fixes.length} автозамен${plural} — ${fixes.slice(0, 3).join("; ")}${fixes.length > 3 ? " …" : ""}`] : []),
   ].join("\n");
 }
 
@@ -261,7 +264,15 @@ export function startCronJobs(opts: CronOptions): { stop: () => void; tick: () =
         try { beta = opts.getBetaStats ? opts.getBetaStats() : betaStats(funnelDays, ts); } catch (e) { console.error(`[cron] бета-статистика: ${(e as Error).message}`); }
         mkdirSync(dataDir, { recursive: true });
         writeFileSync(`${dataDir}/funnel-${date}.json`, JSON.stringify({ date, days: funnelDays, ...stats, beta }, null, 2), "utf8");
-        await send(formatFunnelMessage(stats, funnelDays, new Date(ts), beta));
+        let fixes: string[] = [];
+        try {
+          fixes = (loadWatchdogState(join(dataDir, "watchdog-state.json")).fixes ?? [])
+            .filter((f) => ts - f.at < DAY)
+            .map((f) => f.text);
+        } catch (e) {
+          console.error(`[cron] сторож: ${(e as Error).message}`);
+        }
+        await send(formatFunnelMessage(stats, funnelDays, new Date(ts), beta, fixes));
         state.funnelDate = date;
         dirty = true;
         console.log(`[cron] воронка за ${funnelDays} дн. отправлена владельцу`);

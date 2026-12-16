@@ -1,8 +1,11 @@
 // Сторож каналов и моделей: раз в 30 минут проверяет /models у каждого канала,
 // сверяет с config/models.yaml и сам правит имена, если модель переименовали
 // (частая история у Reformboss: лишняя точка/тире в версии).
-// Отчёт уходит владельцу через скрытого админ-бота. Без сети и без LLM.
-import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
+// Тревога уходит владельцу через скрытого админ-бота ТОЛЬКО при сбое: мёртвый канал
+// или модель без замены. Здоровая проверка молчит, автозамены копятся для утренней сводки.
+// Без сети и без LLM.
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { loadProviders } from "./providers.ts";
 import { loadModels } from "./models/resolver.ts";
 import { invalidateCachedFile } from "./file-cache.ts";
@@ -190,12 +193,91 @@ export async function runWatchdog(modelPath = "config/models.yaml"): Promise<Wat
   return { ...report, text: formatWatchdogMessage(report) };
 }
 
+/** Состояние тихого сторожа: подпись последней тревоги и автозамены за сутки. */
+export interface WatchdogState {
+  /** Подпись последней отправленной тревоги: тот же набор проблем не спамит. */
+  signature?: string;
+  /** Когда отправили тревогу (мс). */
+  sentAt?: number;
+  /** Автозамены за последние 24 ч — попадают строкой в утреннюю сводку. */
+  fixes?: Array<{ at: number; text: string }>;
+}
+
+const DAY = 24 * 60 * 60 * 1000;
+/** Об одной и той же проблеме напоминаем не чаще, чем раз в 6 часов. */
+const REMIND_MS = 6 * 60 * 60 * 1000;
+
+export function loadWatchdogState(path: string): WatchdogState {
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as WatchdogState;
+    return raw && typeof raw === "object" ? raw : {};
+  } catch {
+    return {};
+  }
+}
+
+export function saveWatchdogState(state: WatchdogState, path: string): void {
+  try {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, JSON.stringify(state, null, 2), "utf8");
+  } catch (e) {
+    console.error(`[watchdog] не записать состояние: ${(e as Error).message}`);
+  }
+}
+
+/** Текст тревоги: только то, что требует руки. Успешную проверку не описывает. */
+export function formatWatchdogAlert(r: Omit<WatchdogReport, "text">): string {
+  const down = r.channels.filter((c) => !c.ok);
+  const noChannels = r.channels.length === 0;
+  const allDown = !noChannels && down.length === r.channels.length;
+  const missing = [...new Set(r.missing)];
+  const lines = [noChannels ? "🚨 Сторож: нет включённых каналов" : allDown ? "🚨 Сторож: ВСЕ КАНАЛЫ НЕДОСТУПНЫ" : "⚠️ Сторож: модель выпала из пула"];
+  for (const c of down) lines.push(`🔴 ${c.id} — ${c.status}`);
+  if (missing.length) lines.push(`Без замены: ${missing.join(", ")}`);
+  if (r.applied.length) lines.push(`🔧 Уже исправлено: ${r.applied.join("; ")}`);
+  lines.push(`Доступно ${r.availableModels} из ${r.registryModels} моделей. Проверь config/models.yaml.`);
+  return lines.join("\n");
+}
+
+export interface WatchdogDecision {
+  send: boolean;
+  text: string;
+  signature: string;
+}
+
+/**
+ * Отправлять ли тревогу. Молчит, когда всё живо, и не повторяет тот же набор проблем
+ * чаще раза в remindMs. Сменился набор (новая поломка) — пишет сразу.
+ */
+export function watchdogDecision(
+  r: Omit<WatchdogReport, "text">,
+  prev: WatchdogState,
+  now: number,
+  remindMs = REMIND_MS,
+): WatchdogDecision {
+  const problems = [
+    ...r.channels.filter((c) => !c.ok).map((c) => `${c.id}:${c.status}`),
+    ...[...new Set(r.missing)].map((m) => `нет:${m}`),
+  ];
+  if (r.channels.length === 0) problems.push("нет включённых каналов");
+  const signature = problems.join(" | ");
+  if (!signature) return { send: false, text: "", signature: "" };
+  const same = prev.signature === signature && typeof prev.sentAt === "number" && now - prev.sentAt < remindMs;
+  if (same) return { send: false, text: "", signature };
+  return { send: true, text: formatWatchdogAlert(r), signature };
+}
+
 export interface WatchdogOptions {
   token: string;
   ownerId: number;
   everyMs?: number;
   send?: (text: string) => Promise<void>;
   run?: () => Promise<WatchdogReport>;
+  /** Файл состояния: подпись тревоги и автозамены для утренней сводки. */
+  statePath?: string;
+  /** Для тестов: подмена «сейчас». */
+  now?: () => number;
+  remindMs?: number;
 }
 
 async function telegramSend(token: string, chatId: number, text: string): Promise<void> {
@@ -211,19 +293,45 @@ export function startWatchdog(opts: WatchdogOptions): { stop: () => void; tick: 
   const everyMs = opts.everyMs ?? 30 * 60 * 1000;
   const run = opts.run ?? (() => runWatchdog());
   const send = opts.send ?? ((text: string) => telegramSend(opts.token, opts.ownerId, text));
+  const statePath = opts.statePath ?? "data/watchdog-state.json";
+  const now = opts.now ?? Date.now;
+  const remindMs = opts.remindMs ?? REMIND_MS;
 
   let inflight: Promise<void> | null = null;
   const tick = (): Promise<void> => {
     if (inflight) return inflight;
-    inflight = run()
-      .then((r) => send(r.text))
-      .catch((e: Error) => {
+    inflight = (async () => {
+      const state = loadWatchdogState(statePath);
+      try {
+        const report = await run();
+        const fixes = (state.fixes ?? []).filter((f) => now() - f.at < DAY);
+        if (report.applied.length) fixes.push(...report.applied.map((text) => ({ at: now(), text })));
+        state.fixes = fixes;
+        const d = watchdogDecision(report, state, now(), remindMs);
+        if (d.send) {
+          await send(d.text);
+          state.signature = d.signature;
+          state.sentAt = now();
+          console.log(`[watchdog] тревога: ${d.signature}`);
+        } else {
+          console.log(`[watchdog] тихо: ${d.signature || "все модели на месте"}`);
+        }
+        saveWatchdogState(state, statePath);
+      } catch (err) {
+        const e = err as Error;
         console.error(`[watchdog] ${e.message}`);
-        return send(`⚠️ Сторож не смог проверить модели: ${e.message}`).catch(() => {});
-      })
-      .finally(() => {
+        const sig = `error:${e.message}`;
+        const same = state.signature === sig && typeof state.sentAt === "number" && now() - state.sentAt < remindMs;
+        if (!same) {
+          await send(`⚠️ Сторож не смог проверить модели: ${e.message}`).catch(() => {});
+          state.signature = sig;
+          state.sentAt = now();
+          saveWatchdogState(state, statePath);
+        }
+      } finally {
         inflight = null;
-      });
+      }
+    })();
     return inflight;
   };
 
