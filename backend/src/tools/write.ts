@@ -9,7 +9,7 @@ import { canUsePaidEmployee } from "../access.ts";
 import { loadSkill } from "../skills.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
-import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
+import { cleanDangling, extractConfirmNotes, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
 import { parseLanding, renderLandingSections, countWords } from "../landing.ts";
 import type { WidgetData } from "../widget.ts";
@@ -76,21 +76,28 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   // lookahead — чтобы две пустые ячейки подряд закрывались обе.
   const noEmptyCells = checked.replace(/\|[ \t]*(?=\|)/g, "| [подтвердить у клиента] ");
   const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(noEmptyCells), prompt), prompt);
-  addMsg(ctx, "bot", text.slice(0, 500));
-  if (opts.skipPasses) return text;
+  // Пометки «подтвердить» — служебные: в отчёт отдельным блоком, из тела статьи вон.
+  const withNotes = opts.skipPasses ? { text, notes: [] as string[] } : extractConfirmNotes(text);
+  addMsg(ctx, "bot", withNotes.text.slice(0, 500));
+  if (opts.skipPasses) return withNotes.text;
   // Статья — документ: вступление и блоки H2 отдельными секциями, в шапке оглавление.
-  const doc = parseLanding(text);
+  const doc = parseLanding(withNotes.text);
   const sections = renderLandingSections(doc, text);
   const report = buildReport({
     title: `Текст: ${arg.slice(0, 80)}`,
     subtitle: `Копирайтер · Neuro_M_A — ${doc.words} слов, проверьте перед публикацией`,
     plan: sections.length > 2 ? sections.map((sec) => sec.label) : undefined,
-    sections,
+    sections: [
+      ...sections,
+      ...(withNotes.notes.length
+        ? [{ label: "Перед публикацией", markdown: withNotes.notes.map((n) => `- ${n}`).join("\n") }]
+        : []),
+    ],
   });
   const widgetData: WidgetData = {
     title: `Текст: ${arg.slice(0, 90)}`,
     subtitle: "Копирайтер · Neuro_M_A",
     sections: sections.slice(0, 3).map((sec) => ({ label: sec.label, text: sec.markdown.slice(0, 700) })),
   };
-  return { text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData };
+  return { text: withNotes.text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData };
 }

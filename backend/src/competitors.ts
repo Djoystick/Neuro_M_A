@@ -29,7 +29,7 @@ const AGGREGATORS = [
   "spravker.ru", "jsprav.ru", "farpost.ru", "blizko.ru", "orgpage.ru", "rusprofile.ru",
   "list-org.com", "satom.ru", "tiu.ru", "pulscen.ru", "prodoctorov", "zoon.ru",
   "yell.ru", "locator.ru", "allbusiness.ru", "business-poisk.com", "kartoteka.ru",
-  "ok.ru", "livejournal.com", "vk.com/away",
+  "ok.ru", "livejournal.com", "vk.com/away", "vkvideo.ru", "dzen.ru/video", "youtube.com/shorts",
 ];
 // Домены-каталоги, которые легко узнать по подстроке, даже если их нет в списке.
 const DIRECTORY_HINT = /(sprav|jsprav|orgpage|rusprofile|list-org|satom|pulscen|blizko|kartoteka|allbusiness|zoon|flamp|otzovik|irecommend)/;
@@ -57,11 +57,22 @@ export function platformOf(url: string): Candidate["platform"] {
 
 /** Запросы: услуга+город, отзывы (каталоги отсеются), группы ВК. */
 export function competitorQueries(d: CompetitorInput): string[] {
-  const business = (d.business ?? "").trim().split(/[.,;\n]/)[0]?.slice(0, 90) ?? "";
-  const region = (d.region ?? "").split(/[,;\n]/)[0]?.slice(0, 40) ?? "";
-  const base = [business, region].filter(Boolean).join(" ").trim();
-  const out = [base, base + " отзывы", "site:vk.com " + base].filter((q) => q && q.length > 3);
-  return Array.from(new Set(out)).slice(0, 3);
+  const region = (d.region ?? "").split(/[,;\n]/)[0]?.replace(/\+.*$/, "").trim() ?? "";
+  const regionFirst = region.split(/\s+/)[0] ?? "";
+  // Двоеточия и «+35 км» в досье ломали запрос: поиск отдавал 0. Берём короткое ядро
+  // «услуга + город» и добавляем формулировки, по которым находятся группы ВК.
+  const words = (d.business ?? "").replace(/[.,;:+\n]/g, " ").split(/\s+/).filter(Boolean);
+  const short = [words.slice(0, 2).join(" "), regionFirst].filter(Boolean).join(" ").trim();
+  if (!short) return [];
+  const out = [
+    short,
+    short + " отзывы",
+    "site:vk.com " + short,
+    short + " вконтакте",
+    "site:vk.ru " + short,
+    [words.slice(0, 3).join(" "), regionFirst].filter(Boolean).join(" "),
+  ].filter((q) => q && q.length > 3);
+  return Array.from(new Set(out)).slice(0, 6);
 }
 
 export function scoreCandidate(

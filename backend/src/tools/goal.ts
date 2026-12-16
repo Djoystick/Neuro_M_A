@@ -252,7 +252,7 @@ ${digest}`;
       const chatLimit = task.employee === "smm" ? 6000 : task.employee === "analyze" ? 1600 : 3500;
       let trimmed = chatBody.length > chatLimit ? chatBody.slice(0, chatLimit) : chatBody;
       trimmed = trimmed.replace(/\n#{0,3}\s*Что подтвердить у клиента\s*$/i, "").replace(/\n#{0,3}\s*Что подтвердить у клиента\s*\n\s*$/i, "");
-      if (chatBody.length > chatLimit) trimmed += "\n…";
+      if (chatBody.length > chatLimit) trimmed += "\n… полностью — в HTML-отчёте.";
       chatSections.push(`▫️ ${label}\n${trimmed}`);
     } catch (err) {
       recordTaskEvent({

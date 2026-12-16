@@ -6,11 +6,13 @@ const { competitorQueries, scoreCandidate, discoverCompetitors, platformOf } = a
 const ctx = { ownHost: "chekgorit.ru", businessTokens: ["стартер", "автоэлектрик", "генератор"], regionTokens: ["алчевск"], name: "Чек-Горит" };
 const row = (url: string, title = "", snippet = ""): { title: string; url: string; snippet: string } => ({ title, url, snippet });
 
-test("запросы: услуга+город, отзывы и группы ВК", () => {
-  const q = competitorQueries({ business: "ремонт стартеров, генераторов", region: "Алчевск, ЛНР" });
-  assert.equal(q.length, 3);
-  assert.ok(q[0].includes("Алчевск") && q[0].includes("стартеров"));
+test("запросы: короткое ядро услуга+город, отзывы, группы ВК и vk.ru", () => {
+  const q = competitorQueries({ business: "выездной автоэлектрик: диагностика, стартер", region: "Алчевск +35 км" });
+  assert.equal(q[0], "выездной автоэлектрик Алчевск");
   assert.ok(q.some((x) => x.startsWith("site:vk.com")));
+  assert.ok(q.some((x) => x.startsWith("site:vk.ru")));
+  assert.ok(q.some((x) => /вконтакте/i.test(x)));
+  assert.ok(q.every((x) => !x.includes(":") || x.startsWith("site:")), "двоеточия из досье не попадают в запрос");
 });
 
 test("свой сайт и каталоги не предлагаются", () => {
@@ -22,6 +24,7 @@ test("свой сайт и каталоги не предлагаются", () =
   assert.equal(scoreCandidate(row("https://ok.ru/group/1/actualtopics", "Автодиагностика Алчевск"), ctx), null);
   assert.equal(scoreCandidate(row("https://yandex.ru/maps/org/x/1", "Автоэлектрик Алчевск"), ctx), null);
   assert.equal(scoreCandidate(row("https://vk.com/wall-123_45", "Ремонт стартеров Алчевск"), ctx), null);
+  assert.equal(scoreCandidate(row("https://vkvideo.ru/video-1_2", "Автоэлектрик Алчевск"), ctx), null);
 });
 
 test("группа ВК с той же услугой и городом получает высокий счёт", () => {

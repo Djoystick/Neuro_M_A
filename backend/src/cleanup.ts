@@ -131,3 +131,44 @@ export function fixSiteMentions(text: string, site?: string | null): string {
   const re = new RegExp(`(?:https?:\\/\\/)?(?:www\\.)?${stem}\\.[a-z]{2,3}`, "gi");
   return text.replace(re, host);
 }
+
+/**
+ * Пометки «подтвердить …» — служебные, не текст статьи. Вынимаем их из тела
+ * и отдаём списком: в отчёте они идут блоком «Перед публикацией».
+ */
+export function extractConfirmNotes(text: string): { text: string; notes: string[] } {
+  const notes = new Set<string>();
+  let body = text.replace(/[ \t]*\[([^\]]*?подтвердить[^\]]*)\][ \t]*/gi, (_m, inner: string) => {
+    const note = inner.trim().replace(/\s+/g, " ").replace(/^./, (c) => c.toUpperCase());
+    if (note) notes.add(note);
+    return "";
+  });
+  body = body
+    .replace(/[ \t]+([.,;:!?])/g, "$1")
+    .replace(/[ \t]+$/gm, "")
+    .replace(/(^|\n)[ \t]*[.,;:—–][ \t]*(?=\n|$)/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+  return { text: body, notes: [...notes] };
+}
+
+const PLATFORM_RE = /(Яндекс\.?(?:Услуг\w*|Карт\w*)?|Yandex|Google|Гугл|Авито|Avito|2ГИС|2gis|Профи\.ру|Profi\.ru|Юла|Youla)/i;
+const CLAIM_RE = /выдач|конкурент|агрегат|сниппет|рейтинг|карточк|лидир|обгон|проигрыв/i;
+
+/**
+ * «Конкуренты на Яндекс.Услугах» без подтверждения в материалах — не факт.
+ * Помечаем строку, но не рвём таблицу: пометка ставится внутрь последней ячейки.
+ */
+export function markUnverifiedPlatforms(text: string, source: string): string {
+  const src = source.toLowerCase();
+  return text.split("\n").map((line) => {
+    if (/\[подтвердить/i.test(line)) return line;
+    const m = line.match(PLATFORM_RE);
+    if (!m || !CLAIM_RE.test(line)) return line;
+    const token = m[0].toLowerCase().replace(/\./g, "");
+    if (src.includes(m[0].toLowerCase()) || src.includes(token)) return line;
+    const t = line.trimEnd();
+    if (t.trim().startsWith("|") && t.trim().endsWith("|")) return t.replace(/\|\s*$/, " [подтвердить источник] |");
+    return `${t} [подтвердить источник]`;
+  }).join("\n");
+}
