@@ -95,12 +95,30 @@ export function needsCompetitorCompare(goal: string): boolean {
   return /конкурент|сравн|сопостав|соперник|\bvs\b|compar/i.test(goal);
 }
 
-/** Вставка compare после analyze (если он есть), иначе первым шагом; не больше 4 шагов. */
+/** Цель про семантику — шаг кластеризации добавляем кодом, а не надеждой на план. */
+export function needsSemantics(goal: string): boolean {
+  return /семантик|ключев|ключи|ядр[оа]|кластер/i.test(goal);
+}
+
+/** Вставка cluster после analyze; больше 4 шагов не делаем. */
+export function withSemanticsStep(plan: Subtask[], goal: string): Subtask[] {
+  if (!needsSemantics(goal)) return plan;
+  if (plan.some((p) => p.employee === "cluster")) return plan;
+  const step: Subtask = { employee: "cluster", arg: "", why: "цель про семантику — кластеры ключей" };
+  const at = plan.findIndex((p) => p.employee === "analyze");
+  const out = [...plan];
+  out.splice(at >= 0 ? at + 1 : 0, 0, step);
+  return out.slice(0, 4);
+}
+
+/** Вставка compare после analyze/cluster (если он есть), иначе первым шагом; не больше 4 шагов. */
 export function withCompareStep(plan: Subtask[], goal: string): Subtask[] {
   if (!needsCompetitorCompare(goal)) return plan;
   if (plan.some((p) => p.employee === "compare")) return plan;
   const step: Subtask = { employee: "compare", arg: "", why: "цель про конкурентов — сравнение по досье" };
-  const at = plan.findIndex((p) => p.employee === "analyze");
+  const clusterAt = plan.findIndex((p) => p.employee === "cluster");
+  const analyzeAt = plan.findIndex((p) => p.employee === "analyze");
+  const at = clusterAt >= 0 ? clusterAt : analyzeAt;
   const out = [...plan];
   out.splice(at >= 0 ? at + 1 : 0, 0, step);
   return out.slice(0, 4);
@@ -160,8 +178,13 @@ export async function runGoal(ctx: ThreadContext, goal: string, opts?: { runId?:
   if (siteInGoal && !_presetPlan.some((p) => p.employee === "analyze")) {
     _planWithAnalyze = [{ employee: "analyze", arg: siteInGoal, why: "URL/домен в цели — анализ сайта первым шагом" }, ..._presetPlan].slice(0, 4);
   }
-  const _planWithCompare = withCompareStep(_planWithAnalyze, goal);
-  const _checked = validatePlan(_planWithCompare, [..._accessibleEnabled, "analyze", "compare"]);
+  // Явная просьба про семантику сильнее пресета: цель «собери семантику» без cluster — обещание
+  // без шага. Добавляем, если сотрудник доступен и оплачен, и разрешаем его валидатору.
+  const _clusterRole = staffRole("cluster");
+  const _clusterAllowed = Boolean(_clusterRole?.available) && (_clusterRole!.tier !== "paid" || canUsePaidEmployee(ctx.accountId, ctx.userId ?? 0, "cluster"));
+  const _planWithSemantics = _clusterAllowed ? withSemanticsStep(_planWithAnalyze, goal) : _planWithAnalyze;
+  const _planWithCompare = withCompareStep(_planWithSemantics, goal);
+  const _checked = validatePlan(_planWithCompare, [..._accessibleEnabled, "analyze", "compare", ...(_clusterAllowed ? ["cluster"] : [])]);
   if (!_checked.ok) console.warn(`[goal] план скорректирован: ${_checked.errors.join("; ")}`);
   plan = _checked.plan;
   console.log(`[goal] цепочка: ${plan.map((p) => p.employee).join(' -> ')} оценка ~${_checked.estimate.seconds} с, ${_checked.estimate.tokens} токенов`);

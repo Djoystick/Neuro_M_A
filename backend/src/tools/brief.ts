@@ -14,7 +14,7 @@ import { loadSkill } from "../skills.ts";
 import { enforceMarkers } from "../repair.ts";
 import { editPass } from "../editor.ts";
 import { factcheckPass } from "../factcheck.ts";
-import { cleanDangling, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
+import { cleanDangling, collapseTableBlankLines, fixSiteMentions, markUnsourcedStats, stripInventedUrls, unwrapModelJson } from "../cleanup.ts";
 import { buildReport } from "../format.ts";
 import { parseBriefSections, enrichBriefBlocks } from "../content-brief.ts";
 import type { WidgetData } from "../widget.ts";
@@ -22,6 +22,13 @@ import type { CommandResult } from "../router.ts";
 
 // Скилл читаем при КАЖДОМ вызове: правка skills/copywriting-brief.md применяется без рестарта (кэш в skills.ts — по mtime)
 const briefSystem = (): string => loadSkill("copywriting-brief") || `Ты — брифёр. ТЗ копирайтеру: цель+ЦА, структура, LSI, тон, заголовки, объём и CTA.`;
+
+const BRIEF_SECTIONS = ["### 1", "### 2", "### 3", "### 4", "### 5", "### 6"];
+
+/** Разделы, которых не хватает в ответе модели: длинный бриф обрывался на третьем. */
+export function missingBriefSections(text: string): string[] {
+  return BRIEF_SECTIONS.filter((m) => !text.includes(m));
+}
 
 export function buildBriefPrompt(topic: string, history: string, client = ""): string {
   const ctx = client ? `\n\n${client}` : "";
@@ -46,13 +53,27 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     .join("\n");
   const dossier = resolveActiveClient(ctx);
   const web = await gatherWebContext([topic.trim(), `${topic.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
-  let raw = await chat(
-    "writing",
-    briefSystem(),
-    buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : "")),
-    { maxTokens: 3000, temperature: 0.6 },
-  );
+  const briefPrompt = buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
+  let raw = await chat("writing", briefSystem(), briefPrompt, { maxTokens: 3600, temperature: 0.6 });
   raw = unwrapModelJson(raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
+  // Обрыв на третьем разделе: дописываем недостающие разделы вторым вызовом, а не обрезаем ТЗ.
+  const missingSections = missingBriefSections(raw);
+  if (missingSections.length) {
+    try {
+      const tail = await chat(
+        "writing",
+        briefSystem(),
+        `${briefPrompt}\n\nУже готово (не повторяй эти разделы):\n${raw.slice(-1400)}\n\n`
+          + `Допиши ТОЛЬКО недостающие разделы ${missingSections.join(", ")} в том же формате «### N. Название». `
+          + `Без вступлений, извинений и повторения готового.`,
+        { maxTokens: 2600, temperature: 0.4 },
+      );
+      raw = `${raw.trimEnd()}\n\n${unwrapModelJson(tail).trim()}`;
+      console.log(`[brief] дописаны разделы: было ${missingSections.join(", ")}`);
+    } catch (e) {
+      console.warn(`[brief] дописать разделы не удалось: ${(e as Error).message}`);
+    }
+  }
   raw = await enforceMarkers("writing", briefSystem(), raw, ["### 1", "### 2", "### 3", "### 4", "### 5", "### 6"], `бриф по теме «${topic}»`, { maxTokens: 2600, temperature: 0.3 });
   // 0.8.6: обрывки «Цифры —.», доли без источника и URL вне материалов чистит код, а не модель.
   const briefSource = buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
@@ -63,7 +84,10 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   const edited = opts.skipPasses ? raw : await editPass(raw, "ТЗ копирайтеру /brief", getClientContext(ctx));
   const checked = opts.skipPasses ? edited : await factcheckPass(edited, "ТЗ копирайтеру /brief", briefSource);
   // Финальная чистка ПОСЛЕ фактчека: снятая пометка не должна оставлять обрывок «—.».
-  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(checked), briefSource), briefSource);
+  const text = collapseTableBlankLines(fixSiteMentions(
+    opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(cleanDangling(checked), briefSource), briefSource),
+    dossier?.site,
+  ));
   addMsg(ctx, "bot", text.slice(0, 500));
   // Внутри /goal (skipPasses) нужен полный текст строкой — это материалы цепочки.
   if (opts.skipPasses) return text;

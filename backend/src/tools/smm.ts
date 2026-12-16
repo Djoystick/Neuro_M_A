@@ -14,6 +14,8 @@ import { recordTaskEvent } from "../task-events.ts";
 import { buildReport, type ReportSection } from "../format.ts";
 import { contentPlanItemsFromMarkdown, summarizeContentPlanMarkdown } from "../content-plan.ts";
 import { generatePlanPosts } from "../content-posts.ts";
+import { parseFrequency } from "./compare.ts";
+import { collapseTableBlankLines, fixSiteMentions } from "../cleanup.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -42,11 +44,14 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const webBlock = [vkPosts.length ? formatVkCompetitors(vkPosts) : "", web].filter(Boolean).join("\n\n");
   if (vkTargets.length && !vkPosts.length) console.log(`[smm] VK-конкуренты запрошены (${vkTargets.join(", ")}), но посты не получены — проверь VK_SERVICE_TOKEN`);
   const dossierContext = [getClientContext(ctx), formatCompetitorList(dossier)].filter(Boolean).join("\n");
+  // Число строк плана — из частоты в досье, а не «сколько придумает модель» (5 вместо 6 при 3/нед).
+  const perWeek = parseFrequency(dossier?.smm_frequency ?? "");
+  const requiredPosts = perWeek ? Math.min(12, Math.max(4, Math.round(perWeek * 2))) : null;
   const prompt = `${dossierContext}${webBlock ? `\n\n${webBlock}` : ""}${arg ? `Задача: ${arg}` : "Задача: контент-план публикаций для этого клиента по его досье."}
 
-Сформируй план на 2 недели. Верни ТОЛЬКО markdown-таблицу с шестью колонками строго в этом порядке: Дата | Площадка | Рубрика | Тема | Формат | CTA. Каждая строка — одна публикация; дата строго «Неделя 1, Пн» / «Неделя 2, Ср» и т. п. Не сокращай и не переименовывай колонки. Строки плана нужны для автоматической генерации полного текста каждой публикации.`;
+Сформируй план на 2 недели. Верни ТОЛЬКО markdown-таблицу с шестью колонками строго в этом порядке: Дата | Площадка | Рубрика | Тема | Формат | CTA. Каждая строка — одна публикация; дата строго «Неделя 1, Пн» / «Неделя 2, Ср» и т. п. Не сокращай и не переименовывай колонки. ${requiredPosts ? `Строк строго ${requiredPosts} — это частота из досье (${perWeek} в неделю × 2 недели). ` : ""}Строки плана нужны для автоматической генерации полного текста каждой публикации.`;
   progress("plan", "started", "Составляю календарь публикаций");
-  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 2200, temperature: 0.4 });
+  const raw = await chat("writing", smmSystem(), prompt, { maxTokens: 3200, temperature: 0.4 });
   progress("plan", "ok", "Календарь публикаций готов");
   const cleaned = markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(raw)), prompt), prompt);
   progress("editor", "started", "Проверяю стиль и факты");
@@ -54,7 +59,10 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   const checked = opts.skipPasses ? edited : await factcheckPass(edited, "SMM-контент /smm", prompt);
   progress("editor", "ok", "План проверен");
   // Финальная чистка ПОСЛЕ фактчека и редактора: их проходы возвращали обрывки «—.» и теряли пометку кейса.
-  const text = opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(checked)), prompt), prompt);
+  const text = collapseTableBlankLines(fixSiteMentions(
+    opts.skipPasses ? checked : markUnsourcedStats(stripInventedUrls(markCaseRows(cleanSmmArtifacts(checked)), prompt), prompt),
+    dossier?.site,
+  ));
   addMsg(ctx, "bot", text.slice(0, 500));
   if (opts.skipPasses) return text;
   // План — темы. Посты — сам контент для публикации: отдельный вызов на весь план.

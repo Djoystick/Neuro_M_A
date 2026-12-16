@@ -1,5 +1,6 @@
 // Форматирование вывода: Markdown от LLM → безопасный HTML для Telegram
 import { renderKeywordMapHtml, KEYWORD_MAP_CSS } from "./keyword-map.ts";
+import { balanceTableRows } from "./cleanup.ts";
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
 import { APP_VERSION, BUILD_COMMIT } from "./version.ts";
 import { renderContentPlanHtml, renderContentPlanTelegram, replaceContentPlanTableWithSummary } from "./content-plan.ts";
@@ -175,7 +176,7 @@ export function mdToHtml(md: string, posts?: Map<number, string>): string {
     return t.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => saved[Number(i)] ?? "");
   };
 
-  const lines = md.split("\n");
+  const lines = balanceTableRows(md).split("\n");
   const out: string[] = [];
   let inList = false;
   let tableBuf: string[][] = [];

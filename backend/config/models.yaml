@@ -29,6 +29,12 @@ slots:
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: deepseek-v4.1-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      max_prompt_chars: 8000
+      priority: 5
   research:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -46,6 +52,12 @@ slots:
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: deepseek-v4.1-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      max_prompt_chars: 8000
+      priority: 5
   editing:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -63,6 +75,12 @@ slots:
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: deepseek-v4.1-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      max_prompt_chars: 8000
+      priority: 5
   reporting:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -80,6 +98,12 @@ slots:
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: deepseek-v4.1-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      max_prompt_chars: 8000
+      priority: 5
   orchestration:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -97,3 +121,9 @@ slots:
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       priority: 4
+    - model: deepseek-v4.1-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      max_prompt_chars: 8000
+      priority: 5

@@ -9,7 +9,7 @@ import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
 import { loadSkill } from "../skills.ts";
 import { enforceMarkers } from "../repair.ts";
-import { cleanDangling, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
+import { cleanDangling, collapseTableBlankLines, fixSiteMentions, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import type { WidgetData } from "../widget.ts";
 import type { CommandResult } from "../router.ts";
 
@@ -109,7 +109,7 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
   });
   const originalInput = input.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trim();
   const clean = (s: string) => ensureClusterTableSeparator(s.replace(/<br[^>]*>/gi, "; ").split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
-  raw = clean(raw);
+  raw = fixSiteMentions(collapseTableBlankLines(clean(raw)), dossier?.site);
   let missing = findMissingKeys(originalInput, raw);
   let defects = findClusterDefects(raw, `${originalInput}\n${clientContext}`);
   if (missing.length || defects.length) {

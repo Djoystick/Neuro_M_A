@@ -1,4 +1,5 @@
 // Контент-план — отдельный тип результата, а не универсальная markdown-таблица.
+import { balanceTableRows } from "./cleanup.ts";
 // Одна модель даёт три представления: сводку в Telegram, календарь в HTML и plain-text fallback.
 
 export interface ContentPlanItem {
@@ -115,7 +116,7 @@ export function formatContentPlanItems(items: ContentPlanItem[], heading: boolea
 
 function tableRowsFromMarkdown(md: string): string[][] {
   const rows: string[][] = [];
-  for (const line of md.split("\n")) {
+  for (const line of balanceTableRows(md).split("\n")) {
     const inner = line.match(/^\s*\|(.+)\|\s*$/)?.[1];
     if (!inner || /^[\s:|-]+$/.test(inner)) continue;
     rows.push(inner.split("|").map((c) => c.trim()));
