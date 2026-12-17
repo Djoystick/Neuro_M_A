@@ -93,41 +93,43 @@ export async function pingEntry(entry: ModelEntry): Promise<boolean> {
 export const entryKey = (e: ModelEntry) => `${e.base_url}|${e.model}`;
 
 /**
- * Рейтинг-опрос: параллельно пингуем все модели слота. Пинг — ПОДСКАЗКА,
- * а не ворота: возвращаем ВСЕ модели — сначала живые по рейтингу качества,
- * затем не ответившие на пинг (тоже по рейтингу) как резерв для ретрая
- * в chat(). Раньше «пинг-мёртвые» отрезались полностью, и падение единственной
- * «живой» модели на реальном вызове давало ложный «LLM недоступен».
- * Кэш 20с на слот, ключ живости — канал+модель (не только имя).
+ * Порядок моделей слота. Пинг живости — ПОДСКАЗКА, а не ворота, и теперь он не блокирует вызов:
+ * опрос идёт в фоне, а задача сразу получает порядок по качеству и известным паузам.
+ * Почему: /models у NEXUS отвечает 10–15 с, и ожидание опроса добавляло эти секунды
+ * к каждому первому вызову слота. Ошибку живой модели всё равно поймает chat() и переключит
+ * на следующую — рейтинг-опрос нужен только чтобы заранее поднять живые выше мёртвых.
  */
 export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   const cfg = loadModels();
   const list = sortedEntries(cfg, slot);
   if (list.length === 0) return [];
-  // Один канал в слоте: пинговать нечего, порядок известен из конфига.
-  // Раньше каждый вызов модели стоил ещё 5 health-запросов — это упирало ключ в лимит
-  // («Все каналы под лимитом») и давало таймауты на ровном месте.
-  // Один канал: пинг не нужен, но порядок обязан учитывать паузы моделей (429/403/серия таймаутов).
-  if (new Set(list.map((e) => e.base_url)).size === 1) {
-    return orderByHealth(list, entryKey, (e) => e.priority);
-  }
-
-  const byRating = (a: ModelEntry, b: ModelEntry) => a.priority - b.priority;
-  const cached = probeCache.get(slot);
-  if (cached && Date.now() - cached.at < PROBE_TTL_MS && cached.alive.size > 0) {
-    const aliveFirst = list.filter((e) => cached.alive.has(entryKey(e))).sort(byRating);
-    const rest = list.filter((e) => !cached.alive.has(entryKey(e))).sort(byRating);
-    const prio = (e: ModelEntry) => e.priority;
-    return [...orderByHealth(aliveFirst, entryKey, prio), ...orderByHealth(rest, entryKey, prio)];
-  }
-
-  const results = await Promise.all(list.map(async (e) => ({ e, alive: await pingEntry(e) })));
-  const alive = new Set(results.filter((r) => r.alive).map((r) => entryKey(r.e)));
-  probeCache.set(slot, { at: Date.now(), alive });
-
-  const aliveFirst = list.filter((e) => alive.has(entryKey(e))).sort(byRating);
-  const rest = list.filter((e) => !alive.has(entryKey(e))).sort(byRating);
-  // Внутри обеих групп модели на паузе уходят в конец: их пробуем, только когда живые исчерпаны.
   const prio = (e: ModelEntry) => e.priority;
+  // Один канал: пинговать нечего — порядок по качеству с учётом пауз.
+  if (new Set(list.map((e) => e.base_url)).size === 1) {
+    return orderByHealth(list, entryKey, prio);
+  }
+
+  const cached = probeCache.get(slot);
+  if (!cached || Date.now() - cached.at > PROBE_TTL_MS) void refreshProbe(slot, list);
+  const aliveKnown = cached && Date.now() - cached.at < PROBE_TTL_MS ? cached.alive : null;
+  if (!aliveKnown || aliveKnown.size === 0) return orderByHealth(list, entryKey, prio);
+
+  const aliveFirst = list.filter((e) => aliveKnown.has(entryKey(e))).sort((a, b) => a.priority - b.priority);
+  const rest = list.filter((e) => !aliveKnown.has(entryKey(e))).sort((a, b) => a.priority - b.priority);
+  // Внутри обеих групп модели на паузе уходят в конец: их пробуем, только когда живые исчерпаны.
   return [...orderByHealth(aliveFirst, entryKey, prio), ...orderByHealth(rest, entryKey, prio)];
+}
+
+const refreshing = new Set<string>();
+
+/** Фоновый опрос живости: не задерживает задачу, ошибки глотает. */
+function refreshProbe(slot: string, list: ModelEntry[]): void {
+  if (refreshing.has(slot)) return;
+  refreshing.add(slot);
+  void Promise.all(list.map(async (e) => ({ key: entryKey(e), alive: await pingEntry(e) })))
+    .then((results) => {
+      probeCache.set(slot, { at: Date.now(), alive: new Set(results.filter((r) => r.alive).map((r) => r.key)) });
+    })
+    .catch(() => undefined)
+    .finally(() => refreshing.delete(slot));
 }
