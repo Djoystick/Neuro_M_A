@@ -1,7 +1,7 @@
 // Копирайтер (/write) — первый платный сотрудник каталога staff.ts, а не отдельный Telegram-бот.
 // Пишет ГОТОВЫЙ текст по ТЗ Брифёра (в цепочке /goal) или по задаче и досье (самостоятельно).
 // Факты — только из досье и материалов цепочки; проходы качества — как у /brief и /smm.
-import { chat } from "../llm.ts";
+import { chatRetry } from "../text/retry.ts";
 import { addMsg, getThread, type ThreadContext } from "../context.ts";
 import { getClientContext, resolveActiveClient } from "../clients.ts";
 import { gatherWebContext, dossierUrls } from "../research.ts";
@@ -47,13 +47,15 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   const factSource = thread.map((m) => m.text).join("\n");
   const facts = [...new Set(factSource.match(/\+7 \(\d{3}\) [\d-]+|от 2 500 ₽|от 30 мин|гаранти\w* от 14 дней/gi) ?? [])];
   const prompt = facts.length ? `${prompt0}\n\nПОДТВЕРЖДЁННЫЕ ФАКТЫ ИЗ ИСТОРИИ ТЕМЫ (используй дословно в тексте, НЕ помечай [подтвердить у клиента]):\n${facts.join("\n")}` : prompt0;
-  const raw0 = await chat("writing", writeSystem(), prompt, { maxTokens: 4000, temperature: 0.6 });
+  // 4000 токенов одной генерации — это 130+ с, шлюз обрывает на ~120 с (HTTP 524).
+  // Первый вызов укладывается в 2800, недостающие блоки дописывает второй (ниже).
+  const raw0 = await chatRetry("writing", writeSystem(), prompt, { maxTokens: 2800, temperature: 0.6 });
   let raw = unwrapModelJson(raw0.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   // 0.21: текст может обрезаться на бюджете — одна догенерация с хвостом как контекстом.
   if (!opts.skipPasses && countWords(raw) < 900) {
     try {
       const tail = raw.slice(-900);
-      const more = await chat(
+      const more = await chatRetry(
         "writing",
         writeSystem(),
         `${prompt}\n\nТЕКСТ УЖЕ НАЧАТ (продолжи с места обрыва, начало не повторяй, сохраняй заголовки и тон). Доведи объём до 1200–1500 слов: добавь недостающие блоки — цена, этапы работы, FAQ из 4–6 вопросов, финальный CTA. Не повторяй написанное. Хвост текста:\n…${tail}`,

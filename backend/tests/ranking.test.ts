@@ -2,7 +2,7 @@
 // когда два прогона согласны по верхушке слота.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyRanking, canAutoApply, modelKey, providerRank, topKeys, type Ranking } from "../src/models/ranking.ts";
+import { applyRanking, canAutoApply, modelKey, providerRank, rankModels, topKeys, type Ranking } from "../src/models/ranking.ts";
 import type { ModelEntry } from "../src/types.ts";
 
 const entry = (model: string, base: string, prio: number): ModelEntry => ({ model, base_url: base, priority: prio });
@@ -38,4 +38,37 @@ test("автоприменение: расходятся — отказ, сог�
 
 test("верхушка сравнивается только по первым двум", () => {
   assert.deepEqual(topKeys({ writing: ["a", "b", "c"] }, 2), { writing: ["a", "b"] });
+});
+
+// Полоса качества: разница меньше 5 баллов — шум прогона, решает скорость.
+test("внутри полосы ±5 быстрая модель выше медленной", () => {
+  const out = rankModels([
+    { key: "slow@iishko", score: 91, seconds: 190, model: "deepseek-v4.1-flash-1017", priority: 1 },
+    { key: "fast@iishko", score: 87, seconds: 60, model: "deepseek-v4-flash", priority: 2 },
+  ]);
+  assert.deepEqual(out, ["fast@iishko", "slow@iishko"]);
+});
+
+test("вне полосы балл главнее скорости", () => {
+  const out = rankModels([
+    { key: "fast@nexus", score: 62, seconds: 20, model: "qwen3.8", priority: 1 },
+    { key: "slow@iishko", score: 90, seconds: 180, model: "deepseek-v4.1-flash-1017", priority: 2 },
+  ]);
+  assert.deepEqual(out, ["slow@iishko", "fast@nexus"]);
+});
+
+test("внутри полосы провайдер главнее скорости: DeepSeek раньше GPT", () => {
+  const out = rankModels([
+    { key: "gpt@nexus", score: 90, seconds: 20, model: "gpt-6.2-astra", priority: 1 },
+    { key: "ds@iishko", score: 88, seconds: 150, model: "deepseek-v4.1-flash", priority: 2 },
+  ]);
+  assert.deepEqual(out, ["ds@iishko", "gpt@nexus"]);
+});
+
+test("модель без прогона уходит в конец, но остаётся в пуле", () => {
+  const out = rankModels([
+    { key: "new@nexus", score: -1, seconds: 0, model: "deepseek-v4.1-flash-1017", priority: 1 },
+    { key: "known@iishko", score: 70, seconds: 90, model: "qwen3.8", priority: 5 },
+  ]);
+  assert.deepEqual(out, ["known@iishko", "new@nexus"]);
 });

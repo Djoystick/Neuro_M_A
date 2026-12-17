@@ -4,7 +4,7 @@
 // Без --auto применяет вручную; с --auto требует, чтобы два последних прогона согласились.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { loadModels, sortedEntries } from "../models/resolver.ts";
-import { applyRanking, canAutoApply, loadRanking, modelKey, providerRank, saveRanking, topKeys, type Ranking } from "../models/ranking.ts";
+import { applyRanking, canAutoApply, loadRanking, modelKey, rankModels, saveRanking, topKeys, type Ranking } from "../models/ranking.ts";
 import type { ModelEntry } from "../types.ts";
 
 interface RunFile {
@@ -31,19 +31,27 @@ function runFiles(): string[] {
     .sort((a, b) => statSync(a).mtimeMs - statSync(b).mtimeMs);
 }
 
-/** Порядок слотов из прогона: балл → провайдер → приоритет в реестре. */
+/**
+ * Порядок слотов из прогона качества. Внутри полосы ±5 баллов решает скорость
+ * (SPEED_BAND), поэтому медленная модель не выигрывает за счёт шума прогона.
+ */
 function orderFromRun(run: RunFile): Record<string, string[]> {
-  const byModel = new Map(run.summary.map((s) => [s.model, s.score]));
+  const byModel = new Map(run.summary.map((s) => [s.model, { score: s.score, seconds: s.avgSeconds }]));
   const cfg = loadModels();
   const order: Record<string, string[]> = {};
   for (const slot of Object.keys(cfg.slots)) {
     const entries: ModelEntry[] = sortedEntries(cfg, slot);
-    const keys = entries
-      .map((e) => ({ key: modelKey(e.model, e.base_url), score: byModel.get(modelKey(e.model, e.base_url)) ?? -1, provider: providerRank(e.model), prio: e.priority }))
-      // В прогоне не участвовала — в конец слота, но не выпадает из пула.
-      .sort((a, b) => b.score - a.score || a.provider - b.provider || a.prio - b.prio)
-      .map((x) => x.key);
-    order[slot] = [...new Set(keys)];
+    const rows = entries.map((e) => {
+      const hit = byModel.get(modelKey(e.model, e.base_url));
+      return {
+        key: modelKey(e.model, e.base_url),
+        score: hit?.score ?? -1,
+        seconds: hit?.seconds ?? 0,
+        model: e.model,
+        priority: e.priority,
+      };
+    });
+    order[slot] = [...new Set(rankModels(rows))];
   }
   return order;
 }

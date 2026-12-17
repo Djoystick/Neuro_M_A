@@ -36,6 +36,13 @@ export function modelKey(model: string, baseUrl: string): string {
   return `${model}@${hostTag(baseUrl)}`;
 }
 
+/**
+ * Ширина «полосы качества»: если модель отстаёт от лучшей меньше чем на столько баллов,
+ * разница считается шумом прогона, и внутри полосы решает скорость, а не балл.
+ * Для пользователя 87 и 90 неразличимы, а 60 с против 190 — различимы.
+ */
+export const SPEED_BAND = 5;
+
 /** Порядок провайдеров: DeepSeek первым, затем GPT, затем всё остальное. */
 export function providerRank(model: string): number {
   const m = model.toLowerCase();
@@ -61,6 +68,38 @@ export function applyRanking(
   const known = list.filter((e) => idx.has(keyOf(e))).sort((a, b) => (idx.get(keyOf(a)) ?? 0) - (idx.get(keyOf(b)) ?? 0));
   const misc = list.filter((e) => !idx.has(keyOf(e))).sort((a, b) => prioOf(a) - prioOf(b));
   return [...known, ...misc];
+}
+
+export interface RankInput {
+  key: string;
+  /** Балл прогона; -1 — модель в прогоне не участвовала. */
+  score: number;
+  /** Среднее время ответа, с; 0 — неизвестно. */
+  seconds: number;
+  model: string;
+  /** Статический приоритет из реестра. */
+  priority: number;
+}
+
+/**
+ * Порядок внутри слота: полоса качества → провайдер → скорость → балл → приоритет.
+ * Вне полосы балл главный; внутри полосы — провайдер (DeepSeek → GPT), затем скорость.
+ * Модель, не участвовавшая в прогоне, уходит в конец, но из пула не выпадает.
+ */
+export function rankModels(rows: RankInput[], band = SPEED_BAND): string[] {
+  const best = Math.max(...rows.map((r) => r.score), 0);
+  const bucket = (r: RankInput) => (r.score < 0 ? 2 : best - r.score < band ? 0 : 1);
+  return [...rows]
+    .sort(
+      (a, b) =>
+        bucket(a) - bucket(b) ||
+        (bucket(a) === 1 ? b.score - a.score : 0) ||
+        providerRank(a.model) - providerRank(b.model) ||
+        (a.seconds || 9999) - (b.seconds || 9999) ||
+        b.score - a.score ||
+        a.priority - b.priority,
+    )
+    .map((r) => r.key);
 }
 
 export interface RunSummaryRow {
