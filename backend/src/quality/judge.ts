@@ -22,10 +22,12 @@ const RUBRIC = `Ты — редактор-арбитр. Оцени ТОЛЬКО 
 Пиши issues по-русски, максимум 3 пункта. Если текст хороший — "issues": [].`;
 
 /** Оценка языка. Возвращает null, если судья не ответил — балл тогда считается из 80. */
-export async function judgeLanguage(text: string, opts: { maxChars?: number } = {}): Promise<JudgeResult | null> {
+export async function judgeLanguage(text: string, opts: { maxChars?: number; excludeModel?: string } = {}): Promise<JudgeResult | null> {
   const body = text.slice(0, opts.maxChars ?? 6000);
   const prev = process.env.LLM_FORCE_MODEL;
-  process.env.LLM_FORCE_MODEL = JUDGE_MODEL;
+  // Самооценка исключена: если оцениваемая модель и есть судья, арбитром становится любой другой канал.
+  const selfJudge = opts.excludeModel && opts.excludeModel.split("@")[0] === JUDGE_MODEL;
+  if (!selfJudge) process.env.LLM_FORCE_MODEL = JUDGE_MODEL;
   const ask = async (): Promise<JudgeResult | null> => {
     try {
       const raw = await chat("orchestration", RUBRIC, `Текст для оценки:\n\n${body}`, { maxTokens: 300, temperature: 0 });

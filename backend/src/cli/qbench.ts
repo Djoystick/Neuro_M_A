@@ -83,7 +83,7 @@ for (const model of candidates) {
     let judge: number | null = null;
     let issues: string[] = [];
     if (!error && text.length > 200) {
-      const j = await judgeLanguage(text);
+      const j = await judgeLanguage(text, { excludeModel: model });
       judge = j?.score ?? null;
       issues = j?.issues ?? [];
     }
