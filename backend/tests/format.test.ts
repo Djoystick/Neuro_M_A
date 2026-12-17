@@ -64,6 +64,15 @@ test("html report: обложка с реальными цифрами, бары
   assert.ok(!html.includes("<img") && !html.includes("cdn.") && !html.includes("fonts.googleapis"), "файл офлайн");
 });
 
+test("html report: два вида — приборный EVA и простой, переключатель в шапке", () => {
+  const html = buildReport({ title: "Отчёт", plan: ["SEO-аналитик"], sections: [{ label: "Итог", markdown: "Текст" }] });
+  assert.ok(html.includes('id="view-btn"'), "кнопка переключения вида");
+  assert.ok(html.includes('id="theme-btn"'), "переключатель Original/Mono");
+  assert.ok(html.includes('[data-view="simple"]'), "простой вид описан в CSS");
+  assert.ok(html.includes("report-view"), "выбор вида запоминается");
+  assert.ok(html.includes('class="topbar"') && html.includes('class="plate"'), "приборная оболочка по умолчанию");
+});
+
 const CONTENT_PLAN = [
   "### Контент-план на 2 недели",
   "| Дата | Площадка | Рубрика | Тема | Формат | CTA |",

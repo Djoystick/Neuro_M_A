@@ -302,7 +302,7 @@ export function buildReport(opts: {
 <title>${escHtml(opts.title)}</title>
 <style>${KEYWORD_MAP_CSS}${REPORT_CSS}</style></head><body>
 <div class="read-progress" id="read-progress"></div>
-<div class="topbar"><div class="topbar__inner"><div class="brand"><span class="brand__mark"></span><span class="brand__text">Neuro M_A<span class="brand__dim">/ отчёт</span></span></div><div class="tools"><button class="btn" id="theme-btn" type="button">Mono</button><button class="btn btn--primary" id="print-btn" type="button">PDF</button></div></div></div>
+<div class="topbar"><div class="topbar__inner"><div class="brand"><span class="brand__mark"></span><span class="brand__text">Neuro M_A<span class="brand__dim">/ отчёт</span></span></div><div class="tools"><button class="btn" id="view-btn" type="button">Простой</button><button class="btn" id="theme-btn" type="button">Mono</button><button class="btn btn--primary" id="print-btn" type="button">PDF</button></div></div></div>
 <main class="wrap">
 <header class="hero">
 <span class="eyebrow">Отчёт команды · ${RU_DATE()}</span>
