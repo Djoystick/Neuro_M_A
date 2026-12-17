@@ -1,4 +1,5 @@
 // Форматирование вывода: Markdown от LLM → безопасный HTML для Telegram
+import { REPORT_CSS, REPORT_JS, reportBars, reportChain, reportGlance } from "./report-shell.ts";
 import { renderKeywordMapHtml, KEYWORD_MAP_CSS } from "./keyword-map.ts";
 import { balanceTableRows } from "./cleanup.ts";
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
@@ -233,25 +234,6 @@ export function mdToHtml(md: string, posts?: Map<number, string>): string {
   return out.join("\n");
 }
 
-/** Простейный SVG-график: горизонтальные бары по категориям. */
-export function svgBars(stats: { label: string; value: number }[]): string {
-  const max = Math.max(1, ...stats.map((s) => s.value));
-  const rowH = 34;
-  const h = stats.length * rowH + 10;
-  const rows = stats
-    .map((s, i) => {
-      const w = Math.round((s.value / max) * 220);
-      const y = i * rowH + 20;
-      return `<text x="0" y="${y + 4}" fill="#94a3b8" font-size="13">${s.label.replace(/&/g, "&amp;").replace(/</g, "&lt;")}</text>
-<rect x="150" y="${y - 11}" width="${w}" height="18" rx="9" fill="url(#g)"/>
-<text x="${150 + w + 8}" y="${y + 4}" fill="#e2e8f0" font-size="13">${s.value}</text>`;
-    })
-    .join("\n");
-  return `<svg width="100%" viewBox="0 0 460 ${h}" xmlns="http://www.w3.org/2000/svg">
-<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="0">
-<stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/>
-</linearGradient></defs>${rows}</svg>`;
-}
 
 export interface ReportSection {
   label: string;
@@ -275,7 +257,14 @@ export function stripSelfIntro(text: string): string {
   return rest.split(/\s+/).filter(Boolean).length >= 3 ? rest : text;
 }
 
-/** Однофайльный HTML-отчёт: бренд, план-чипы, секции, графики. Без внешних ресурсов. */
+const RU_DATE = (d = new Date()): string =>
+  d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
+
+/**
+ * Однофайльный HTML-отчёт: обложка с реальными цифрами, цепочка шагов, sticky-навигация,
+ * редакционные карточки, анимированные бары, чек-листы с прогрессом и печать в PDF.
+ * Внешних ресурсов нет: системные шрифты, CSS-графики, ~4 КБ скриптов.
+ */
 export function buildReport(opts: {
   title: string;
   subtitle?: string;
@@ -284,50 +273,46 @@ export function buildReport(opts: {
   stats?: { label: string; value: number }[];
   footer?: string;
 }): string {
-  const chips = (opts.plan ?? []).map((p) => `<span class="chip">${escHtml(p)}</span>`).join("<span class='arr'>→</span>");
-  const tocHtml = opts.sections.length > 1 || opts.stats?.length
-    ? `<nav class="toc">${opts.stats?.length ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
-    : "";
+  const steps = opts.plan ?? [];
   const sectionsHtml = opts.sections
-    .map((s, i) => `<section class="card" id="sec-${i}"><h2>${escHtml(s.label)}</h2><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
+    .map((s, i) => `<section class="card" id="sec-${i}" data-n="${String(i + 1).padStart(2, "0")}"><h2>${escHtml(s.label)}</h2><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
     .join("\n");
-  const statsHtml = opts.stats?.length
-    ? `<section class="card" id="stats"><h2>Распределение</h2>${svgBars(opts.stats)}</section>`
+  const statsTotal = opts.stats?.reduce((sum, s) => sum + Math.max(0, s.value), 0) ?? 0;
+  const statsHtml = opts.stats?.length && statsTotal > 0
+    ? `<section class="card" id="stats"><h2>Распределение</h2>${reportBars(opts.stats)}</section>`
     : "";
+  const posts = (sectionsHtml.match(/class="post-card"/g) ?? []).length;
+  const glance = reportGlance([
+    { value: opts.sections.length, label: opts.sections.length === 1 ? "раздел" : "разделов" },
+    { value: posts, label: "публикаций в плане" },
+    { value: statsTotal, label: "ключевых запросов" },
+    { value: steps.length, label: "шагов цепочки" },
+  ]);
+  const tocHtml = opts.sections.length > 1 || statsTotal > 0
+    ? `<nav class="toc">${statsTotal > 0 ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
+    : "";
+  const footer = (opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;");
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(opts.title)}</title>
-<style>
-:root{color-scheme:light;--paper:#f4f1ea;--card:#fffdf8;--ink:#201d1a;--muted:#6f675e;--line:#ddd5c7;--accent:#b45309}
-*{box-sizing:border-box}
-body{margin:0 auto;padding:36px 20px 56px;max-width:1120px;background:var(--paper);color:var(--ink);font:16px/1.6 -apple-system,'Segoe UI',Roboto,sans-serif}
-header{border-top:6px solid var(--ink);padding:26px 0 20px}
-.eyebrow{font-size:12px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--muted)}
-h1{margin:8px 0;font-size:34px;line-height:1.12;letter-spacing:-.02em}.sub{color:var(--muted);max-width:760px}
-.flow{margin:16px 0 0;display:flex;flex-wrap:wrap;gap:6px}.chip{border:1px solid var(--line);background:var(--card);padding:4px 12px;border-radius:999px;font-size:13px}.arr{color:var(--muted)}
-.toc{display:flex;flex-wrap:wrap;gap:8px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:12px 0;margin-bottom:18px}.toc a{color:var(--ink);text-decoration:none;font-size:14px;border:1px solid var(--line);background:var(--card);border-radius:999px;padding:5px 12px}
-section.card{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:26px;margin:18px 0;box-shadow:0 10px 28px rgba(60,45,25,.06)}
-h2{margin:0 0 16px;font-size:23px;line-height:1.25}h3{margin:22px 0 10px;font-size:18px}h4{margin:14px 0 6px;font-size:16px}p{margin:9px 0}ul{margin:9px 0;padding-left:22px}li{margin:5px 0}a{color:#9a3412}code{background:#f0eadf;padding:2px 6px;border-radius:6px;font-size:13px}pre{overflow-x:auto;background:#201d1a;color:#f5efe4;border-radius:12px;padding:16px}pre code{background:none;color:inherit}blockquote{margin:14px 0;padding:12px 16px;border-left:4px solid var(--accent);background:#faf3e3}hr{border:0;border-top:1px solid var(--line);margin:22px 0}
-table{border-collapse:collapse;width:100%;margin:14px 0;font-size:14px}th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}th{background:#f0eadf}tr:nth-child(even) td{background:#fbf8f1}.confirm{background:#fef3c7;color:#92400e;border:1px solid #f59e0b;padding:1px 8px;border-radius:999px;font-size:12.5px;font-weight:650;white-space:nowrap}
-${KEYWORD_MAP_CSS}.content-calendar{display:grid;gap:28px;margin:18px 0}.content-week>h3{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-size:20px}.content-week>h3 span{color:var(--muted);font-size:13px;font-weight:500}.post-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.post-card{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:16px;padding:18px;background:#fff}.post-top{display:flex;justify-content:space-between;align-items:center;gap:12px}.post-day{font-weight:800;font-size:18px}.platform-badge{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;background:#f0eadf;color:#57534e}.post-card[data-platform="telegram"] .platform-badge{background:#e0f2fe;color:#0369a1}.post-card[data-platform="vk"] .platform-badge{background:#dbeafe;color:#1d4ed8}.post-rubric{margin:14px 0 4px;color:var(--muted);font-size:12px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}.post-topic{margin:0;font-size:18px;line-height:1.35}.post-warning{margin:12px 0 0;background:#fffbeb;border:1px solid #fcd34d;color:#92400e;border-radius:10px;padding:9px 11px;font-size:13.5px}.post-meta{display:flex;flex-wrap:wrap;gap:8px 16px;border-top:1px solid var(--line);margin-top:auto;padding-top:14px;color:var(--muted);font-size:13.5px}.post-cta{color:var(--ink);font-weight:600}
-.check-item{display:flex;gap:9px;align-items:flex-start;list-style:none;margin-left:-22px}.check-item input{margin-top:5px;width:16px;height:16px;accent-color:var(--accent)}.check-item.done{opacity:.55;text-decoration:line-through}footer{margin:30px 0 0;color:var(--muted);font-size:12.5px;text-align:center}
-.post-body{border:1px dashed var(--line);border-radius:12px;padding:12px 14px;margin:12px 0;background:#fffdf8;font-size:15px;line-height:1.55}.post-body p{margin:0 0 10px}.post-body p:last-child{margin-bottom:0}.copy-btn{align-self:flex-start;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:999px;padding:6px 14px;font-size:13px;font-weight:600;cursor:pointer}.copy-btn:hover{border-color:var(--accent);color:var(--accent)}.copy-btn.copied{border-color:var(--success,#15803d);color:var(--success,#15803d)}.post-missing{margin:12px 0;padding:10px 12px;border-radius:10px;background:#fef3c7;color:#92400e;font-size:13.5px}
-@media(max-width:760px){body{padding:22px 14px 42px}h1{font-size:28px}section.card{padding:20px 16px}.post-grid{grid-template-columns:1fr}table{display:block;overflow-x:auto}}@media print{body{background:#fff;max-width:none;padding:0}.toc{display:none}section.card,.post-card{box-shadow:none;break-inside:avoid}header{border-top-color:#000}}
-</style></head><body>
-<header class="report-head"><div class="eyebrow">Neuro_M_A · отчёт команды</div><h1>${escHtml(opts.title)}</h1>
-${opts.subtitle ? `<div class="sub">${escHtml(opts.subtitle)}</div>` : ""}
-${chips ? `<div class="flow">${chips}</div>` : ""}</header>
+<style>${REPORT_CSS}${KEYWORD_MAP_CSS}</style></head><body>
+<div class="read-progress" id="read-progress"></div>
+<header class="cover">
+<div class="cover-top"><span class="eyebrow">Neuro_M_A · отчёт команды</span><button class="print-btn" id="print-btn" type="button">Сохранить PDF</button></div>
+<h1>${escHtml(opts.title)}</h1>
+${opts.subtitle ? `<p class="sub">${escHtml(opts.subtitle)}</p>` : ""}
+<p class="meta">${RU_DATE()} · ${opts.sections.length} разделов · v${APP_VERSION}</p>
+${reportChain(steps)}
+${glance}
+</header>
 ${tocHtml}
+<main>
 ${statsHtml}
 ${sectionsHtml}
-<script>
-const key='report-check-'+document.title;
-const savedChecks=JSON.parse(localStorage.getItem(key)||'{}');
-document.querySelectorAll('section.card').forEach(card=>{card.querySelectorAll('h2,h3,h4').forEach(h=>{if(!/чек|подтвердить|проверить/i.test(h.textContent))return;let el=h.nextElementSibling;let idx=0;while(el&&!/^H[234]$/.test(el.tagName)){if(el.tagName==='UL'){el.querySelectorAll('li').forEach(li=>{li.classList.add('check-item');const cb=document.createElement('input');cb.type='checkbox';const id=h.textContent+'-'+(idx++);cb.checked=!!savedChecks[id];if(cb.checked)li.classList.add('done');cb.addEventListener('change',()=>{savedChecks[id]=cb.checked;localStorage.setItem(key,JSON.stringify(savedChecks));li.classList.toggle('done',cb.checked);});li.prepend(cb);});}el=el.nextElementSibling;}});});
-document.querySelectorAll('.copy-btn').forEach(btn=>{btn.addEventListener('click',async()=>{const el=document.getElementById(btn.dataset.copy);if(!el)return;const text=el.value;try{await navigator.clipboard.writeText(text);}catch{const ta=document.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';ta.style.top='0';document.body.appendChild(ta);ta.focus();ta.select();document.execCommand('copy');ta.remove();}const old=btn.textContent;btn.textContent='Скопировано';btn.classList.add('copied');setTimeout(()=>{btn.textContent=old;btn.classList.remove('copied');},1600);});});
-</script>
-<footer>${(opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;")}</footer>
+</main>
+<footer>${footer}</footer>
+<script>${REPORT_JS}</script>
 </body></html>`;
 }
 

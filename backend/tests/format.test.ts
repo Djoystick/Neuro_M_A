@@ -48,6 +48,22 @@ test("html report: редакционный документ, ссылки и ч
   assert.ok(mdToHtml("> цитата").includes("<blockquote>цитата</blockquote>"));
 });
 
+test("html report: обложка с реальными цифрами, бары с долей, печать, без внешних ресурсов", () => {
+  const html = buildReport({
+    title: "Отчёт",
+    plan: ["SEO-аналитик", "Брифёр"],
+    sections: [{ label: "Итог", markdown: "Текст" }],
+    stats: [{ label: "Коммерческий", value: 3 }, { label: "Информационный", value: 1 }],
+  });
+  assert.ok(html.includes('class="glance-num" data-count="4"'), "всего запросов в цифрах обложки");
+  assert.ok(html.includes('data-count="2"'), "шаги цепочки");
+  assert.ok(html.includes("75%") && html.includes("25%"), "доля категорий");
+  assert.ok(html.includes('id="print-btn"'));
+  assert.ok(html.includes("@media print"));
+  assert.ok(html.includes('class="check-progress"') === false, "чип прогресса создаёт скрипт, не шаблон");
+  assert.ok(!html.includes("<img") && !html.includes("cdn.") && !html.includes("fonts.googleapis"), "файл офлайн");
+});
+
 const CONTENT_PLAN = [
   "### Контент-план на 2 недели",
   "| Дата | Площадка | Рубрика | Тема | Формат | CTA |",
