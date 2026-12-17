@@ -10,10 +10,16 @@ providers:
     enabled: false
 
   - id: reformboss
-    name: "Reformboss — резервный (ранг «Профи», 4 ключа)"
+    name: "IISHKO (Reformboss) — основной, 4 ключа"
     base_url: https://api.reformboss.com/v1
     key_env: REFORMBOSS_KEY
     enabled: true
+
+  - id: nexus
+    name: "NEXUS AI — первый резерв (ru.nexus-ai-gateway.ru)"
+    base_url: https://ru.nexus-ai-gateway.ru/v1
+    key_env: NEXUS_KEY
+    enabled: false
 
   - id: moduleapi
     name: "ModuleAPI — кандидат №2 (дешёвый Claude, Rankings)"
