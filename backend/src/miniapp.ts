@@ -18,6 +18,8 @@ import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccount
 import { accountTokenUsage, allow, quotaStatus } from "./rate.ts";
 import { getSettings, getStoredSection, updateSettings, resetSettings, getUserSettings, updateUserSettings } from "./settings.ts";
 import { loadModels, sortedEntries } from "./models/resolver.ts";
+import { healthSnapshot } from "./models/health.ts";
+import { applyRanking, loadRanking, modelKey } from "./models/ranking.ts";
 import { slotsOverview } from "./llm.ts";
 import { recentTaskRuns, recordTaskEvent } from "./task-events.ts";
 import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
@@ -665,6 +667,22 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       }
       if (url.pathname === "/api/admin/staff" && req.method === "GET") {
         return sendJson(res, 200, { employees: staffData() });
+      }
+      // Состояние моделей для пульта качества: что на паузе, почему и до когда; рейтинг слотов.
+      if (url.pathname === "/api/admin/models" && req.method === "GET") {
+        const cfg = loadModels();
+        const ranking = loadRanking();
+        const health = healthSnapshot();
+        const byKey = new Map(health.map((h) => [h.key, h]));
+        const slots = Object.entries(cfg.slots).map(([slot, list]) => ({
+          slot,
+          order: applyRanking(sortedEntries(cfg, slot), slot, ranking, (e) => modelKey(e.model, e.base_url), (e) => e.priority).map((e) => {
+            const key = modelKey(e.model, e.base_url);
+            const h = byKey.get(e.base_url + "|" + e.model);
+            return { model: e.model, host: key.split("@")[1], priority: e.priority, blocked: h?.blocked ?? false, kind: h?.state.lastKind ?? null, until: h?.state.downUntil ?? 0, fails: h?.state.fails ?? 0 };
+          }),
+        }));
+        return sendJson(res, 200, { ranking: ranking ? { generatedAt: ranking.generatedAt, source: ranking.source } : null, slots });
       }
       if (url.pathname === "/api/admin/clients" && req.method === "GET") {
         return sendJson(res, 200, { clients: dashboardData().clients });
