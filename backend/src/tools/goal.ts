@@ -12,6 +12,7 @@ function goalLimitPerDay(): number {
   return limitOrInfinity(getSettings().limits.goal_per_day);
 }
 import { buildReport, intentStatsFromTable, stripSelfIntro } from "../format.ts";
+import { chartsFromContentPlanMarkdown } from "../charts.ts";
 import { summarizeContentPlanMarkdown } from "../content-plan.ts";
 import { getClientContext, getClientSite, resolveActiveClient } from "../clients.ts";
 import { getAccountStaff, getClientStaff, validatePlan, staffPreset, staffRole, applyPresetChain } from "../staff.ts";
@@ -324,6 +325,7 @@ ${digest}`,
     plan: planChips,
     sections: reportSections,
     stats: clusterMarkdown ? intentStatsFromTable(clusterMarkdown) : undefined,
+    charts: chartsFromContentPlanMarkdown(reportSections.map((s) => s.markdown)),
     // След цепочки в файле: видно, чьи материалы внутри и в каком порядке они собирались.
     footer: `${planChips.join(" → ")} · ${reportSections.length} разделов · полные тексты шагов выше · проверьте перед отправкой клиенту`,
   });

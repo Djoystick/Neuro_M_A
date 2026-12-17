@@ -12,6 +12,7 @@ import { factcheckPass } from "../factcheck.ts";
 import { cleanDangling, markCaseRows, markUnsourcedStats, stripInventedUrls } from "../cleanup.ts";
 import { recordTaskEvent } from "../task-events.ts";
 import { buildReport, type ReportSection } from "../format.ts";
+import { chartsFromContentPlan } from "../charts.ts";
 import { contentPlanItemsFromMarkdown, summarizeContentPlanMarkdown } from "../content-plan.ts";
 import { generatePlanPosts } from "../content-posts.ts";
 import { parseFrequency } from "./compare.ts";
@@ -100,6 +101,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
     title: smmTitle,
     subtitle: `SMM-контент · ${planPosts.length} готовых постов с текстом, календарь и подтверждения`,
     sections: splitSmmSections(text),
+    charts: chartsFromContentPlan(planItems),
   });
   const widgetData: WidgetData = {
     kind: "content-plan",

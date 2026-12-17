@@ -1,5 +1,6 @@
 // Форматирование вывода: Markdown от LLM → безопасный HTML для Telegram
 import { REPORT_CSS, REPORT_JS, reportBars, reportChain, reportGlance } from "./report-shell.ts";
+import { renderCharts, type ChartSpec } from "./charts.ts";
 import { renderKeywordMapHtml, KEYWORD_MAP_CSS } from "./keyword-map.ts";
 import { balanceTableRows } from "./cleanup.ts";
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
@@ -271,6 +272,8 @@ export function buildReport(opts: {
   plan?: string[];
   sections: ReportSection[];
   stats?: { label: string; value: number }[];
+  /** Проверенные графики: см. charts.ts (share/series/compare/gauge). */
+  charts?: ChartSpec[];
   footer?: string;
 }): string {
   const steps = opts.plan ?? [];
@@ -281,6 +284,7 @@ export function buildReport(opts: {
   const statsHtml = opts.stats?.length && statsTotal > 0
     ? `<section class="card" id="stats"><h2>Распределение</h2>${reportBars(opts.stats)}</section>`
     : "";
+  const chartsHtml = renderCharts(opts.charts);
   const posts = (sectionsHtml.match(/class="post-card"/g) ?? []).length;
   const glance = reportGlance([
     { value: opts.sections.length, label: opts.sections.length === 1 ? "раздел" : "разделов" },
@@ -288,8 +292,8 @@ export function buildReport(opts: {
     { value: statsTotal, label: "ключевых запросов" },
     { value: steps.length, label: "шагов цепочки" },
   ]);
-  const tocHtml = opts.sections.length > 1 || statsTotal > 0
-    ? `<nav class="toc">${statsTotal > 0 ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
+  const tocHtml = opts.sections.length > 1 || statsTotal > 0 || chartsHtml
+    ? `<nav class="toc">${chartsHtml ? '<a href="#charts">Графики</a>' : ""}${statsTotal > 0 ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
     : "";
   const footer = (opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;");
   return `<!doctype html>
@@ -308,6 +312,7 @@ ${glance}
 </header>
 ${tocHtml}
 <main>
+${chartsHtml}
 ${statsHtml}
 ${sectionsHtml}
 </main>

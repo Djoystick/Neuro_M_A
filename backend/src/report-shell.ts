@@ -64,6 +64,24 @@ tr:nth-child(even) td{background:#fbf8f1}
 .check-item.done{opacity:.55;text-decoration:line-through}
 .reveal{opacity:0;transform:translateY(10px);transition:opacity .45s ease,transform .55s cubic-bezier(.2,.8,.2,1)}
 .reveal.in{opacity:1;transform:none}
+
+.chart{margin:20px 0}.chart:last-child{margin-bottom:4px}
+.chart figcaption{margin:0 0 10px;font-size:14px}
+.chart figcaption b{font-weight:700}
+.chart figcaption span{display:block;margin-top:2px;font-size:12px;color:var(--muted)}
+.chart svg{display:block;width:100%;height:auto}
+.chart-col{transform-box:fill-box;transform-origin:50% 100%;animation:colGrow .7s cubic-bezier(.2,.8,.2,1) both;animation-delay:calc(var(--i) * 55ms)}
+@keyframes colGrow{from{transform:scaleY(0)}to{transform:scaleY(1)}}
+.chart-axis{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;fill:var(--muted)}
+.chart-val{font:600 11px ui-monospace,SFMono-Regular,Menlo,monospace;fill:var(--ink)}
+.chart-gauge-val{font:600 18px Georgia,'Times New Roman',serif;fill:var(--ink)}
+.cmp-row{display:grid;grid-template-columns:minmax(96px,1fr) 1fr 76px;gap:10px;align-items:center;margin:8px 0}
+.cmp-label{font-size:13.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmp-track{display:block;height:12px;border-radius:999px;background:#efe7d8;overflow:hidden}
+.cmp-fill{display:block;height:100%;width:var(--w);border-radius:999px;background:var(--ink);opacity:.82}
+.cmp-val{font:600 13px/1 ui-monospace,SFMono-Regular,Menlo,monospace;text-align:right;font-variant-numeric:tabular-nums}
+.gauge-wrap{display:flex;justify-content:flex-start}
+
 /* Контент-план: календарь по неделям, карточки публикаций */
 .content-calendar{display:grid;gap:30px;margin:18px 0}
 .content-week>h3{display:flex;align-items:baseline;gap:10px;margin:0 0 14px;font-size:20px}
@@ -105,6 +123,7 @@ footer{margin:34px 0 0;color:var(--muted);font-size:12.5px;text-align:center}
  .card{box-shadow:none;break-inside:avoid;margin:10px 0;padding:16px}
  .reveal{opacity:1!important;transform:none!important}
  .bar-fill{animation:none;transform:none}
+ .chart-col{animation:none;transform:none}
  a{color:inherit}
 }
 `;

@@ -4,6 +4,7 @@
 import { resolveActiveClient } from "../clients.ts";
 import { fetchVkWall, parseVkTarget, type VkWallPost } from "../vk.ts";
 import { buildReport } from "../format.ts";
+import type { ChartSpec } from "../charts.ts";
 import type { ThreadContext } from "../context.ts";
 import type { CommandResult } from "../router.ts";
 import type { WidgetData } from "../widget.ts";
@@ -175,10 +176,17 @@ export async function runCompare(ctx: ThreadContext, _arg = ""): Promise<Command
   sections.push({ label: "Опорная база (вы)", markdown: [`- Частота постов в досье: ${ownFreq ?? "не указана"}`, `- Сайт: ${dossier.site || "не указан"}${ownSite?.title ? ` — «${ownSite.title.slice(0, 60)}», цены: ${ownSite.hasPrices ? "есть" : "нет"}` : ""}`].join("\n") });
   if (takeaways.length) sections.push({ label: "Что забрать", markdown: takeaways.map((t) => "- " + t).join("\n") });
 
+  // Графики — только по тем конкурентам, у кого реально получена стена ВК.
+  const vkRows = rows.filter((r) => r.vk?.count);
+  const chartSpecs: ChartSpec[] = vkRows.length >= 2 ? [
+    { kind: "compare", title: "Частота публикаций", metric: "постов в неделю", items: vkRows.map((r) => ({ label: r.ref.name, value: r.vk!.perWeek })) },
+    { kind: "compare", title: "Посты с призывом", metric: "CTA в постах", unit: "%", items: vkRows.map((r) => ({ label: r.ref.name, value: r.vk!.ctaShare })) },
+  ] : [];
   const report = buildReport({
     title: `Сравнение с конкурентами: ${dossier.name}`,
     subtitle: "SMM и аналитика · Neuro_M_A — факты собраны сейчас, выводы проверьте перед отправкой клиенту",
     sections,
+    charts: chartSpecs,
   });
   const widgetData: WidgetData = {
     title: `Конкуренты: ${dossier.name}`.slice(0, 80),
