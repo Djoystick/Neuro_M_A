@@ -1,19 +1,18 @@
-# Реестр моделей: слот -> рейтинг качества. Механизм (resolver.probeRanked):
-# при задании параллельный пинг всех моделей слота (1 токен, 4с), задача уходит
-# первой ДОСТУПНОЙ в порядке рейтинга; при ошибке — ретрай по списку.
-#
-# Ярусы (с 2026-12-03):
-#   1-4: positionapi.top — ОСНОВНОЙ ключ (200M токенов), топ по A/B-бенчу 03.12
-#   5-6: reformboss — РЕЗЕРВНЫЙ канал (ранг «Профи»), механика прежняя
-#
-# A/B на задаче SEO-разбора (12 моделей, все живые 6–12с):
-#   лучшие: claude-sonnet-5, gpt-6-astra, gpt-5.6-sol, deepseek-v4-pro
-#   крепкие резервы: gpt-5.5, gemini-3.8-flash, grok-4.70, gpt-5.6-luna
-#
+# Реестр моделей: слот -> порядок качества (priority 1 = первая).
+# Резолвер (src/models/resolver.ts) пингует канал, задачу отдаёт первой ДОСТУПНОЙ по порядку,
+# при ошибке — следующей. Порядок ниже задан замерами 17.12.2026 (реальный чат-вызов):
+#   iishko deepseek-v4.1-flash-1017 (thinking disabled) — 3 с
+#   iishko qwen3.8-omni-flash                          — 3 с
+#   nexus  deepseek-v4.1-flash-1017 (thinking disabled) — 10 с
+#   nexus  qwen3.8                                     — 17 с
+#   nexus  MiniMaxAI/MiniMax-M2.7                      — 8 с, reasoning внутри content (<think>)
+# Удалено 17.12.2026: deepseek-v4.1-flash-1017-fast (503 «нет рабочих каналов»),
+# glm-5.3-flash (403 «модель недоступна для ключа»).
+# Приоритет провайдера: DeepSeek -> GPT -> остальное; при близком качестве сначала iishko.
 # Hot-swap: npm run model:set -- --slot writing --model ... --base-url ... ; обзор: npm run model:health
 slots:
   writing:
-    - model: deepseek-v4.1-flash-1017-fast
+    - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
@@ -23,161 +22,136 @@ slots:
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
-      priority: 3
-    - model: glm-5.3-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 4
+      priority: 2
     - model: deepseek-v4.1-flash-1017
       no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 5
+      priority: 3
     - model: qwen3.8
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 6
+      priority: 4
     - model: MiniMaxAI/MiniMax-M2.7
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 7
+      priority: 5
 
   research:
-    - model: deepseek-v4.1-flash-1017-fast
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 8000
-      priority: 2
-    - model: qwen3.8-omni-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 3
-    - model: glm-5.3-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 4
     - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
-      priority: 5
+      priority: 1
+    - model: qwen3.8-omni-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
+    - model: deepseek-v4.1-flash-1017
+      no_thinking: true
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 3
     - model: qwen3.8
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 6
+      priority: 4
     - model: MiniMaxAI/MiniMax-M2.7
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 7
+      priority: 5
 
   editing:
-    - model: deepseek-v4.1-flash-1017-fast
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 8000
-      priority: 2
-    - model: qwen3.8-omni-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 3
-    - model: glm-5.3-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 4
     - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
-      priority: 5
+      priority: 1
+    - model: qwen3.8-omni-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
+    - model: deepseek-v4.1-flash-1017
+      no_thinking: true
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 3
     - model: qwen3.8
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 6
+      priority: 4
     - model: MiniMaxAI/MiniMax-M2.7
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 7
+      priority: 5
 
   reporting:
-    - model: deepseek-v4.1-flash-1017-fast
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 8000
-      priority: 2
-    - model: qwen3.8-omni-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 3
-    - model: glm-5.3-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 4
     - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
-      priority: 5
+      priority: 1
+    - model: qwen3.8-omni-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
+    - model: deepseek-v4.1-flash-1017
+      no_thinking: true
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 3
     - model: qwen3.8
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 6
+      priority: 4
     - model: MiniMaxAI/MiniMax-M2.7
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 7
+      priority: 5
 
   orchestration:
-    - model: deepseek-v4.1-flash-1017-fast
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      max_prompt_chars: 8000
-      priority: 2
-    - model: qwen3.8-omni-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 3
-    - model: glm-5.3-flash
-      no_thinking: true
-      base_url: https://api.reformboss.com/v1
-      api_key_env: REFORMBOSS_KEY
-      priority: 4
     - model: deepseek-v4.1-flash-1017
       no_thinking: true
       base_url: https://api.reformboss.com/v1
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
-      priority: 5
+      priority: 1
+    - model: qwen3.8-omni-flash
+      no_thinking: true
+      base_url: https://api.reformboss.com/v1
+      api_key_env: REFORMBOSS_KEY
+      priority: 2
+    - model: deepseek-v4.1-flash-1017
+      no_thinking: true
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 3
     - model: qwen3.8
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 6
+      priority: 4
     - model: MiniMaxAI/MiniMax-M2.7
       base_url: https://ru.nexus-ai-gateway.ru/v1
       api_key_env: NEXUS_KEY
       max_prompt_chars: 8000
-      priority: 7
+      priority: 5

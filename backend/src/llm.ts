@@ -1,7 +1,8 @@
 // LLM-клиент: ходит только через резолвер (OpenAI-совместимый endpoint).
 // Провайдер под маской невидим; fallback перебирает список слота.
 import { currentRequestContext, withRequestContext, type RequestContext } from "./request-context.ts";
-import { apiKeyFor, probeRanked } from "./models/resolver.ts";
+import { apiKeyFor, probeRanked, entryKey } from "./models/resolver.ts";
+import { recordFail, recordOk } from "./models/health.ts";
 import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
 import { getSettings } from "./settings.ts";
 
@@ -74,13 +75,20 @@ export async function chat(
         const out = await callOnce(entry, key, slot, system, user, opts, isLast);
         // Отказ фильтра провайдера — не результат: пробуем следующую модель слота.
         if (isProviderRefusal(out)) {
-          errors.push(`${entry.model}: отказ провайдера вместо ответа`);
+          const msg = `${entry.model}: отказ провайдера вместо ответа`;
+          recordFail(entryKey(entry), msg);
+          errors.push(msg);
           continue;
         }
+        recordOk(entryKey(entry));
         if (cKey) cacheSet(cKey, out, cacheTtlMs());
         return out;
       } catch (err) {
-        errors.push(`${entry.model}: ${(err as Error).message}`);
+        const msg = `${entry.model}: ${(err as Error).message}`;
+        // Класс отказа определяет паузу: 429 — минута без учёта «смерти», 403/404 — полчаса,
+        // серия таймаутов — 1→5→15→30 мин. После паузы модель снова участвует в выборе.
+        recordFail(entryKey(entry), msg);
+        errors.push(msg);
       }
     }
   }

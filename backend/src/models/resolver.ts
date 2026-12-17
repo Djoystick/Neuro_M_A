@@ -3,6 +3,7 @@
 import { parse } from "yaml";
 import { cachedParse } from "../file-cache.ts";
 import type { ModelEntry, ModelsConfig } from "../types.ts";
+import { isBlocked, orderByHealth } from "./health.ts";
 
 const DOWN_MS = 60_000; // сколько держим модель в «down» после сбоя
 const HEALTH_TIMEOUT_MS = 4000;
@@ -74,6 +75,8 @@ export async function isHealthy(entry: ModelEntry): Promise<boolean> {
 export async function pingEntry(entry: ModelEntry): Promise<boolean> {
   const key = apiKeyFor(entry);
   if (!key) return false;
+  // Модель на паузе не пингуем: пауза кончилась — пинг снова разрешён, это и есть проба на оживление.
+  if (isBlocked(entryKey(entry))) return false;
   try {
     const res = await fetch(`${entry.base_url}/models`, {
       headers: { Authorization: `Bearer ${key}` },
@@ -87,7 +90,7 @@ export async function pingEntry(entry: ModelEntry): Promise<boolean> {
   }
 }
 
-const entryKey = (e: ModelEntry) => `${e.base_url}|${e.model}`;
+export const entryKey = (e: ModelEntry) => `${e.base_url}|${e.model}`;
 
 /**
  * Рейтинг-опрос: параллельно пингуем все модели слота. Пинг — ПОДСКАЗКА,
@@ -104,14 +107,18 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   // Один канал в слоте: пинговать нечего, порядок известен из конфига.
   // Раньше каждый вызов модели стоил ещё 5 health-запросов — это упирало ключ в лимит
   // («Все каналы под лимитом») и давало таймауты на ровном месте.
-  if (new Set(list.map((e) => e.base_url)).size === 1) return list;
+  // Один канал: пинг не нужен, но порядок обязан учитывать паузы моделей (429/403/серия таймаутов).
+  if (new Set(list.map((e) => e.base_url)).size === 1) {
+    return orderByHealth(list, entryKey, (e) => e.priority);
+  }
 
   const byRating = (a: ModelEntry, b: ModelEntry) => a.priority - b.priority;
   const cached = probeCache.get(slot);
   if (cached && Date.now() - cached.at < PROBE_TTL_MS && cached.alive.size > 0) {
     const aliveFirst = list.filter((e) => cached.alive.has(entryKey(e))).sort(byRating);
     const rest = list.filter((e) => !cached.alive.has(entryKey(e))).sort(byRating);
-    return [...aliveFirst, ...rest];
+    const prio = (e: ModelEntry) => e.priority;
+    return [...orderByHealth(aliveFirst, entryKey, prio), ...orderByHealth(rest, entryKey, prio)];
   }
 
   const results = await Promise.all(list.map(async (e) => ({ e, alive: await pingEntry(e) })));
@@ -120,5 +127,7 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
 
   const aliveFirst = list.filter((e) => alive.has(entryKey(e))).sort(byRating);
   const rest = list.filter((e) => !alive.has(entryKey(e))).sort(byRating);
-  return [...aliveFirst, ...rest];
+  // Внутри обеих групп модели на паузе уходят в конец: их пробуем, только когда живые исчерпаны.
+  const prio = (e: ModelEntry) => e.priority;
+  return [...orderByHealth(aliveFirst, entryKey, prio), ...orderByHealth(rest, entryKey, prio)];
 }
