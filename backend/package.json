@@ -18,7 +18,9 @@
     "funnel": "node --env-file=.env src/cli/funnel.ts",
     "beta": "node --env-file=.env src/cli/beta.ts",
     "watchdog": "node --env-file=.env src/cli/watchdog.ts",
-    "qbench": "node --env-file=.env src/cli/qbench.ts"
+    "qbench": "node --env-file=.env src/cli/qbench.ts",
+    "qbench:apply": "node --env-file=.env src/cli/ranking.ts apply --auto",
+    "ranking:show": "node --env-file=.env src/cli/ranking.ts show"
   },
   "dependencies": {
     "grammy": "^1.34.0",

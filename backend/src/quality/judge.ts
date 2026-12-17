@@ -26,17 +26,27 @@ export async function judgeLanguage(text: string, opts: { maxChars?: number } = 
   const body = text.slice(0, opts.maxChars ?? 6000);
   const prev = process.env.LLM_FORCE_MODEL;
   process.env.LLM_FORCE_MODEL = JUDGE_MODEL;
+  const ask = async (): Promise<JudgeResult | null> => {
+    try {
+      const raw = await chat("orchestration", RUBRIC, `Текст для оценки:\n\n${body}`, { maxTokens: 300, temperature: 0 });
+      const m = raw.match(/\{[\s\S]*\}/);
+      if (!m) return null;
+      const parsed = JSON.parse(m[0]) as { score?: unknown; issues?: unknown };
+      const score = Math.max(0, Math.min(100, Number(parsed.score)));
+      if (!Number.isFinite(score)) return null;
+      const issues = Array.isArray(parsed.issues) ? parsed.issues.map(String).slice(0, 3) : [];
+      return { score, issues };
+    } catch {
+      return null;
+    }
+  };
   try {
-    const raw = await chat("orchestration", RUBRIC, `Текст для оценки:\n\n${body}`, { maxTokens: 300, temperature: 0 });
-    const m = raw.match(/\{[\s\S]*\}/);
-    if (!m) return null;
-    const parsed = JSON.parse(m[0]) as { score?: unknown; issues?: unknown };
-    const score = Math.max(0, Math.min(100, Number(parsed.score)));
-    if (!Number.isFinite(score)) return null;
-    const issues = Array.isArray(parsed.issues) ? parsed.issues.map(String).slice(0, 3) : [];
-    return { score, issues };
-  } catch {
-    return null;
+    const first = await ask();
+    if (first) return first;
+    // Судья не ответил (503/таймаут): вторая попытка без принуждения — любой живой канал слота.
+    // Оценка хуже, чем отсутствие оценки: иначе модели выигрывают за счёт недоступного арбитра.
+    delete process.env.LLM_FORCE_MODEL;
+    return await ask();
   } finally {
     if (prev === undefined) delete process.env.LLM_FORCE_MODEL;
     else process.env.LLM_FORCE_MODEL = prev;
