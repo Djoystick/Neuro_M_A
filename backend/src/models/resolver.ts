@@ -104,6 +104,12 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   const list = sortedEntries(cfg, slot);
   if (list.length === 0) return [];
   const prio = (e: ModelEntry) => e.priority;
+  // Принудительная модель (стенд качества, отладка): только она, без опроса и переключений.
+  const forced = process.env.LLM_FORCE_MODEL;
+  if (forced) {
+    const hit = list.filter((e) => e.model === forced);
+    if (hit.length) return hit;
+  }
   // Один канал: пинговать нечего — порядок по качеству с учётом пауз.
   if (new Set(list.map((e) => e.base_url)).size === 1) {
     return orderByHealth(list, entryKey, prio);
