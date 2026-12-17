@@ -278,11 +278,11 @@ export function buildReport(opts: {
 }): string {
   const steps = opts.plan ?? [];
   const sectionsHtml = opts.sections
-    .map((s, i) => `<section class="card" id="sec-${i}" data-n="${String(i + 1).padStart(2, "0")}"><h2>${escHtml(s.label)}</h2><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
+    .map((s, i) => `<section class="card sect" id="sec-${i}"><header class="sect__head"><span class="sect__no">${String(i + 1).padStart(2, "0")}</span><h2>${escHtml(s.label)}</h2></header><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
     .join("\n");
   const statsTotal = opts.stats?.reduce((sum, s) => sum + Math.max(0, s.value), 0) ?? 0;
   const statsHtml = opts.stats?.length && statsTotal > 0
-    ? `<section class="card" id="stats"><h2>Распределение</h2>${reportBars(opts.stats)}</section>`
+    ? `<section class="card" id="stats"><header class="sect__head"><span class="sect__no">Σ</span><h2>Распределение</h2></header>${reportBars(opts.stats)}</section>`
     : "";
   const chartsHtml = renderCharts(opts.charts);
   const posts = (sectionsHtml.match(/class="post-card"/g) ?? []).length;
@@ -300,23 +300,24 @@ export function buildReport(opts: {
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(opts.title)}</title>
-<style>${REPORT_CSS}${KEYWORD_MAP_CSS}</style></head><body>
+<style>${KEYWORD_MAP_CSS}${REPORT_CSS}</style></head><body>
 <div class="read-progress" id="read-progress"></div>
-<header class="cover">
-<div class="cover-top"><span class="eyebrow">Neuro_M_A · отчёт команды</span><button class="print-btn" id="print-btn" type="button">Сохранить PDF</button></div>
+<div class="topbar"><div class="topbar__inner"><div class="brand"><span class="brand__mark"></span><span class="brand__text">Neuro M_A<span class="brand__dim">/ отчёт</span></span></div><div class="tools"><button class="btn" id="theme-btn" type="button">Mono</button><button class="btn btn--primary" id="print-btn" type="button">PDF</button></div></div></div>
+<main class="wrap">
+<header class="hero">
+<span class="eyebrow">Отчёт команды · ${RU_DATE()}</span>
 <h1>${escHtml(opts.title)}</h1>
-${opts.subtitle ? `<p class="sub">${escHtml(opts.subtitle)}</p>` : ""}
-<p class="meta">${RU_DATE()} · ${opts.sections.length} разделов · v${APP_VERSION}</p>
+${opts.subtitle ? `<p class="lead">${escHtml(opts.subtitle)}</p>` : ""}
+<p class="meta">${opts.sections.length} разделов · v${APP_VERSION} · ${BUILD_COMMIT}</p>
 ${reportChain(steps)}
 ${glance}
 </header>
 ${tocHtml}
-<main>
 ${chartsHtml}
 ${statsHtml}
 ${sectionsHtml}
-</main>
 <footer>${footer}</footer>
+</main>
 <script>${REPORT_JS}</script>
 </body></html>`;
 }

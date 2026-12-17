@@ -39,14 +39,14 @@ function seriesSvg(points: { label: string; value: number }[], unit?: string): s
   const barW = Math.max(6, Math.min(34, slot * 0.52));
   const y = (v: number): number => padT + plotH * (1 - v / max);
   const grid = [0, max / 2, max]
-    .map((v) => `<line x1="${padL}" y1="${y(v)}" x2="${W - 6}" y2="${y(v)}" stroke="#ddd3c3" stroke-width="1"/><text class="chart-axis" x="0" y="${y(v) + 4}">${Math.round(v)}</text>`)
+    .map((v) => `<line x1="${padL}" y1="${y(v)}" x2="${W - 6}" y2="${y(v)}" class="chart-grid" stroke-width="1"/><text class="chart-axis" x="0" y="${y(v) + 4}">${Math.round(v)}</text>`)
     .join("");
   const cols = points
     .map((p, i) => {
       const cx = padL + slot * i + slot / 2;
       const h = plotH * (p.value / max);
       const top = y(p.value);
-      return `<rect class="chart-col" style="--i:${i}" x="${cx - barW / 2}" y="${top}" width="${barW}" height="${Math.max(1, h)}" rx="3" fill="#b45309" fill-opacity=".85"><title>${esc(p.label)}: ${p.value}${unit ?? ""}</title></rect>
+      return `<rect class="chart-col" style="--i:${i}" x="${cx - barW / 2}" y="${top}" width="${barW}" height="${Math.max(1, h)}" rx="1"><title>${esc(p.label)}: ${p.value}${unit ?? ""}</title></rect>
 <text class="chart-val" x="${cx}" y="${top - 6}" text-anchor="middle">${p.value}</text>
 <text class="chart-axis" x="${cx}" y="${H - 8}" text-anchor="middle">${esc(p.label)}</text>`;
     })
@@ -60,8 +60,8 @@ function gaugeSvg(value: number, max: number, unit: string): string {
   const pct = Math.max(0, Math.min(1, value / max));
   const shown = Math.round(pct * 100);
   return `<div class="gauge-wrap"><svg viewBox="0 0 88 88" width="88" height="88" role="img" aria-label="${shown}${esc(unit)}">
-<circle cx="44" cy="44" r="${r}" fill="none" stroke="#efe7d8" stroke-width="8"/>
-<circle cx="44" cy="44" r="${r}" fill="none" stroke="#b45309" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}" transform="rotate(-90 44 44)"/>
+<circle cx="44" cy="44" r="${r}" fill="none" class="gauge-track" stroke-width="8"/>
+<circle cx="44" cy="44" r="${r}" fill="none" class="gauge-fill" stroke-width="8" stroke-linecap="round" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - pct)}" transform="rotate(-90 44 44)"/>
 <text x="44" y="49" text-anchor="middle" class="chart-gauge-val">${shown}${esc(unit)}</text>
 </svg></div>`;
 }
