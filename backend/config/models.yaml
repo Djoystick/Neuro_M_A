@@ -35,6 +35,17 @@ slots:
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
       priority: 5
+    - model: qwen3.8
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 6
+    - model: MiniMaxAI/MiniMax-M2.7
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 7
+
   research:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -58,6 +69,17 @@ slots:
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
       priority: 5
+    - model: qwen3.8
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 6
+    - model: MiniMaxAI/MiniMax-M2.7
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 7
+
   editing:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -81,6 +103,17 @@ slots:
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
       priority: 5
+    - model: qwen3.8
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 6
+    - model: MiniMaxAI/MiniMax-M2.7
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 7
+
   reporting:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -104,6 +137,17 @@ slots:
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
       priority: 5
+    - model: qwen3.8
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 6
+    - model: MiniMaxAI/MiniMax-M2.7
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 7
+
   orchestration:
     - model: deepseek-v4.1-flash-1017-fast
       no_thinking: true
@@ -127,3 +171,13 @@ slots:
       api_key_env: REFORMBOSS_KEY
       max_prompt_chars: 8000
       priority: 5
+    - model: qwen3.8
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 6
+    - model: MiniMaxAI/MiniMax-M2.7
+      base_url: https://ru.nexus-ai-gateway.ru/v1
+      api_key_env: NEXUS_KEY
+      max_prompt_chars: 8000
+      priority: 7
