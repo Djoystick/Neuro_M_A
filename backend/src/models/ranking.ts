@@ -1,0 +1,95 @@
+// Рейтинг моделей из прогона качества: отдельный файл, не правка реестра.
+// Порядок: балл качества → приоритет провайдера (DeepSeek → GPT → остальное) → скорость.
+// Реестр (config/models.yaml) остаётся источником «кто вообще есть», рейтинг — «в каком порядке звать».
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import type { ModelEntry } from "../types.ts";
+
+export interface Ranking {
+  generatedAt: string;
+  source: string;
+  /** Слот -> упорядоченные ключи `id@host`. */
+  order: Record<string, string[]>;
+  /** Предыдущие применённые порядки: для отката и журнала. */
+  history?: Array<{ at: string; source: string; order: Record<string, string[]> }>;
+}
+
+export const RANKING_PATH = "config/ranking.json";
+
+export function loadRanking(path = RANKING_PATH): Ranking | null {
+  try {
+    if (!existsSync(path)) return null;
+    const raw = JSON.parse(readFileSync(path, "utf8")) as Ranking;
+    if (!raw?.order || typeof raw.order !== "object") return null;
+    return raw;
+  } catch {
+    return null;
+  }
+}
+
+export function hostTag(baseUrl: string): string {
+  if (baseUrl.includes("nexus")) return "nexus";
+  if (baseUrl.includes("reformboss")) return "iishko";
+  return "other";
+}
+
+export function modelKey(model: string, baseUrl: string): string {
+  return `${model}@${hostTag(baseUrl)}`;
+}
+
+/** Порядок провайдеров: DeepSeek первым, затем GPT, затем всё остальное. */
+export function providerRank(model: string): number {
+  const m = model.toLowerCase();
+  if (m.includes("deepseek")) return 0;
+  if (m.includes("gpt")) return 1;
+  return 2;
+}
+
+/**
+ * Применяет рейтинг к списку слота: сначала модели из файла в его порядке,
+ * затем остальные по исходному приоритету (новая модель не выпадает из пула).
+ */
+export function applyRanking(
+  list: ModelEntry[],
+  slot: string,
+  ranking: Ranking | null,
+  keyOf: (e: ModelEntry) => string,
+  prioOf: (e: ModelEntry) => number,
+): ModelEntry[] {
+  const order = ranking?.order?.[slot];
+  if (!order || order.length === 0) return [...list].sort((a, b) => prioOf(a) - prioOf(b));
+  const idx = new Map(order.map((k, i) => [k, i]));
+  const known = list.filter((e) => idx.has(keyOf(e))).sort((a, b) => (idx.get(keyOf(a)) ?? 0) - (idx.get(keyOf(b)) ?? 0));
+  const misc = list.filter((e) => !idx.has(keyOf(e))).sort((a, b) => prioOf(a) - prioOf(b));
+  return [...known, ...misc];
+}
+
+export interface RunSummaryRow {
+  model: string;
+  score: number;
+  avgSeconds: number;
+}
+
+/** Ключи верхушки слота: по ним проверяем, что два прогона согласны. */
+export function topKeys(order: Record<string, string[]>, n = 2): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  for (const [slot, keys] of Object.entries(order)) out[slot] = keys.slice(0, n);
+  return out;
+}
+
+/**
+ * Автоприменение разрешено только когда два последних прогона согласны по верхушке слота.
+ * Иначе рейтинг прыгает от случайного таймаута.
+ */
+export function canAutoApply(prev: Record<string, string[]> | null, next: Record<string, string[]>): { ok: boolean; reason: string } {
+  if (!prev) return { ok: false, reason: "нет предыдущего прогона — первый рейтинг применяется вручную" };
+  const a = topKeys(prev, 2);
+  const b = topKeys(next, 2);
+  const slots = Object.keys(b);
+  const diff = slots.filter((s) => JSON.stringify(a[s] ?? []) !== JSON.stringify(b[s] ?? []));
+  if (diff.length) return { ok: false, reason: `прогоны расходятся в слотах: ${diff.join(", ")}` };
+  return { ok: true, reason: "два прогона согласны" };
+}
+
+export function saveRanking(ranking: Ranking, path = RANKING_PATH): void {
+  writeFileSync(path, JSON.stringify(ranking, null, 1) + "\n", "utf8");
+}

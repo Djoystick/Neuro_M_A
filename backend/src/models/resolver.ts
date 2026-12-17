@@ -4,6 +4,7 @@ import { parse } from "yaml";
 import { cachedParse } from "../file-cache.ts";
 import type { ModelEntry, ModelsConfig } from "../types.ts";
 import { isBlocked, orderByHealth } from "./health.ts";
+import { applyRanking, loadRanking } from "./ranking.ts";
 
 const DOWN_MS = 60_000; // сколько держим модель в «down» после сбоя
 const HEALTH_TIMEOUT_MS = 4000;
@@ -104,31 +105,35 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   const list = sortedEntries(cfg, slot);
   if (list.length === 0) return [];
   const prio = (e: ModelEntry) => e.priority;
+  // Рейтинг из прогона качества (если есть) важнее статического priority в реестре.
+  const ranked = applyRanking(list, slot, loadRanking(), entryKey, prio);
+  const rankIndex = new Map(ranked.map((e, i) => [entryKey(e), i]));
+  const byRank = (e: ModelEntry) => rankIndex.get(entryKey(e)) ?? Number.MAX_SAFE_INTEGER;
   // Принудительная модель (стенд качества, отладка): только она, без опроса и переключений.
   const forced = process.env.LLM_FORCE_MODEL;
   if (forced) {
     // Формат «id@host»: одинаковый id есть у двух каналов, и принудительно нужен конкретный.
     const [id, host] = forced.split("@");
     const hostMatch = (e: ModelEntry) => !host || (host === "nexus" ? e.base_url.includes("nexus") : e.base_url.includes("reformboss"));
-    const exact = list.filter((e) => e.model === id && hostMatch(e));
+    const exact = ranked.filter((e) => e.model === id && hostMatch(e));
     if (exact.length) return exact;
-    const loose = list.filter((e) => e.model.includes(id) && hostMatch(e));
+    const loose = ranked.filter((e) => e.model.includes(id) && hostMatch(e));
     if (loose.length) return loose;
   }
   // Один канал: пинговать нечего — порядок по качеству с учётом пауз.
   if (new Set(list.map((e) => e.base_url)).size === 1) {
-    return orderByHealth(list, entryKey, prio);
+    return orderByHealth(ranked, entryKey, byRank);
   }
 
   const cached = probeCache.get(slot);
   if (!cached || Date.now() - cached.at > PROBE_TTL_MS) void refreshProbe(slot, list);
   const aliveKnown = cached && Date.now() - cached.at < PROBE_TTL_MS ? cached.alive : null;
-  if (!aliveKnown || aliveKnown.size === 0) return orderByHealth(list, entryKey, prio);
+  if (!aliveKnown || aliveKnown.size === 0) return orderByHealth(ranked, entryKey, byRank);
 
-  const aliveFirst = list.filter((e) => aliveKnown.has(entryKey(e))).sort((a, b) => a.priority - b.priority);
-  const rest = list.filter((e) => !aliveKnown.has(entryKey(e))).sort((a, b) => a.priority - b.priority);
+  const aliveFirst = ranked.filter((e) => aliveKnown.has(entryKey(e)));
+  const rest = ranked.filter((e) => !aliveKnown.has(entryKey(e)));
   // Внутри обеих групп модели на паузе уходят в конец: их пробуем, только когда живые исчерпаны.
-  return [...orderByHealth(aliveFirst, entryKey, prio), ...orderByHealth(rest, entryKey, prio)];
+  return [...orderByHealth(aliveFirst, entryKey, byRank), ...orderByHealth(rest, entryKey, byRank)];
 }
 
 const refreshing = new Set<string>();
