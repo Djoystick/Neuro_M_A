@@ -30,7 +30,16 @@ for (const slot of Object.keys(config.slots)) {
     if (!fromConfig.includes(e.model)) fromConfig.push(e.model);
   }
 }
-const candidates = explicit.length ? explicit : fromConfig;
+/** Метка модели: id@host — один и тот же id живёт на двух каналах. */
+const hostOf = (base: string) => (base.includes("nexus") ? "nexus" : base.includes("reformboss") ? "iishko" : "other");
+const fromConfigKeys: string[] = [];
+for (const slot of Object.keys(config.slots)) {
+  for (const e of sortedEntries(config, slot)) {
+    const key = `${e.model}@${hostOf(e.base_url)}`;
+    if (!fromConfigKeys.includes(key)) fromConfigKeys.push(key);
+  }
+}
+const candidates = explicit.length ? explicit : fromConfigKeys;
 
 const textOf = (out: unknown): string => (typeof out === "string" ? out : String((out as { text?: string })?.text ?? ""));
 

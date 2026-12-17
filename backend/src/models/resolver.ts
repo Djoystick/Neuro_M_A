@@ -107,8 +107,13 @@ export async function probeRanked(slot: string): Promise<ModelEntry[]> {
   // Принудительная модель (стенд качества, отладка): только она, без опроса и переключений.
   const forced = process.env.LLM_FORCE_MODEL;
   if (forced) {
-    const hit = list.filter((e) => e.model === forced);
-    if (hit.length) return hit;
+    // Формат «id@host»: одинаковый id есть у двух каналов, и принудительно нужен конкретный.
+    const [id, host] = forced.split("@");
+    const hostMatch = (e: ModelEntry) => !host || (host === "nexus" ? e.base_url.includes("nexus") : e.base_url.includes("reformboss"));
+    const exact = list.filter((e) => e.model === id && hostMatch(e));
+    if (exact.length) return exact;
+    const loose = list.filter((e) => e.model.includes(id) && hostMatch(e));
+    if (loose.length) return loose;
   }
   // Один канал: пинговать нечего — порядок по качеству с учётом пауз.
   if (new Set(list.map((e) => e.base_url)).size === 1) {
