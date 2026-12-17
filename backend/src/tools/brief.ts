@@ -55,23 +55,10 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   const dossier = resolveActiveClient(ctx);
   const web = await gatherWebContext([topic.trim(), `${topic.trim()} ${dossier?.region ?? ""}`.trim(), `${dossier?.business ?? ""} ${dossier?.region ?? ""}`.trim()], dossierUrls(dossier));
   const briefPrompt = buildBriefPrompt(topic, history, getClientContext(ctx) + (web ? `\n\n${web}` : ""));
-  // Шесть разделов одним вызовом не проходят: бюджет 3600 токенов упирается в таймаут шлюза.
-  // Два запроса по три раздела — каждый укладывается, склейка даёт тот же документ.
-  const partOf = async (labels: string[]): Promise<string> => {
-    const ask = `${briefPrompt}\n\nВерни ТОЛЬКО разделы ${labels.map((l) => l.replace("### ", "")).join(", ")}`
-      + ` — каждый начинается строкой «### N. Название» с тем же номером. Остальные разделы не пиши.`;
-    const out = await chatRetry("writing", briefSystem(), ask, { maxTokens: 1700, temperature: 0.6 });
-    return unwrapModelJson(out.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
-  };
-  let raw = "";
-  try {
-    const [head, tailParts] = [await partOf(["### 1", "### 2", "### 3"]), await partOf(["### 4", "### 5", "### 6"])];
-    raw = `${head.trim()}\n\n${tailParts.trim()}`;
-  } catch (e) {
-    // Один из двух запросов не прошёл — добираем одним полным вызовом и чиним разделами ниже.
-    console.warn(`[brief] нарезка не удалась (${(e as Error).message}) — полный вызов`);
-    raw = unwrapModelJson((await chatRetry("writing", briefSystem(), briefPrompt, { maxTokens: 3000, temperature: 0.6 })).split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
-  }
+  // Один вызов на шесть разделов: нарезка 3+3 замерена медленнее (156 и 168 с против 112 с),
+  // потому что половины конкурируют за один канал. Страховка от 524 — повтор в chatRetry.
+  let raw = await chatRetry("writing", briefSystem(), briefPrompt, { maxTokens: 3600, temperature: 0.6 });
+  raw = unwrapModelJson(raw.split("МАТЕРИАЛЫ ПРЕДЫДУЩИХ ШАГОВ")[0].trimEnd());
   // Обрыв на третьем разделе: дописываем недостающие разделы вторым вызовом, а не обрезаем ТЗ.
   const missingSections = missingBriefSections(raw);
   if (missingSections.length) {
