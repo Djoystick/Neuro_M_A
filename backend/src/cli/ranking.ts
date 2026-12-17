@@ -67,11 +67,22 @@ if (cmd === "show") {
 
   const files = runFiles();
   const prevRunPath = files.filter((f) => f !== from).slice(-1)[0];
-  const prevOrder = prevRunPath ? orderFromRun(readRun(prevRunPath)) : null;
-  const gate = canAutoApply(prevOrder, next);
+  const prevRun = prevRunPath ? readRun(prevRunPath) : null;
+  const coverage = (r: RunFile | null) => (r ? r.summary.filter((s) => s.score > 0).length : 0);
   const auto = process.argv.includes("--auto");
-  if (auto && !gate.ok) {
-    console.log(`[ranking] автоприменение отменено: ${gate.reason}`);
+  // Автоприменение: нужен уже применённый рейтинг (первое применение всегда вручную) и два
+  // осмысленных прогона (в каждом хотя бы две модели с баллом) с совпадающей верхушкой.
+  let blockReason = "";
+  if (auto) {
+    if (!prev) blockReason = "нет предыдущего применённого рейтинга — первое применение вручную";
+    else if (coverage(run) < 2 || coverage(prevRun) < 2) blockReason = `прогоны неполные (моделей с баллом: ${coverage(run)} и ${coverage(prevRun)})`;
+    else {
+      const gate = canAutoApply(prev.order, next);
+      if (!gate.ok) blockReason = gate.reason;
+    }
+  }
+  if (auto && blockReason) {
+    console.log(`[ranking] автоприменение отменено: ${blockReason}`);
     process.exitCode = 1;
   } else {
     const ranking: Ranking = {
