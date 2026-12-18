@@ -10,6 +10,7 @@ import {
 } from "@/features/onboarding";
 import { getSecret, setSecret, SECURE_KEYS } from "@/lib/secure-storage";
 
+import { adaptClientForDrizzle } from "./drizzle-client";
 import { applyLocalMigrations } from "./migrator";
 import { onboardingState, profiles, schema } from "./schema";
 import type { LocalProfile, LocalStore } from "./types";
@@ -40,7 +41,7 @@ async function createNativeStore(): Promise<LocalStore> {
   await client.execute("PRAGMA foreign_keys = ON");
   await applyLocalMigrations(client);
 
-  const db = drizzle(client, { schema });
+  const db = drizzle(adaptClientForDrizzle(client), { schema });
 
   const store: LocalStore = {
     encrypted: true,
