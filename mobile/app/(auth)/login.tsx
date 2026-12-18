@@ -111,14 +111,15 @@ export default function LoginScreen() {
 
       <View style={styles.links}>
         <Pressable
-          onPress={() => router.push("/auth/register")}
+          onPress={() => router.push("/register")}
           accessibilityRole="link"
           hitSlop={10}
         >
           <Text style={styles.link}>Нет аккаунта? Создать</Text>
         </Pressable>
         <Pressable
-          onPress={() => router.push("/auth/recover")}
+          onPress={() => router.push("/recover")}
+
           accessibilityRole="link"
           hitSlop={10}
         >

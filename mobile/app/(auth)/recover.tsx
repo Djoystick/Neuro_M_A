@@ -208,7 +208,8 @@ export default function RecoverScreen() {
 
       <View style={styles.links}>
         <Pressable
-          onPress={() => router.replace("/auth/login")}
+          onPress={() => router.replace("/login")}
+
           accessibilityRole="link"
           hitSlop={10}
         >

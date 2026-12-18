@@ -75,7 +75,7 @@ export default function OnboardingScreen() {
     }
   }, [profile]);
 
-  if (status === "signedOut") return <Redirect href="/auth/login" />;
+  if (status === "signedOut") return <Redirect href="/login" />;
   if (loading || (!snapshot && !error && status === "signedIn")) {
     return (
       <View style={styles.loadingWrap}>

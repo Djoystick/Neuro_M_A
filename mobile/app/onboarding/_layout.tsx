@@ -8,7 +8,8 @@ import { colors } from "@/theme";
 export default function OnboardingLayout() {
   const { status } = useAuth();
   if (status === "loading") return <LoadingScreen label="Проверяем вход" />;
-  if (status === "signedOut") return <Redirect href="/auth/login" />;
+  if (status === "signedOut") return <Redirect href="/login" />;
+
 
   return (
     <Stack

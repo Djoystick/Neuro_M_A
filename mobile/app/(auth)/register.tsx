@@ -196,7 +196,8 @@ export default function RegisterScreen() {
 
       <View style={styles.links}>
         <Pressable
-          onPress={() => router.replace("/auth/login")}
+          onPress={() => router.replace("/login")}
+
           accessibilityRole="link"
           hitSlop={10}
         >

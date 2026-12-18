@@ -34,7 +34,8 @@ export default function TabsLayout() {
   const { loading, error, snapshot, retry } = useLocalData();
 
   if (status === "loading") return <LoadingScreen label="Проверяем вход" />;
-  if (status === "signedOut") return <Redirect href="/auth/login" />;
+  if (status === "signedOut") return <Redirect href="/login" />;
+
   if (loading) return <LoadingScreen label="Открываем локальные данные" />;
   if (error) {
     return <StoreErrorScreen message={error} onRetry={retry} />;
