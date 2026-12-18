@@ -57,6 +57,7 @@ export default function OnboardingScreen() {
     profile,
     saveOnboarding,
     saveProfile,
+    createDemoClient,
     retry,
   } = useLocalData();
   const [name, setName] = useState("");
@@ -117,7 +118,8 @@ export default function OnboardingScreen() {
     setFormError(null);
     try {
       const afterWelcome = completeOnboardingStep(snapshot, "welcome");
-      const finished = completeOnboardingStep(afterWelcome, "profile");
+      const afterProfile = completeOnboardingStep(afterWelcome, "profile");
+      const finished = completeOnboardingStep(afterProfile, "first_client");
       await saveOnboarding(finished);
       router.replace("/");
     } catch (cause) {
@@ -153,9 +155,8 @@ export default function OnboardingScreen() {
     setBusy(true);
     try {
       await saveProfile({ displayName: name.trim(), role: role.trim() });
-      const finished = completeOnboardingStep(snapshot, "profile");
-      await saveOnboarding(finished);
-      router.replace("/");
+      const next = completeOnboardingStep(snapshot, "profile");
+      await saveOnboarding(next);
     } catch (cause) {
       setFormError(errorText(cause));
     } finally {
@@ -168,7 +169,37 @@ export default function OnboardingScreen() {
     setBusy(true);
     setFormError(null);
     try {
-      const finished = completeOnboardingStep(snapshot, "profile");
+      const next = completeOnboardingStep(snapshot, "profile");
+      await saveOnboarding(next);
+    } catch (cause) {
+      setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openDemo = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const demo = await createDemoClient();
+      const finished = completeOnboardingStep(snapshot, "first_client");
+      await saveOnboarding(finished);
+      router.replace(`/client/${demo.id}`);
+    } catch (cause) {
+      setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const skipFirstClient = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const finished = completeOnboardingStep(snapshot, "first_client");
       await saveOnboarding(finished);
       router.replace("/");
     } catch (cause) {
@@ -231,7 +262,8 @@ export default function OnboardingScreen() {
     );
   }
 
-  return (
+  if (step === "profile") {
+    return (
     <Screen
       footer={
         <View style={styles.footer}>
@@ -307,6 +339,69 @@ export default function OnboardingScreen() {
 
       <Notice tone="info" title="Хранится локально">
         Профиль и досье клиентов остаются в зашифрованной базе на телефоне.
+      </Notice>
+    </Screen>
+    );
+  }
+
+  return (
+    <Screen
+      footer={
+        <View style={styles.footer}>
+          <Button
+            title="Посмотреть на демо-клиенте"
+            onPress={() => void openDemo()}
+            loading={busy}
+            disabled={busy}
+            testID="onboarding-demo"
+          />
+          <Button
+            title="Создать своего клиента"
+            variant="secondary"
+            onPress={() =>
+              router.push({
+                pathname: "/client/new",
+                params: { onboarding: "1" },
+              })
+            }
+            disabled={busy}
+          />
+          <Button
+            title="Пропустить"
+            variant="ghost"
+            onPress={() => void skipFirstClient()}
+            disabled={busy}
+          />
+        </View>
+      }
+    >
+      <OnboardingProgress {...progress} />
+
+      <Pressable
+        onPress={() => void goBack("profile")}
+        style={styles.back}
+        hitSlop={10}
+        accessibilityRole="button"
+        accessibilityLabel="Назад"
+      >
+        <Feather name="arrow-left" size={16} color={colors.muted} />
+        <Text style={styles.backText}>Назад</Text>
+      </Pressable>
+
+      <View style={styles.header}>
+        <Kicker>Первый клиент</Kicker>
+        <Heading>С чего начнём?</Heading>
+        <Lead>
+          Демо-клиент уже с двумя проектами — можно посмотреть, как устроено
+          дерево. Или сразу создайте своего клиента.
+        </Lead>
+      </View>
+
+      {formError ? <Notice tone="danger">{formError}</Notice> : null}
+
+      <Notice tone="info" title="Что дальше">
+        Интервью с Тимлидом и импорт документов HTML, Word и Excel появятся в
+        следующих обновлениях.
       </Notice>
     </Screen>
   );

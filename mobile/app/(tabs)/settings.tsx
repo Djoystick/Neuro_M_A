@@ -42,6 +42,11 @@ import {
   validateRole,
 } from "@/utils/validation";
 
+function formatDeviceLabel(device: { name: string; platform: string }): string {
+  const platform = platformLabel(device.platform);
+  return device.name === platform ? device.name : `${device.name} · ${platform}`;
+}
+
 function Row({ label, value }: { label: string; value: string }) {
   return (
     <View style={styles.metaRow}>
@@ -270,11 +275,7 @@ export default function SettingsScreen() {
         <Divider />
         <Row
           label="Устройство"
-          value={
-            currentDevice
-              ? `${currentDevice.name} · ${platformLabel(currentDevice.platform)}`
-              : "—"
-          }
+          value={currentDevice ? formatDeviceLabel(currentDevice) : "—"}
         />
         <Button
           title="Выйти из аккаунта"

@@ -10,7 +10,16 @@ import React, {
 
 import { useAuth } from "@/auth/AuthProvider";
 import { getLocalStore } from "@/db/store";
-import type { LocalProfile, LocalStore } from "@/db/types";
+import type {
+  ClientInput,
+  ClientWithProjects,
+  LocalChecklist,
+  LocalClient,
+  LocalProfile,
+  LocalProject,
+  LocalStore,
+} from "@/db/types";
+import { EMPTY_CHECKLIST } from "@/features/clients";
 import type { OnboardingSnapshot } from "@/features/onboarding";
 
 type LocalDataState = {
@@ -18,6 +27,8 @@ type LocalDataState = {
   error: string | null;
   snapshot: OnboardingSnapshot | null;
   profile: LocalProfile | null;
+  clients: ClientWithProjects[];
+  checklist: LocalChecklist;
   encrypted: boolean;
 };
 
@@ -26,6 +37,12 @@ type LocalDataContextValue = LocalDataState & {
   saveOnboarding: (snapshot: OnboardingSnapshot) => Promise<void>;
   saveProfile: (profile: { displayName: string; role: string }) => Promise<void>;
   resetOnboarding: () => Promise<void>;
+  createClient: (input: ClientInput) => Promise<LocalClient>;
+  updateClient: (id: string, input: ClientInput) => Promise<void>;
+  deleteClient: (id: string) => Promise<void>;
+  createProject: (clientId: string, name: string) => Promise<LocalProject>;
+  deleteProject: (id: string) => Promise<void>;
+  createDemoClient: () => Promise<LocalClient>;
 };
 
 function localDataErrorMessage(error: unknown): string {
@@ -43,6 +60,8 @@ const INITIAL_STATE: LocalDataState = {
   error: null,
   snapshot: null,
   profile: null,
+  clients: [],
+  checklist: EMPTY_CHECKLIST,
   encrypted: false,
 };
 
@@ -67,9 +86,11 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         const store = await getLocalStore();
-        const [snapshot, profile] = await Promise.all([
+        const [snapshot, profile, clients, checklist] = await Promise.all([
           store.getOnboarding(),
           store.getProfile(),
+          store.getClients(),
+          store.getChecklist(),
         ]);
         if (cancelled) return;
         storeRef.current = store;
@@ -78,6 +99,8 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
           error: null,
           snapshot,
           profile,
+          clients,
+          checklist,
           encrypted: store.encrypted,
         });
       } catch (error) {
@@ -88,6 +111,8 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
           error: localDataErrorMessage(error),
           snapshot: null,
           profile: null,
+          clients: [],
+          checklist: EMPTY_CHECKLIST,
           encrypted: false,
         });
       }
@@ -135,6 +160,68 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     setState((previous) => ({ ...previous, snapshot }));
   }, [requireStore]);
 
+  const reloadClients = useCallback(async (store: LocalStore) => {
+    const [clients, checklist] = await Promise.all([
+      store.getClients(),
+      store.getChecklist(),
+    ]);
+    setState((previous) => ({ ...previous, clients, checklist }));
+  }, []);
+
+  const createClient = useCallback(
+    async (input: ClientInput) => {
+      const store = requireStore();
+      const client = await store.createClient(input);
+      await reloadClients(store);
+      return client;
+    },
+    [reloadClients, requireStore],
+  );
+
+  const updateClient = useCallback(
+    async (id: string, input: ClientInput) => {
+      const store = requireStore();
+      await store.updateClient(id, input);
+      await reloadClients(store);
+    },
+    [reloadClients, requireStore],
+  );
+
+  const deleteClient = useCallback(
+    async (id: string) => {
+      const store = requireStore();
+      await store.deleteClient(id);
+      await reloadClients(store);
+    },
+    [reloadClients, requireStore],
+  );
+
+  const createProject = useCallback(
+    async (clientId: string, name: string) => {
+      const store = requireStore();
+      const project = await store.createProject(clientId, name);
+      await reloadClients(store);
+      return project;
+    },
+    [reloadClients, requireStore],
+  );
+
+  const deleteProject = useCallback(
+    async (id: string) => {
+      const store = requireStore();
+      await store.deleteProject(id);
+      await reloadClients(store);
+    },
+    [reloadClients, requireStore],
+  );
+
+  const createDemoClient = useCallback(async () => {
+    const store = requireStore();
+    const client = await store.createDemoClient();
+    await reloadClients(store);
+    return client;
+  }, [reloadClients, requireStore]);
+
   const value = useMemo<LocalDataContextValue>(
     () => ({
       ...state,
@@ -142,8 +229,26 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       saveOnboarding,
       saveProfile,
       resetOnboarding,
+      createClient,
+      updateClient,
+      deleteClient,
+      createProject,
+      deleteProject,
+      createDemoClient,
     }),
-    [resetOnboarding, retry, saveOnboarding, saveProfile, state],
+    [
+      createClient,
+      createDemoClient,
+      createProject,
+      deleteClient,
+      deleteProject,
+      resetOnboarding,
+      retry,
+      saveOnboarding,
+      saveProfile,
+      state,
+      updateClient,
+    ],
   );
 
   return (

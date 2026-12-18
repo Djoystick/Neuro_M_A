@@ -5,7 +5,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/op-sqlite";
 
 import { adaptClientForDrizzle } from "./drizzle-client";
-import { onboardingState, profiles, schema } from "./schema";
+import { clients, onboardingState, profiles, projects, schema } from "./schema";
 
 type RawQueryResult = {
   rows: Array<Record<string, unknown>>;
@@ -51,6 +51,7 @@ function opSqlite19Client(db: DatabaseSync) {
 
 function createDb(adapted: boolean) {
   const sqlite = new DatabaseSync(":memory:");
+  sqlite.exec("PRAGMA foreign_keys = ON;");
   sqlite.exec(`
     CREATE TABLE onboarding_state (
       id INTEGER PRIMARY KEY NOT NULL,
@@ -63,6 +64,23 @@ function createDb(adapted: boolean) {
       id INTEGER PRIMARY KEY NOT NULL,
       display_name TEXT NOT NULL DEFAULT '',
       role TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE clients (
+      id TEXT PRIMARY KEY NOT NULL,
+      name TEXT NOT NULL,
+      industry TEXT NOT NULL DEFAULT '',
+      city TEXT NOT NULL DEFAULT '',
+      notes TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+    CREATE TABLE projects (
+      id TEXT PRIMARY KEY NOT NULL,
+      client_id TEXT NOT NULL REFERENCES clients(id) ON DELETE CASCADE,
+      name TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'active',
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL
     );
@@ -150,4 +168,40 @@ test("adapter preserves onboarding rows across update and read", async () => {
   assert.equal(row?.currentStep, "profile");
   assert.equal(row?.completedSteps, '["welcome"]');
   assert.equal(row?.completed, true);
+});
+
+test("adapter stores clients/projects and cascades project deletion", async () => {
+  const db = createDb(true);
+  const now = Date.now();
+  await db.insert(clients).values({
+    id: "client_1",
+    name: "Кофейня",
+    industry: "Общепит",
+    city: "Москва",
+    notes: "",
+    createdAt: now,
+    updatedAt: now,
+  });
+  await db.insert(projects).values({
+    id: "project_1",
+    clientId: "client_1",
+    name: "Сайт",
+    status: "active",
+    createdAt: now,
+    updatedAt: now,
+  });
+
+  const loaded = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.clientId, "client_1")).all();
+  assert.equal(loaded.length, 1);
+  assert.equal(loaded[0]?.name, "Сайт");
+
+  await db.delete(clients).where(eq(clients.id, "client_1"));
+  const leftover = await db
+    .select()
+    .from(projects)
+    .where(eq(projects.clientId, "client_1")).all();
+  assert.equal(leftover.length, 0);
 });

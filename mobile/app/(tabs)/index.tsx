@@ -1,37 +1,28 @@
 import React from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Screen } from "@/components/ui/Screen";
-import { Badge, Heading, Kicker, Lead, Panel } from "@/components/ui/Surface";
+import {
+  Badge,
+  Divider,
+  Heading,
+  Kicker,
+  Lead,
+  Panel,
+} from "@/components/ui/Surface";
 import { Wordmark } from "@/components/ui/Wordmark";
 import { useLocalData } from "@/db/LocalDataProvider";
+import { buildChecklist, type ChecklistItemId } from "@/features/clients";
 import { colors, fonts, spacing } from "@/theme";
-
-const ROADMAP = [
-  {
-    title: "Клиенты",
-    description: "Дерево клиентов и проектов, карточка и досье.",
-    when: "Следующий этап",
-  },
-  {
-    title: "Прогоны",
-    description: "Команда мини-агентов и готовые отчёты по задачам.",
-    when: "После клиентов",
-  },
-  {
-    title: "Импорт",
-    description: "Документы HTML, Excel и Word — в структуру досье.",
-    when: "В плане",
-  },
-];
 
 export default function HomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { profile, encrypted } = useLocalData();
+  const { profile, checklist, encrypted } = useLocalData();
 
   const displayName = profile?.displayName?.trim();
   const role = profile?.role?.trim();
@@ -40,6 +31,13 @@ export default function HomeScreen() {
     : user?.login
       ? `Здравствуйте, ${user.login}`
       : "Здравствуйте";
+
+  const items = buildChecklist(checklist);
+  const doneCount = items.filter((item) => item.done).length;
+
+  const openChecklistItem = (id: ChecklistItemId) => {
+    if (id === "client") router.push("/client/new");
+  };
 
   return (
     <Screen>
@@ -84,25 +82,63 @@ export default function HomeScreen() {
           />
         </View>
         <Text style={styles.body}>
-          Профиль, досье и отчёты хранятся только на устройстве.
+          Профиль, клиенты, досье и отчёты хранятся только на устройстве.
         </Text>
       </Panel>
 
-      <View style={styles.roadmap}>
-        <Kicker>Дальше</Kicker>
-        <Panel>
-          {ROADMAP.map((item, index) => (
-            <View key={item.title}>
-              {index > 0 ? <View style={styles.divider} /> : null}
-              <View style={styles.roadmapRow}>
-                <View style={styles.roadmapText}>
-                  <Text style={styles.roadmapTitle}>{item.title}</Text>
-                  <Text style={styles.muted}>{item.description}</Text>
-                </View>
-                <Text style={styles.when}>{item.when}</Text>
+      <View style={styles.checklist}>
+        <View style={styles.rowBetween}>
+          <Kicker>Первые шаги</Kicker>
+          <Text style={styles.progressText}>
+            {doneCount} из {items.length}
+          </Text>
+        </View>
+        <Panel padded={false}>
+          {items.map((item, index) => {
+            const clickable = item.available && !item.done;
+            return (
+              <View key={item.id}>
+                {index > 0 ? <Divider /> : null}
+                <Pressable
+                  disabled={!clickable}
+                  onPress={() => openChecklistItem(item.id)}
+                  style={styles.checkRow}
+                  accessibilityRole={clickable ? "button" : undefined}
+                  accessibilityState={{ disabled: !clickable }}
+                  accessibilityLabel={item.title}
+                >
+                  <View
+                    style={[
+                      styles.checkBox,
+                      item.done && styles.checkBoxDone,
+                    ]}
+                  >
+                    {item.done ? (
+                      <Feather name="check" size={12} color={colors.accentInk} />
+                    ) : null}
+                  </View>
+                  <Text
+                    style={[
+                      styles.checkTitle,
+                      !item.available && !item.done && styles.checkTitlePending,
+                      item.done && styles.checkTitleDone,
+                    ]}
+                  >
+                    {item.title}
+                  </Text>
+                  {clickable ? (
+                    <Feather
+                      name="chevron-right"
+                      size={16}
+                      color={colors.muted}
+                    />
+                  ) : !item.available && !item.done ? (
+                    <Text style={styles.when}>Скоро</Text>
+                  ) : null}
+                </Pressable>
               </View>
-            </View>
-          ))}
+            );
+          })}
         </Panel>
       </View>
     </Screen>
@@ -154,25 +190,47 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     color: colors.inkDim,
   },
-  roadmap: {
+  checklist: {
     marginTop: spacing.xs,
     gap: spacing.sm,
   },
-  roadmapRow: {
+  progressText: {
+    fontFamily: fonts.mono,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    color: colors.muted,
+  },
+  checkRow: {
     flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
+    alignItems: "center",
     gap: spacing.sm,
+    paddingVertical: spacing.md,
+    paddingHorizontal: spacing.lg,
   },
-  roadmapText: {
+  checkBox: {
+    width: 18,
+    height: 18,
+    borderWidth: 1,
+    borderColor: colors.lineStrong,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  checkBoxDone: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  checkTitle: {
     flex: 1,
-    gap: 1,
-  },
-  roadmapTitle: {
     fontFamily: fonts.sans,
     fontSize: 14,
-    fontWeight: "700",
+    fontWeight: "600",
     color: colors.ink,
+  },
+  checkTitlePending: {
+    color: colors.muted,
+  },
+  checkTitleDone: {
+    color: colors.muted,
   },
   when: {
     fontFamily: fonts.mono,
@@ -180,11 +238,5 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
     textTransform: "uppercase",
     color: colors.muted,
-    marginTop: 2,
-  },
-  divider: {
-    height: 1,
-    backgroundColor: colors.line,
-    marginVertical: spacing.sm,
   },
 });

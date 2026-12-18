@@ -3,10 +3,15 @@ import test from "node:test";
 
 import {
   normalizeLogin,
+  validateClientCity,
+  validateClientIndustry,
+  validateClientName,
+  validateClientNotes,
   validateLogin,
   validatePassword,
   validatePasswordConfirmation,
   validateProfileName,
+  validateProjectName,
   validateRole,
 } from "./validation";
 
@@ -36,4 +41,22 @@ test("profile validation trims required name and bounds role", () => {
   assert.equal(validateRole(""), null);
   assert.equal(validateRole("x".repeat(81)), "Сфера: максимум 80 символов");
   assert.equal(validateRole("SMM-агентство"), null);
+});
+
+test("client and project validation trims names and bounds optional fields", () => {
+  assert.equal(validateClientName(" "), "Введите название клиента");
+  assert.equal(validateClientName("Кофейня"), null);
+  assert.equal(validateClientName("x".repeat(81)), "Название: максимум 80 символов");
+  assert.equal(validateClientIndustry("x".repeat(81)), "Сфера: максимум 80 символов");
+  assert.equal(validateClientIndustry("Кофейня"), null);
+  assert.equal(validateClientCity("x".repeat(61)), "Город: максимум 60 символов");
+  assert.equal(validateClientCity("Москва"), null);
+  assert.equal(validateClientNotes("x".repeat(1001)), "Заметки: максимум 1000 символов");
+  assert.equal(validateClientNotes("Важное"), null);
+  assert.equal(validateProjectName(" "), "Введите название проекта");
+  assert.equal(validateProjectName("Сайт"), null);
+  assert.equal(
+    validateProjectName("x".repeat(81)),
+    "Название проекта: максимум 80 символов",
+  );
 });

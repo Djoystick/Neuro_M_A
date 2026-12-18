@@ -4,6 +4,12 @@ import * as Crypto from "expo-crypto";
 import { isSQLCipher, open } from "@op-engineering/op-sqlite";
 
 import {
+  buildClientTree,
+  DEMO_CLIENT_ID,
+  DEMO_PROJECT_SITE_ID,
+  DEMO_PROJECT_SOCIAL_ID,
+} from "@/features/clients";
+import {
   initialOnboarding,
   normalizeOnboarding,
   type OnboardingSnapshot,
@@ -12,14 +18,55 @@ import { getSecret, setSecret, SECURE_KEYS } from "@/lib/secure-storage";
 
 import { adaptClientForDrizzle } from "./drizzle-client";
 import { applyLocalMigrations } from "./migrator";
-import { onboardingState, profiles, schema } from "./schema";
-import type { LocalProfile, LocalStore } from "./types";
+import {
+  clients,
+  dossierAnswers,
+  importedDocuments,
+  onboardingState,
+  profiles,
+  projects,
+  reports,
+  runs,
+  schema,
+} from "./schema";
+import type {
+  ClientInput,
+  LocalChecklist,
+  LocalClient,
+  LocalProfile,
+  LocalProject,
+  LocalStore,
+} from "./types";
 
 const DB_NAME = "marketologai.db";
 const DB_KEY_PATTERN = /^[0-9a-f]{64}$/;
 
 function bytesToHex(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function newId(prefix: string): string {
+  return `${prefix}_${bytesToHex(Crypto.getRandomBytes(8))}`;
+}
+
+type ClientRow = typeof clients.$inferSelect;
+type ProjectRow = typeof projects.$inferSelect;
+
+function mapClient(row: ClientRow): LocalClient {
+  return { ...row, isDemo: row.id === DEMO_CLIENT_ID };
+}
+
+function mapProject(row: ProjectRow): LocalProject {
+  return { ...row };
+}
+
+function normalizeClientInput(input: ClientInput) {
+  return {
+    name: input.name.trim(),
+    industry: input.industry.trim(),
+    city: input.city.trim(),
+    notes: input.notes.trim(),
+  };
 }
 
 async function getOrCreateDbKey(): Promise<string> {
@@ -113,6 +160,144 @@ async function createNativeStore(): Promise<LocalStore> {
 
     async resetOnboarding(): Promise<void> {
       await store.saveOnboarding(initialOnboarding());
+    },
+
+    async getClients() {
+      const [clientRows, projectRows] = await Promise.all([
+        db.select().from(clients),
+        db.select().from(projects),
+      ]);
+      return buildClientTree(clientRows.map(mapClient), projectRows.map(mapProject));
+    },
+
+    async createClient(input: ClientInput): Promise<LocalClient> {
+      const now = Date.now();
+      const id = newId("client");
+      const values = normalizeClientInput(input);
+      await db.insert(clients).values({
+        id,
+        ...values,
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { id, ...values, isDemo: false, createdAt: now, updatedAt: now };
+    },
+
+    async updateClient(id: string, input: ClientInput): Promise<void> {
+      const existing = await db
+        .select({ id: clients.id })
+        .from(clients)
+        .where(eq(clients.id, id))
+        .get();
+      if (!existing) throw new Error("Клиент не найден");
+      const values = normalizeClientInput(input);
+      await db
+        .update(clients)
+        .set({ ...values, updatedAt: Date.now() })
+        .where(eq(clients.id, id));
+    },
+
+    async deleteClient(id: string): Promise<void> {
+      await db.delete(clients).where(eq(clients.id, id));
+    },
+
+    async createProject(clientId: string, name: string): Promise<LocalProject> {
+      const client = await db
+        .select({ id: clients.id })
+        .from(clients)
+        .where(eq(clients.id, clientId))
+        .get();
+      if (!client) throw new Error("Клиент не найден");
+      const now = Date.now();
+      const id = newId("project");
+      const values = {
+        id,
+        clientId,
+        name: name.trim(),
+        status: "active",
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.insert(projects).values(values);
+      return mapProject(values);
+    },
+
+    async deleteProject(id: string): Promise<void> {
+      await db.delete(projects).where(eq(projects.id, id));
+    },
+
+    async createDemoClient(): Promise<LocalClient> {
+      const now = Date.now();
+      const existing = await db
+        .select()
+        .from(clients)
+        .where(eq(clients.id, DEMO_CLIENT_ID))
+        .get();
+      if (!existing) {
+        await db.insert(clients).values({
+          id: DEMO_CLIENT_ID,
+          name: "Демо-клиент",
+          industry: "Сеть кофеен",
+          city: "Москва",
+          notes: "Демонстрационные данные: можно изменить или удалить.",
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+
+      const existingProjects = await db
+        .select({ id: projects.id })
+        .from(projects)
+        .where(eq(projects.clientId, DEMO_CLIENT_ID));
+      const projectIds = new Set(existingProjects.map((row) => row.id));
+      if (!projectIds.has(DEMO_PROJECT_SITE_ID)) {
+        await db.insert(projects).values({
+          id: DEMO_PROJECT_SITE_ID,
+          clientId: DEMO_CLIENT_ID,
+          name: "Сайт и SEO",
+          status: "active",
+          createdAt: now + 1,
+          updatedAt: now + 1,
+        });
+      }
+      if (!projectIds.has(DEMO_PROJECT_SOCIAL_ID)) {
+        await db.insert(projects).values({
+          id: DEMO_PROJECT_SOCIAL_ID,
+          clientId: DEMO_CLIENT_ID,
+          name: "Соцсети",
+          status: "active",
+          createdAt: now + 2,
+          updatedAt: now + 2,
+        });
+      }
+
+      const row =
+        existing ??
+        (await db
+          .select()
+          .from(clients)
+          .where(eq(clients.id, DEMO_CLIENT_ID))
+          .get());
+      if (!row) throw new Error("Не удалось создать демо-клиента");
+      return mapClient(row);
+    },
+
+    async getChecklist(): Promise<LocalChecklist> {
+      const [clientRows, dossierRows, documentRows, runRows, reportRows] =
+        await Promise.all([
+          db.select({ id: clients.id }).from(clients),
+          db.select({ id: dossierAnswers.id }).from(dossierAnswers),
+          db.select({ id: importedDocuments.id }).from(importedDocuments),
+          db.select({ id: runs.id }).from(runs),
+          db.select({ id: reports.id }).from(reports),
+        ]);
+      return {
+        hasClient: clientRows.length > 0,
+        hasDossier: dossierRows.length > 0,
+        hasDocument: documentRows.length > 0,
+        hasRun: runRows.length > 0,
+        hasReport: reportRows.length > 0,
+      };
     },
 
     async close(): Promise<void> {

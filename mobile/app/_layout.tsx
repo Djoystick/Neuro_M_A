@@ -21,6 +21,9 @@ export default function RootLayout() {
           <Stack.Screen name="(tabs)" />
           <Stack.Screen name="(auth)" />
           <Stack.Screen name="onboarding" />
+          <Stack.Screen name="client/new" />
+          <Stack.Screen name="client/[id]" />
+          <Stack.Screen name="project/[id]" />
         </Stack>
       </LocalDataProvider>
     </AuthProvider>
