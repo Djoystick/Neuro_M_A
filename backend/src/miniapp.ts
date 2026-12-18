@@ -9,6 +9,7 @@ import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { prefillDossier } from "./prefill.ts";
+import { addToRegistry, catalogRows, hostOf, probeModels, providerCatalog } from "./models/catalog.ts";
 import { discoverCompetitors } from "./competitors.ts";
 import { saveSerperKey, searchStatus, testSearch } from "./search-admin.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
@@ -360,7 +361,7 @@ function modelsMeta() {
     return {
       slot,
       current: settings.models.overrides[slot] ?? entries[0]?.model ?? null,
-      models: entries.map((e) => ({ model: e.model, provider: e.provider ?? e.base_url }) ),
+      models: entries.map((e) => ({ model: e.model, provider: e.provider ?? e.base_url, host: hostOf(e.base_url) })),
     };
   });
 }
@@ -703,7 +704,9 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         });
       }
       if (url.pathname === "/api/admin/quality/run" && req.method === "POST") {
-        const started = startRun();
+        const body = (await readJsonBody(req).catch(() => ({}))) as { models?: unknown };
+        const picked = Array.isArray(body.models) ? body.models.map(String) : [];
+        const started = startRun(picked.length ? { models: picked } : {});
         if (!started.ok) return sendJson(res, 409, { error: "busy", detail: started.reason });
         return sendJson(res, 200, { label: started.label });
       }
@@ -793,8 +796,35 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       }
       if (url.pathname === "/api/admin/models/probe" && req.method === "POST") {
         if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Проверка моделей — только владельцу" });
+        const body = (await readJsonBody(req).catch(() => ({}))) as { models?: unknown };
+        const picked = Array.isArray(body.models) ? body.models.map(String) : [];
+        // Проверка выбранного из каталога: одна строка на модель, а не весь реестр (он может идти минутами).
+        if (picked.length) {
+          const all = await catalogRows();
+          const rows = all.filter((r) => picked.includes(`${r.model}@${r.host}`));
+          const probed = await probeModels(rows);
+          return sendJson(res, 200, { ok: true, rows: probed });
+        }
         const overview = await slotsOverview().catch((e) => [`ошибка: ${(e as Error).message}`]);
         return sendJson(res, 200, { ok: true, overview });
+      }
+      if (url.pathname === "/api/admin/models/catalog" && req.method === "GET") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Каталог моделей — только владельцу" });
+        const refresh = url.searchParams.get("refresh") === "1";
+        const providers = await providerCatalog(refresh);
+        const rows = await catalogRows(false);
+        return sendJson(res, 200, {
+          providers: providers.map((p) => ({ id: p.id, name: p.name, host: hostOf(p.base_url), enabled: p.enabled, has_key: p.has_key, ms: p.ms, error: p.error ?? null, count: p.models.length })),
+          rows: rows.map((r) => ({ model: r.model, host: r.host, in_pool: r.in_pool })),
+        });
+      }
+      if (url.pathname === "/api/admin/models/add" && req.method === "POST") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Реестр — только владельцу" });
+        const body = await readJsonBody(req);
+        const items = Array.isArray(body.items) ? body.items.map((x: { model?: unknown; host?: unknown }) => ({ model: String(x.model ?? ""), host: String(x.host ?? "") })).filter((x: { model: string; host: string }) => x.model && x.host) : [];
+        if (!items.length) return sendJson(res, 400, { error: "invalid", detail: "Пустой список моделей" });
+        const result = addToRegistry(items, Array.isArray(body.slots) ? body.slots.map(String) : undefined);
+        return sendJson(res, 200, { ok: true, ...result });
       }
 
       // ---------- досье клиентов: только админка владельца платформы ----------

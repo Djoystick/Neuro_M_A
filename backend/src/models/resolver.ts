@@ -5,6 +5,7 @@ import { cachedParse } from "../file-cache.ts";
 import type { ModelEntry, ModelsConfig } from "../types.ts";
 import { isBlocked, orderByHealth } from "./health.ts";
 import { applyRanking, loadRanking } from "./ranking.ts";
+import { loadOverlay, mergeSlot } from "./overlay.ts";
 
 const DOWN_MS = 60_000; // сколько держим модель в «down» после сбоя
 const HEALTH_TIMEOUT_MS = 4000;
@@ -39,6 +40,11 @@ export function loadModels(path = "config/models.yaml"): ModelsConfig {
         max_prompt_chars:
           e.max_prompt_chars != null ? Number(e.max_prompt_chars) : undefined,
       }));
+    }
+    // Модели, добавленные из админки: оверлей поверх базового реестра.
+    const overlay = loadOverlay();
+    for (const [slot, list] of Object.entries(overlay.slots ?? {})) {
+      slots[slot] = mergeSlot(slots[slot] ?? [], list);
     }
     return { slots };
   });

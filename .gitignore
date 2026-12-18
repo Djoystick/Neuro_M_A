@@ -9,3 +9,6 @@ design-refs/
 site/.secrets.env
 site/releases/
 site/.cache/
+
+# модели, добавленные из админки: живут только на сервере
+backend/config/models.local.yaml
