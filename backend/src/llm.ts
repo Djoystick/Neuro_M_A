@@ -1,8 +1,8 @@
 // LLM-клиент: ходит только через резолвер (OpenAI-совместимый endpoint).
 // Провайдер под маской невидим; fallback перебирает список слота.
 import { currentRequestContext, withRequestContext, type RequestContext } from "./request-context.ts";
-import { apiKeyFor, probeRanked, entryKey } from "./models/resolver.ts";
-import { recordFail, recordOk } from "./models/health.ts";
+import { apiKeyFor, probeRanked, entryKey, loadModels } from "./models/resolver.ts";
+import { recordFail, recordOk, isBlocked } from "./models/health.ts";
 import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
 import { getSettings } from "./settings.ts";
 import { isUnbounded } from "./testing.ts";
@@ -11,7 +11,6 @@ import { isUnbounded } from "./testing.ts";
 function cacheTtlMs(): number {
   return Math.max(0, getSettings().cache.ttl_hours) * 60 * 60 * 1000;
 }
-import { loadModels, isHealthy } from "./models/resolver.ts";
 import type { ModelEntry } from "./types.ts";
 
 export interface ChatOpts {
@@ -242,13 +241,13 @@ function llmSlots<T>(fn: () => Promise<T>): Promise<T> {
   return run as Promise<T>;
 }
 
-/** Для /status: резолвим каждый слот без реальных вызовов. */
+/** Для /status: резолвим каждый слот без реальных вызовов — только известное состояние здоровья. */
 export async function slotsOverview(): Promise<string[]> {
   const cfg = loadModels();
   const out: string[] = [];
   for (const [slot, entries] of Object.entries(cfg.slots)) {
     for (const e of entries) {
-      const healthy = await isHealthy(e);
+      const healthy = !isBlocked(entryKey(e));
       out.push(`${slot} → ${e.model} @ ${e.base_url} [${healthy ? "ok" : "down"}]`);
     }
   }
