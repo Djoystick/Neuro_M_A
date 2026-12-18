@@ -1,0 +1,671 @@
+{
+ "label": "full2",
+ "date": "2026-12-17T15:07:32.803Z",
+ "judgeModel": "qwen3.8",
+ "tasks": [
+  "analyze",
+  "cluster",
+  "brief",
+  "smm",
+  "write",
+  "compare",
+  "goal",
+  "goal-social"
+ ],
+ "summary": [
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "score": 89.4,
+   "solved": 8,
+   "of": 8,
+   "avgSeconds": 169.5,
+   "judge": 7
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "score": 85.1,
+   "solved": 8,
+   "of": 8,
+   "avgSeconds": 83.9,
+   "judge": 6
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "score": 77.1,
+   "solved": 8,
+   "of": 8,
+   "avgSeconds": 245.4,
+   "judge": 5
+  },
+  {
+   "model": "qwen3.8@nexus",
+   "score": 0,
+   "solved": 0,
+   "of": 8,
+   "avgSeconds": 0,
+   "judge": 0
+  },
+  {
+   "model": "MiniMaxAI/MiniMax-M2.7@nexus",
+   "score": 0,
+   "solved": 0,
+   "of": 8,
+   "avgSeconds": 0,
+   "judge": 0
+  }
+ ],
+ "cells": [
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "analyze",
+   "mechanic": "/analyze",
+   "seconds": 68,
+   "chars": 3872,
+   "total": 91,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 5,
+    "language": 16
+   },
+   "notes": [
+    "артефакт: TODO|FIXME|ЗАПОЛНИТЬ"
+   ],
+   "judge": 82,
+   "judgeIssues": [
+    "Канцелярит в заголовках: «Что теряет трафик и конверсии», «Приоритетные действия», «Чек-лист внедрения»",
+    "Повтор «Находка: … → действие: … → эффект: …» три раза подряд — шаблонная конструкция",
+    "Смешение стилей: «снять барьер», «склейка», «локальный пакет» рядом с сухими мета-описаниями"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "cluster",
+   "mechanic": "/cluster",
+   "seconds": 54,
+   "chars": 2627,
+   "total": 98,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 18
+   },
+   "notes": [],
+   "judge": 88,
+   "judgeIssues": [
+    "Канцелярит в заголовке «Рекомендации по структуре сайта (по приоритету)» и оборотах «собрать ссылки», «вести трафик»",
+    "Шаблонные связки «сильный оффер», «контент-магнит», «ядро бизнеса»"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "brief",
+   "mechanic": "/brief",
+   "seconds": 406,
+   "chars": 5974,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 78,
+   "judgeIssues": [
+    "Канцелярит и метаязык: «закрывает вопрос», «закрывает возражения», «закрывает остаточные возражения» повторяются в каждом пункте структуры",
+    "Обрывочные формулировки в чек-листе и E-E-A-T: «Недостающее — фото работ, кейсы, стаж — с.»",
+    "Штампы-связки: «в современном мире» отсутствует, но «играет ключевую роль» нет; повторы «выезд/выездной» и «оплата за результат» дублируются без вариаций"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "smm",
+   "mechanic": "/smm",
+   "seconds": 189,
+   "chars": 1075,
+   "total": 98,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 18
+   },
+   "notes": [],
+   "judge": 88,
+   "judgeIssues": [
+    "Есть канцелярские пометки-ярлыки («Пост-оффер», «Ответ на вопрос»), которые звучат шаблонно"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "write",
+   "mechanic": "/write",
+   "seconds": 265,
+   "chars": 7209,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 82,
+   "judgeIssues": [
+    "Повторы одних и тех же формулировок (радиус 35 км, Перевальск/Брянка/Стаханов, «выезд в течение 30 минут») в нескольких разделах",
+    "Канцелярит и общие места: «оплата за результат», «не переплачиваете за услуги диспетчерской службы», «работает штатно»",
+    "Незаполненные ячейки в таблице цен и обрыв текста в конце («до вашег»)"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "compare",
+   "mechanic": "/compare",
+   "seconds": 0,
+   "chars": 99,
+   "total": 54,
+   "criteria": {
+    "format": 0,
+    "completeness": 14,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 10
+   },
+   "notes": [
+    "объём 99 из 400 ожидаемых",
+    "судья недоступен: язык засчитан наполовину"
+   ],
+   "judge": null,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "goal",
+   "mechanic": "/goal",
+   "seconds": 244,
+   "chars": 4943,
+   "total": 91,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 5,
+    "language": 16
+   },
+   "notes": [
+    "артефакт: TODO|FIXME|ЗАПОЛНИТЬ"
+   ],
+   "judge": 78,
+   "judgeIssues": [
+    "Канцелярит и метаязык: «закрываем гео», «снимаем через», «второй жизненный цикл контента»",
+    "Повторы одних и тех же тезисов (Title/Description, цены, Карты) в резюме и в блоках аналитика",
+    "Смешение форматов: буллеты, звёздочки-курсивы, пометки [подтвердить] внутри текста утяжеляют чтение"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@iishko",
+   "task": "goal-social",
+   "mechanic": "/goal (пресет Соцсети)",
+   "seconds": 130,
+   "chars": 3413,
+   "total": 91,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 5,
+    "language": 16
+   },
+   "notes": [
+    "артефакт: TODO|FIXME|ЗАПОЛНИТЬ"
+   ],
+   "judge": 78,
+   "judgeIssues": [
+    "Канцелярит и общие формулировки: «консолидация сигналов», «снятие барьера», «дистрибуция контента»",
+    "Повторяющиеся пометки «[подтвердить...]» и «эффект:» создают шаблонность",
+    "Структурные обрывки и служебные вставки («▫️», «👤 Проверь и отредактируй») снижают цельность текста"
+   ]
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "analyze",
+   "mechanic": "/analyze",
+   "seconds": 51,
+   "chars": 3466,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 82,
+   "judgeIssues": [
+    "Повторяющиеся связки «Находка: … → действие: … → эффект: …» звучат шаблонно",
+    "Канцелярит в «снятие возражения по цене», «гео-сигналы», «локальный слой слабый»",
+    "В таблице «Было → стало» дублируется текст из блоков выше"
+   ]
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "cluster",
+   "mechanic": "/cluster",
+   "seconds": 53,
+   "chars": 2484,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 82,
+   "judgeIssues": [
+    "В таблице смешаны форматы: «+» перед ключами и длинные пояснения в ячейке каннибализации — читается тяжело",
+    "В рекомендациях есть канцелярит: «конверсионный хаб», «точка входа», «поддерживает рубрику»",
+    "Повтор «из досье» дважды в соседних пунктах"
+   ]
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "brief",
+   "mechanic": "/brief",
+   "seconds": 136,
+   "chars": 5827,
+   "total": 92,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 12
+   },
+   "notes": [],
+   "judge": 62,
+   "judgeIssues": [
+    "Канцелярит и метаязык: «транзакционный локальный интент», «обязательные вопросы текста», «сущности», «LSI» — это ТЗ, а не текст",
+    "Шаблонные конструкции: «Что мешает купить», «закрывает эти возражения», «аргумент временем и деньгами»",
+    "Повторы и вода: «подтвердить у клиента» четыре раза, «из досье и сайта», «по данным сайта»"
+   ]
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "smm",
+   "mechanic": "/smm",
+   "seconds": 181,
+   "chars": 1048,
+   "total": 98,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 18
+   },
+   "notes": [],
+   "judge": 92,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "write",
+   "mechanic": "/write",
+   "seconds": 176,
+   "chars": 9550,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 78,
+   "judgeIssues": [
+    "Канцелярит и штампы: «в рамках первого выезда», «фиксирует факт того», «пошаговый алгоритм», «гарантирует»",
+    "Повторы: «выезд/выездная» и «диагностика» многократно дублируются",
+    "Незаконченный обрыв текста в конце («добавляет лишние расх»)"
+   ]
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "compare",
+   "mechanic": "/compare",
+   "seconds": 0,
+   "chars": 99,
+   "total": 54,
+   "criteria": {
+    "format": 0,
+    "completeness": 14,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 10
+   },
+   "notes": [
+    "объём 99 из 400 ожидаемых",
+    "судья недоступен: язык засчитан наполовину"
+   ],
+   "judge": null,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "goal",
+   "mechanic": "/goal",
+   "seconds": 74,
+   "chars": 4605,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 78,
+   "judgeIssues": [
+    "Канцелярит и абстракции: «создавая барьер», «прогрев холодной аудитории», «социальное доказательство»",
+    "Повторы формулировок: «Следствие:», «Зачем:/Эффект:» в каждом пункте, «подтвердить у клиента» дважды",
+    "Смешение стилей и служебные пометки в теле текста («[подтвердить у клиента]», «👤 Проверь и отредактируй»)"
+   ]
+  },
+  {
+   "model": "deepseek-v4-flash@iishko",
+   "task": "goal-social",
+   "mechanic": "/goal (пресет Соцсети)",
+   "seconds": 0,
+   "chars": 115,
+   "total": 53,
+   "criteria": {
+    "format": 0,
+    "completeness": 13,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 10
+   },
+   "notes": [
+    "объём 115 из 900 ожидаемых",
+    "судья недоступен: язык засчитан наполовину"
+   ],
+   "judge": null,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "analyze",
+   "mechanic": "/analyze",
+   "seconds": 90,
+   "chars": 3444,
+   "total": 91,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 5,
+    "language": 16
+   },
+   "notes": [
+    "артефакт: TODO|FIXME|ЗАПОЛНИТЬ"
+   ],
+   "judge": 82,
+   "judgeIssues": [
+    "Канцелярит в заголовках разделов: «Что теряет трафик и конверсии», «Приоритетные действия»",
+    "Повтор «Находка: … Действие: … Эффект: …» утомляет, можно короче",
+    "Незакрытые кавычки в «canonical на punycode `https://xn--c1adkgvmp7a.xn--p1ai»"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "cluster",
+   "mechanic": "/cluster",
+   "seconds": 63,
+   "chars": 2581,
+   "total": 96,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 16
+   },
+   "notes": [],
+   "judge": 78,
+   "judgeIssues": [
+    "Канцелярит и метаязык: «снимает риск каннибализации за счёт чёткой иерархии», «закрывают коммерческие запросы», «точка входа в воронку»",
+    "Повтор слова «выездной/выездная» и «страница/подстраницы» в рекомендациях",
+    "Шаблонные связки «по приоритету», «мягко переводит» вместо конкретики"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "brief",
+   "mechanic": "/brief",
+   "seconds": 585,
+   "chars": 8021,
+   "total": 88,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 8
+   },
+   "notes": [],
+   "judge": 38,
+   "judgeIssues": [
+    "Текст — техническое задание, а не готовый лендинг: обрывки, списки, служебные пометки",
+    "Канцелярит и жаргон («транзакционный локальный интент», «закрывает возражения», «сущности к раскрытию»)",
+    "Незаконченные фрагменты (заголовок «Вые»), пересказ самого себя"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "smm",
+   "mechanic": "/smm",
+   "seconds": 216,
+   "chars": 1093,
+   "total": 99,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 19
+   },
+   "notes": [],
+   "judge": 95,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "write",
+   "mechanic": "/write",
+   "seconds": 1009,
+   "chars": 4463,
+   "total": 95,
+   "criteria": {
+    "format": 30,
+    "completeness": 20,
+    "facts": 20,
+    "hygiene": 7,
+    "language": 18
+   },
+   "notes": [
+    "текст выглядит обрезанным"
+   ],
+   "judge": 88,
+   "judgeIssues": [
+    "В таблице цен у четырёх услуг пустые ячейки — выглядит как незаполненный шаблон",
+    "Повтор «от 30 мин» и «от 2 500 ₽» в двух соседних абзацах"
+   ]
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "compare",
+   "mechanic": "/compare",
+   "seconds": 0,
+   "chars": 99,
+   "total": 54,
+   "criteria": {
+    "format": 0,
+    "completeness": 14,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 10
+   },
+   "notes": [
+    "объём 99 из 400 ожидаемых",
+    "судья недоступен: язык засчитан наполовину"
+   ],
+   "judge": null,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "goal",
+   "mechanic": "/goal",
+   "seconds": 0,
+   "chars": 115,
+   "total": 41,
+   "criteria": {
+    "format": 0,
+    "completeness": 1,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 10
+   },
+   "notes": [
+    "объём 115 из 1500 ожидаемых",
+    "судья недоступен: язык засчитан наполовину"
+   ],
+   "judge": null,
+   "judgeIssues": []
+  },
+  {
+   "model": "deepseek-v4.1-flash-1017@nexus",
+   "task": "goal-social",
+   "mechanic": "/goal (пресет Соцсети)",
+   "seconds": 0,
+   "chars": 115,
+   "total": 53,
+   "criteria": {
+    "format": 0,
+    "completeness": 13,
+    "facts": 20,
+    "hygiene": 10,
+    "language": 10
+   },
+   "notes": [
+    "объём 115 из 900 ожидаемых",
+    "судья недоступен: язык засчитан наполовину"
+   ],
+   "judge": null,
+   "judgeIssues": []
+  },
+  {
+   "model": "qwen3.8@nexus",
+   "task": "analyze",
+   "mechanic": "/analyze",
+   "seconds": 125,
+   "chars": 0,
+   "total": 0,
+   "criteria": {},
+   "notes": [
+    "LLM недоступен. qwen3.8: HTTP 503 {\"error\":{\"message\":\"Повторите запрос позже. Проверьте статус модели в каталоге.\",\"type\":\"api_error\",\"code\":\"upstream_unavailable\"}}"
+   ],
+   "judge": null,
+   "judgeIssues": [],
+   "error": "LLM недоступен. qwen3.8: HTTP 503 {\"error\":{\"message\":\"Повторите запрос позже. Проверьте статус модели в каталоге.\",\"type\":\"api_error\",\"code\":\"upstream_unavailable\"}}"
+  },
+  {
+   "model": "MiniMaxAI/MiniMax-M2.7@nexus",
+   "task": "analyze",
+   "mechanic": "/analyze",
+   "seconds": 386,
+   "chars": 0,
+   "total": 0,
+   "criteria": {},
+   "notes": [
+    "LLM недоступен. MiniMaxAI/MiniMax-M2.7: HTTP 504 {\"error\":{\"message\":\"Время ожидания истекло. Повторите запрос.\",\"type\":\"invalid_request_error\",\"code\":\"upstream_unavailable\"}}"
+   ],
+   "judge": null,
+   "judgeIssues": [],
+   "error": "LLM недоступен. MiniMaxAI/MiniMax-M2.7: HTTP 504 {\"error\":{\"message\":\"Время ожидания истекло. Повторите запрос.\",\"type\":\"invalid_request_error\",\"code\":\"upstream_unavailable\"}}"
+  }
+ ],
+ "usage": [
+  {
+   "slot": "editing",
+   "model": "deepseek-v4.1-flash-1017",
+   "calls": 1,
+   "total": 5181
+  },
+  {
+   "slot": "orchestration",
+   "model": "deepseek-v4.1-flash-1017",
+   "calls": 22,
+   "total": 39687
+  },
+  {
+   "slot": "orchestration",
+   "model": "qwen3.8",
+   "calls": 52,
+   "total": 851
+  },
+  {
+   "slot": "orchestration",
+   "model": "qwen3.8-omni-flash",
+   "calls": 1,
+   "total": 2813
+  },
+  {
+   "slot": "research",
+   "model": "MiniMaxAI/MiniMax-M2.7",
+   "calls": 3,
+   "total": 0
+  },
+  {
+   "slot": "research",
+   "model": "deepseek-v4.1-flash-1017",
+   "calls": 20,
+   "total": 102997
+  },
+  {
+   "slot": "research",
+   "model": "qwen3.8",
+   "calls": 3,
+   "total": 0
+  },
+  {
+   "slot": "research",
+   "model": "qwen3.8-omni-flash",
+   "calls": 3,
+   "total": 15864
+  },
+  {
+   "slot": "writing",
+   "model": "deepseek-v4.1-flash-1017",
+   "calls": 34,
+   "total": 131639
+  },
+  {
+   "slot": "writing",
+   "model": "qwen3.8-omni-flash",
+   "calls": 2,
+   "total": 13950
+  }
+ ]
+}

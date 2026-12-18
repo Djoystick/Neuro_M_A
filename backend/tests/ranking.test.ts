@@ -72,3 +72,30 @@ test("модель без прогона уходит в конец, но ост
   ]);
   assert.deepEqual(out, ["known@iishko", "new@nexus"]);
 });
+
+// Реальный случай из прогона full2: qwen3.8 и MiniMax решили 0 из 8 задач,
+// но стояли в пуле выше быстрой deepseek-v4-flash (85.1 балла), которой не было в реестре.
+test("модель, провалившая прогон, не подменяет живую", () => {
+  const out = rankModels([
+    { key: "dead@nexus", score: 0, seconds: 0, model: "qwen3.8", priority: 1, solved: 0, of: 8 },
+    { key: "dead2@nexus", score: 0, seconds: 0, model: "MiniMaxAI/MiniMax-M2.7", priority: 2, solved: 0, of: 8 },
+    { key: "live@iishko", score: 85.1, seconds: 84, model: "deepseek-v4-flash", priority: 9, solved: 8, of: 8 },
+  ]);
+  assert.deepEqual(out, ["live@iishko", "dead@nexus", "dead2@nexus"]);
+});
+
+test("частично провалившая прогон (меньше 75% задач) уходит в конец", () => {
+  const out = rankModels([
+    { key: "half@nexus", score: 40, seconds: 30, model: "gpt-6.2-sol", priority: 1, solved: 3, of: 8 },
+    { key: "ok@iishko", score: 70, seconds: 200, model: "deepseek-v4.1-flash-1017", priority: 5, solved: 8, of: 8 },
+  ]);
+  assert.deepEqual(out, ["ok@iishko", "half@nexus"]);
+});
+
+test("провалившая и непроверенная: сначала непроверенная (её ещё можно спасти)", () => {
+  const out = rankModels([
+    { key: "dead@nexus", score: 0, seconds: 0, model: "qwen3.8", priority: 1, solved: 0, of: 8 },
+    { key: "new@nexus", score: -1, seconds: 0, model: "deepseek-v4.1-flash-1214", priority: 2 },
+  ]);
+  assert.deepEqual(out, ["new@nexus", "dead@nexus"]);
+});

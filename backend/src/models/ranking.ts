@@ -79,16 +79,37 @@ export interface RankInput {
   model: string;
   /** Статический приоритет из реестра. */
   priority: number;
+  /** Сколько задач решено; null — модель в прогоне не участвовала. */
+  solved?: number | null;
+  /** Сколько задач было в прогоне. */
+  of?: number;
+}
+
+/**
+ * Порог допуска по решённым задачам: модель, провалившая больше четверти задач,
+ * не должна стоять выше живой. Качество первично, скорость — внутри полосы.
+ */
+export const MIN_SOLVE_RATIO = 0.75;
+
+/** Модель прогон провалила: балла нет или решена меньшая часть задач. */
+export function isInvalid(r: RankInput): boolean {
+  if (r.score < 0) return false; // в прогоне не участвовала — это «неизвестно», а не «плохо»
+  if (r.score <= 0) return true;
+  const of = r.of ?? 0;
+  const solved = r.solved ?? 0;
+  return of > 0 && solved / of < MIN_SOLVE_RATIO;
 }
 
 /**
  * Порядок внутри слота: полоса качества → провайдер → скорость → балл → приоритет.
  * Вне полосы балл главный; внутри полосы — провайдер (DeepSeek → GPT), затем скорость.
- * Модель, не участвовавшая в прогоне, уходит в конец, но из пула не выпадает.
+ * Не проверенная модель уходит в конец, провалившая прогон — за ней, но из пула не выпадает.
  */
 export function rankModels(rows: RankInput[], band = SPEED_BAND): string[] {
   const best = Math.max(...rows.map((r) => r.score), 0);
-  const bucket = (r: RankInput) => (r.score < 0 ? 2 : best - r.score < band ? 0 : 1);
+  // 0 — в полосе лучших, 1 — живые но слабее, 2 — не проверены, 3 — провалили прогон.
+  // Провалившие уходят в самый конец: остаются аварийным резервом, но не подменяют живых.
+  const bucket = (r: RankInput) => (isInvalid(r) ? 3 : r.score < 0 ? 2 : best - r.score < band ? 0 : 1);
   return [...rows]
     .sort(
       (a, b) =>
@@ -107,6 +128,8 @@ export interface RunSummaryRow {
   model: string;
   score: number;
   avgSeconds: number;
+  solved?: number;
+  of?: number;
 }
 
 /**
@@ -118,13 +141,21 @@ export function orderFromSummary(
   summary: RunSummaryRow[],
   slots: Record<string, Array<{ model: string; base_url: string; priority: number }>>,
 ): Record<string, string[]> {
-  const byModel = new Map(summary.map((s) => [s.model, { score: s.score, seconds: s.avgSeconds }]));
+  const byModel = new Map(summary.map((s) => [s.model, { score: s.score, seconds: s.avgSeconds, solved: s.solved, of: s.of }]));
   const order: Record<string, string[]> = {};
   for (const [slot, entries] of Object.entries(slots)) {
     const rows = entries.map((e) => {
       const key = modelKey(e.model, e.base_url);
       const hit = byModel.get(key);
-      return { key, score: hit?.score ?? -1, seconds: hit?.seconds ?? 0, model: e.model, priority: e.priority };
+      return {
+        key,
+        score: hit?.score ?? -1,
+        seconds: hit?.seconds ?? 0,
+        model: e.model,
+        priority: e.priority,
+        solved: hit ? (hit.solved ?? 0) : null,
+        of: hit?.of,
+      };
     });
     order[slot] = [...new Set(rankModels(rows))];
   }

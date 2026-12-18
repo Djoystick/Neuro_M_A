@@ -10,7 +10,7 @@ import type { ModelEntry } from "../types.ts";
 interface RunFile {
   label: string;
   date: string;
-  summary: Array<{ model: string; score: number; avgSeconds: number }>;
+  summary: Array<{ model: string; score: number; avgSeconds: number; solved?: number; of?: number }>;
 }
 
 const arg = (name: string) => {
