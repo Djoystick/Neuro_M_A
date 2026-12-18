@@ -1,0 +1,42 @@
+{
+ "generatedAt": "2026-12-18T05:06:09.449Z",
+ "source": "../testing/qbench-full2.json",
+ "order": {
+  "writing": [
+   "deepseek-v4.1-flash-1017@iishko",
+   "deepseek-v4.1-flash-1017@nexus",
+   "qwen3.8@nexus",
+   "MiniMaxAI/MiniMax-M2.7@nexus",
+   "qwen3.8-omni-flash@iishko"
+  ],
+  "research": [
+   "deepseek-v4.1-flash-1017@iishko",
+   "deepseek-v4.1-flash-1017@nexus",
+   "qwen3.8@nexus",
+   "MiniMaxAI/MiniMax-M2.7@nexus",
+   "qwen3.8-omni-flash@iishko"
+  ],
+  "editing": [
+   "deepseek-v4.1-flash-1017@iishko",
+   "deepseek-v4.1-flash-1017@nexus",
+   "qwen3.8@nexus",
+   "MiniMaxAI/MiniMax-M2.7@nexus",
+   "qwen3.8-omni-flash@iishko"
+  ],
+  "reporting": [
+   "deepseek-v4.1-flash-1017@iishko",
+   "deepseek-v4.1-flash-1017@nexus",
+   "qwen3.8@nexus",
+   "MiniMaxAI/MiniMax-M2.7@nexus",
+   "qwen3.8-omni-flash@iishko"
+  ],
+  "orchestration": [
+   "deepseek-v4.1-flash-1017@iishko",
+   "deepseek-v4.1-flash-1017@nexus",
+   "qwen3.8@nexus",
+   "MiniMaxAI/MiniMax-M2.7@nexus",
+   "qwen3.8-omni-flash@iishko"
+  ]
+ },
+ "history": []
+}
