@@ -5,6 +5,7 @@ import { apiKeyFor, probeRanked, entryKey } from "./models/resolver.ts";
 import { recordFail, recordOk } from "./models/health.ts";
 import { cacheGet, cacheSet, cacheKey, logUsage } from "./db.ts";
 import { getSettings } from "./settings.ts";
+import { isUnbounded } from "./testing.ts";
 
 /** TTL кэша ответов из настроек пульта (часы). */
 function cacheTtlMs(): number {
@@ -57,7 +58,8 @@ export async function chat(
       const isLast = i === list.length - 1;
       // Модель с пределом размера промпта: на длинном запросе она всё равно уйдёт в таймаут,
       // поэтому не тратим время и сразу передаём следующей.
-      if (entry.max_prompt_chars && system.length + user.length > entry.max_prompt_chars) {
+      // На стенде «потолок» предел промпта снят: иначе измеряем свой конфиг, а не модель.
+      if (!isUnbounded() && entry.max_prompt_chars && system.length + user.length > entry.max_prompt_chars) {
         errors.push(`${entry.model}: промпт ${system.length + user.length} > лимита ${entry.max_prompt_chars}`);
         continue;
       }
@@ -136,7 +138,8 @@ async function postChat(
         { role: "system", content: system },
         { role: "user", content: user },
       ],
-      max_tokens: opts.maxTokens ?? 1200,
+      // В режиме «потолок» max_tokens не передаём вовсе: провайдер отдаёт свой максимум модели.
+      ...(opts.maxTokens != null || !isUnbounded() ? { max_tokens: opts.maxTokens ?? 1200 } : {}),
       temperature: opts.temperature ?? 0.7,
       // reasoning-модели: ограничиваем «раздумья», иначе латентность x10 и пустой content.
       // reformboss-семейство понимает thinking.type=disabled (замер: 2,5 с вместо 16 с, reasoning 0).
@@ -171,7 +174,7 @@ async function callOnce(
     // finish_reason=length. Раньше это выглядело как «пустой ответ модели» на всех
     // моделях слота сразу и валило /smm. Теперь — один повтор с увеличенным бюджетом.
 
-    let maxTokens = opts.maxTokens ?? 1200;
+    let maxTokens: number | undefined = opts.maxTokens ?? (isUnbounded() ? undefined : 1200);
     for (let attempt = 0; ; attempt++) {
       const data = await postChat(entry, key, system, user, { ...opts, maxTokens }, ctrl.signal);
       logUsage(slot, entry.model, entry.provider, data.usage ?? {}, false, currentUsageContext(), Date.now() - started);
@@ -180,7 +183,7 @@ async function callOnce(
       if (text) return stripThinkingPreamble(text);
       const reasoningChars = choice?.message?.reasoning_content?.length ?? 0;
       const truncated = choice?.finish_reason === "length";
-      if (truncated && attempt === 0 && maxTokens < MAX_TOKENS_CAP) {
+      if (truncated && attempt === 0 && (maxTokens ?? MAX_TOKENS_CAP) < MAX_TOKENS_CAP) {
         maxTokens = MAX_TOKENS_CAP; // сразу к потолку: 4000 тоже съедает reasoning, 8000 даёт finish=stop
         console.log(`[llm] ${slot} ${entry.model}: content пуст при finish_reason=length (reasoning ${reasoningChars} симв.) — повтор с max_tokens=${maxTokens}`);
         continue;

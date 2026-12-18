@@ -16,6 +16,9 @@ const { loadModels, sortedEntries } = await import("../models/resolver.ts");
 const { setupFixture, TASKS, bannedIn } = await import("../quality/tasks.ts");
 const { scoreDeterministic, mergeJudge } = await import("../quality/score.ts");
 const { judgeLanguage, JUDGE_MODEL } = await import("../quality/judge.ts");
+const { setUnbounded, isUnbounded } = await import("../testing.ts");
+// --unbounded: режим «потолок» — снимает max_tokens и предел длины промпта, оставляет таймауты и повторы.
+setUnbounded(process.argv.includes("--unbounded") || process.env.TESTING_UNBOUNDED === "1");
 
 updateSettings({ cache: { ttl_hours: 0 } });
 const { account } = setupFixture();
@@ -58,7 +61,7 @@ interface Cell {
 }
 
 const cells: Cell[] = [];
-console.log(`[qbench] ${label}: моделей ${candidates.length}, задач ${TASKS.length}`);
+console.log(`[qbench] ${label}: моделей ${candidates.length}, задач ${TASKS.length}, режим: ${isUnbounded() ? "потолок" : "поставка"}`);
 for (const model of candidates) {
   process.env.LLM_FORCE_MODEL = model;
   let alive = true;
