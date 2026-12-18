@@ -1,14 +1,19 @@
-import { eq } from "drizzle-orm";
+import { and, desc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/op-sqlite";
 import * as Crypto from "expo-crypto";
 import { isSQLCipher, open } from "@op-engineering/op-sqlite";
-
 import {
   buildClientTree,
   DEMO_CLIENT_ID,
   DEMO_PROJECT_SITE_ID,
   DEMO_PROJECT_SOCIAL_ID,
 } from "@/features/clients";
+import type {
+  DocumentFormat,
+  ImportedDocumentSummary,
+  LocalImportedDocument,
+  NormalizedDocument,
+} from "@/features/documents";
 import {
   initialOnboarding,
   normalizeOnboarding,
@@ -31,6 +36,8 @@ import {
 } from "./schema";
 import type {
   ClientInput,
+  CreateDocumentInput,
+  DocumentFilter,
   LocalChecklist,
   LocalClient,
   LocalProfile,
@@ -51,13 +58,52 @@ function newId(prefix: string): string {
 
 type ClientRow = typeof clients.$inferSelect;
 type ProjectRow = typeof projects.$inferSelect;
-
+type DocumentRow = typeof importedDocuments.$inferSelect;
 function mapClient(row: ClientRow): LocalClient {
   return { ...row, isDemo: row.id === DEMO_CLIENT_ID };
 }
-
 function mapProject(row: ProjectRow): LocalProject {
   return { ...row };
+}
+function parseExcludedIds(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      return parsed.filter((item): item is string => typeof item === "string");
+    }
+  } catch {
+    // fall through to empty list
+  }
+  return [];
+}
+function mapDocumentSummary(row: DocumentRow): ImportedDocumentSummary {
+  return {
+    id: row.id,
+    clientId: row.clientId,
+    projectId: row.projectId,
+    fileName: row.fileName,
+    format: (row.format || "html") as DocumentFormat,
+    mimeType: row.mimeType,
+    sizeBytes: row.sizeBytes,
+    sha256: row.sha256,
+    title: row.title,
+    status: row.status,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt || row.createdAt,
+  };
+}
+function mapDocument(row: DocumentRow): LocalImportedDocument {
+  let document: NormalizedDocument;
+  try {
+    document = JSON.parse(row.documentJson) as NormalizedDocument;
+  } catch {
+    throw new Error("Сохранённый документ повреждён");
+  }
+  return {
+    ...mapDocumentSummary(row),
+    document,
+    excludedBlockIds: parseExcludedIds(row.excludedBlockIds),
+  };
 }
 
 function normalizeClientInput(input: ClientInput) {
@@ -282,12 +328,105 @@ async function createNativeStore(): Promise<LocalStore> {
       return mapClient(row);
     },
 
+    async getImportedDocuments(
+      filter?: DocumentFilter,
+    ): Promise<ImportedDocumentSummary[]> {
+      const conditions = [];
+      if (filter?.clientId) {
+        conditions.push(eq(importedDocuments.clientId, filter.clientId));
+      }
+      if (filter?.projectId) {
+        conditions.push(eq(importedDocuments.projectId, filter.projectId));
+      }
+      const query = db.select().from(importedDocuments);
+      const rows =
+        conditions.length > 0
+          ? await query
+              .where(conditions.length === 1 ? conditions[0] : and(...conditions))
+              .orderBy(desc(importedDocuments.createdAt))
+          : await query.orderBy(desc(importedDocuments.createdAt));
+      return rows.map(mapDocumentSummary);
+    },
+
+    async getImportedDocument(id: string): Promise<LocalImportedDocument | null> {
+      const row = await db
+        .select()
+        .from(importedDocuments)
+        .where(eq(importedDocuments.id, id))
+        .get();
+      return row ? mapDocument(row) : null;
+    },
+
+    async createImportedDocument(
+      input: CreateDocumentInput,
+    ): Promise<LocalImportedDocument> {
+      let clientId = input.clientId ?? null;
+      const projectId = input.projectId ?? null;
+      if (projectId) {
+        const project = await db
+          .select({ clientId: projects.clientId })
+          .from(projects)
+          .where(eq(projects.id, projectId))
+          .get();
+        if (!project) throw new Error("Проект не найден");
+        clientId = project.clientId;
+      }
+      if (clientId) {
+        const client = await db
+          .select({ id: clients.id })
+          .from(clients)
+          .where(eq(clients.id, clientId))
+          .get();
+        if (!client) throw new Error("Клиент не найден");
+      }
+      const now = Date.now();
+      const document = input.document;
+      const row: DocumentRow = {
+        id: newId("doc"),
+        clientId,
+        projectId,
+        fileName: input.fileName,
+        format: document.format,
+        mimeType: input.mimeType,
+        sizeBytes: document.sizeBytes,
+        sha256: document.sha256,
+        title: document.title || input.fileName,
+        documentJson: JSON.stringify(document),
+        excludedBlockIds: "[]",
+        status: "parsed",
+        createdAt: now,
+        updatedAt: now,
+      };
+      await db.insert(importedDocuments).values(row);
+      return mapDocument(row);
+    },
+
+    async updateDocumentExclusions(
+      id: string,
+      excludedBlockIds: string[],
+    ): Promise<void> {
+      await db
+        .update(importedDocuments)
+        .set({
+          excludedBlockIds: JSON.stringify(excludedBlockIds),
+          updatedAt: Date.now(),
+        })
+        .where(eq(importedDocuments.id, id));
+    },
+
+    async deleteImportedDocument(id: string): Promise<void> {
+      await db.delete(importedDocuments).where(eq(importedDocuments.id, id));
+    },
+
     async getChecklist(): Promise<LocalChecklist> {
       const [clientRows, dossierRows, documentRows, runRows, reportRows] =
         await Promise.all([
           db.select({ id: clients.id }).from(clients),
           db.select({ id: dossierAnswers.id }).from(dossierAnswers),
-          db.select({ id: importedDocuments.id }).from(importedDocuments),
+          db
+            .select({ id: importedDocuments.id })
+            .from(importedDocuments)
+            .where(eq(importedDocuments.status, "parsed")),
           db.select({ id: runs.id }).from(runs),
           db.select({ id: reports.id }).from(reports),
         ]);

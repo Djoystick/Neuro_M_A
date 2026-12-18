@@ -5,6 +5,10 @@ import {
   DEMO_PROJECT_SOCIAL_ID,
   EMPTY_CHECKLIST,
 } from "@/features/clients";
+import type {
+  ImportedDocumentSummary,
+  LocalImportedDocument,
+} from "@/features/documents";
 import {
   initialOnboarding,
   normalizeOnboarding,
@@ -32,6 +36,7 @@ type PreviewState = {
   profile: LocalProfile | null;
   clients: LocalClient[];
   projects: LocalProject[];
+  documents: LocalImportedDocument[];
 };
 
 type WebStorage = {
@@ -50,6 +55,7 @@ function emptyState(): PreviewState {
     profile: null,
     clients: [],
     projects: [],
+    documents: [],
   };
 }
 
@@ -63,6 +69,7 @@ function loadState(): PreviewState {
       profile: parsed.profile ?? null,
       clients: Array.isArray(parsed.clients) ? parsed.clients : [],
       projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+      documents: Array.isArray(parsed.documents) ? parsed.documents : [],
     };
   } catch {
     return emptyState();
@@ -175,10 +182,23 @@ async function createWebStore(): Promise<LocalStore> {
 
     async deleteClient(id) {
       const state = loadState();
+      const removedProjects = new Set(
+        state.projects
+          .filter((project) => project.clientId === id)
+          .map((project) => project.id),
+      );
       saveState({
         ...state,
         clients: state.clients.filter((client) => client.id !== id),
         projects: state.projects.filter((project) => project.clientId !== id),
+        documents: state.documents.map((document) => ({
+          ...document,
+          clientId: document.clientId === id ? null : document.clientId,
+          projectId:
+            document.projectId && removedProjects.has(document.projectId)
+              ? null
+              : document.projectId,
+        })),
       });
     },
 
@@ -205,6 +225,9 @@ async function createWebStore(): Promise<LocalStore> {
       saveState({
         ...state,
         projects: state.projects.filter((project) => project.id !== id),
+        documents: state.documents.map((document) =>
+          document.projectId === id ? { ...document, projectId: null } : document,
+        ),
       });
     },
 
@@ -252,9 +275,85 @@ async function createWebStore(): Promise<LocalStore> {
       return { ...client, isDemo: true };
     },
 
+    async getImportedDocuments(filter) {
+      const state = loadState();
+      return state.documents
+        .filter((document) => {
+          if (filter?.clientId && document.clientId !== filter.clientId) return false;
+          if (filter?.projectId && document.projectId !== filter.projectId) return false;
+          return true;
+        })
+        .sort((a, b) => b.createdAt - a.createdAt)
+        .map(({ document: _document, excludedBlockIds: _excluded, ...summary }) => summary);
+    },
+
+    async getImportedDocument(id) {
+      return loadState().documents.find((document) => document.id === id) ?? null;
+    },
+
+    async createImportedDocument(input) {
+      const state = loadState();
+      let clientId = input.clientId ?? null;
+      const projectId = input.projectId ?? null;
+      if (projectId) {
+        const project = state.projects.find((item) => item.id === projectId);
+        if (!project) throw new Error("Проект не найден");
+        clientId = project.clientId;
+      }
+      if (clientId && !state.clients.some((client) => client.id === clientId)) {
+        throw new Error("Клиент не найден");
+      }
+      const now = Date.now();
+      const document: LocalImportedDocument = {
+        id: newId("doc"),
+        clientId,
+        projectId,
+        fileName: input.fileName,
+        format: input.document.format,
+        mimeType: input.mimeType,
+        sizeBytes: input.document.sizeBytes,
+        sha256: input.document.sha256,
+        title: input.document.title || input.fileName,
+        status: "parsed",
+        createdAt: now,
+        updatedAt: now,
+        document: input.document,
+        excludedBlockIds: [],
+      };
+      saveState({ ...state, documents: [...state.documents, document] });
+      return document;
+    },
+
+    async updateDocumentExclusions(id, excludedBlockIds) {
+      const state = loadState();
+      if (!state.documents.some((document) => document.id === id)) {
+        throw new Error("Документ не найден");
+      }
+      saveState({
+        ...state,
+        documents: state.documents.map((document) =>
+          document.id === id
+            ? { ...document, excludedBlockIds, updatedAt: Date.now() }
+            : document,
+        ),
+      });
+    },
+
+    async deleteImportedDocument(id) {
+      const state = loadState();
+      saveState({
+        ...state,
+        documents: state.documents.filter((document) => document.id !== id),
+      });
+    },
+
     async getChecklist(): Promise<LocalChecklist> {
       const state = loadState();
-      return { ...EMPTY_CHECKLIST, hasClient: state.clients.length > 0 };
+      return {
+        ...EMPTY_CHECKLIST,
+        hasClient: state.clients.length > 0,
+        hasDocument: state.documents.some((document) => document.status === "parsed"),
+      };
     },
 
     async close() {

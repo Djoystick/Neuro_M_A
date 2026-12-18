@@ -1,3 +1,8 @@
+import type {
+  ImportedDocumentSummary,
+  LocalImportedDocument,
+  NormalizedDocument,
+} from "@/features/documents";
 import type { OnboardingSnapshot } from "@/features/onboarding";
 
 export type LocalProfile = {
@@ -45,6 +50,19 @@ export type LocalChecklist = {
   hasReport: boolean;
 };
 
+export type DocumentFilter = {
+  clientId?: string;
+  projectId?: string;
+};
+
+export type CreateDocumentInput = {
+  clientId?: string | null;
+  projectId?: string | null;
+  fileName: string;
+  mimeType: string;
+  document: NormalizedDocument;
+};
+
 export interface LocalStore {
   /** True only when the database is actually encrypted with SQLCipher. */
   readonly encrypted: boolean;
@@ -60,6 +78,11 @@ export interface LocalStore {
   createProject(clientId: string, name: string): Promise<LocalProject>;
   deleteProject(id: string): Promise<void>;
   createDemoClient(): Promise<LocalClient>;
+  getImportedDocuments(filter?: DocumentFilter): Promise<ImportedDocumentSummary[]>;
+  getImportedDocument(id: string): Promise<LocalImportedDocument | null>;
+  createImportedDocument(input: CreateDocumentInput): Promise<LocalImportedDocument>;
+  updateDocumentExclusions(id: string, excludedBlockIds: string[]): Promise<void>;
+  deleteImportedDocument(id: string): Promise<void>;
   getChecklist(): Promise<LocalChecklist>;
   close(): Promise<void>;
 }

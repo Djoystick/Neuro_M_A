@@ -66,12 +66,20 @@ export const importedDocuments = sqliteTable(
   {
     id: text("id").primaryKey(),
     clientId: text("client_id").references(() => clients.id, { onDelete: "set null" }),
+    projectId: text("project_id").references(() => projects.id, {
+      onDelete: "set null",
+    }),
     fileName: text("file_name").notNull(),
+    format: text("format").notNull().default(""),
     mimeType: text("mime_type").notNull().default(""),
     sizeBytes: integer("size_bytes").notNull().default(0),
     sha256: text("sha256").notNull().default(""),
+    title: text("title").notNull().default(""),
+    documentJson: text("document_json").notNull().default(""),
+    excludedBlockIds: text("excluded_block_ids").notNull().default("[]"),
     status: text("status").notNull().default("pending"),
     createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull().default(0),
   },
   (table) => [index("imported_documents_client_idx").on(table.clientId)],
 );

@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
   Pressable,
@@ -25,6 +25,12 @@ import {
 } from "@/components/ui/Surface";
 import { TextField } from "@/components/ui/TextField";
 import { useLocalData } from "@/db/LocalDataProvider";
+import {
+  documentErrorMessage,
+  formatBytes,
+  formatLabel,
+  type ImportedDocumentSummary,
+} from "@/features/documents";
 import { colors, fonts, spacing } from "@/theme";
 import { validateProjectName } from "@/utils/validation";
 
@@ -32,8 +38,18 @@ export default function ClientDetailScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ id: string }>();
   const clientId = Array.isArray(params.id) ? params.id[0] : params.id;
-  const { clients, updateClient, deleteClient, createProject, deleteProject } =
-    useLocalData();
+  const {
+    clients,
+    updateClient,
+    deleteClient,
+    createProject,
+    deleteProject,
+    importDocument,
+    listDocuments,
+    deleteDocument,
+  } = useLocalData();
+  const [documents, setDocuments] = useState<ImportedDocumentSummary[]>([]);
+  const [docBusy, setDocBusy] = useState(false);
   const [editing, setEditing] = useState(false);
   const [projectName, setProjectName] = useState("");
   const [projectError, setProjectError] = useState<string | null>(null);
@@ -41,6 +57,20 @@ export default function ClientDetailScreen() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   const client = clients.find((item) => item.id === clientId);
+
+  const loadDocuments = useCallback(async () => {
+    if (!clientId) return;
+    try {
+      const rows = await listDocuments({ clientId });
+      setDocuments(rows);
+    } catch {
+      // Client screen still works; document errors surface on actions.
+    }
+  }, [clientId, listDocuments]);
+
+  useEffect(() => {
+    void loadDocuments();
+  }, [loadDocuments]);
 
   const goBack = () => {
     router.replace("/clients");
@@ -135,6 +165,52 @@ export default function ClientDetailScreen() {
                   ? cause.message
                   : "Не удалось удалить проект",
               );
+            }
+          })();
+        },
+      },
+    ]);
+  };
+
+  const handleImport = async () => {
+    if (docBusy) return;
+    setDocBusy(true);
+    setActionError(null);
+    try {
+      const imported = await importDocument(client.id, null);
+      if (!imported) return;
+      await loadDocuments();
+      router.push({
+        pathname: "/import/[id]",
+        params: {
+          id: imported.id,
+          from: "client",
+          clientId: client.id,
+        },
+      });
+    } catch (cause) {
+      setActionError(documentErrorMessage(cause));
+    } finally {
+      setDocBusy(false);
+    }
+  };
+
+  const confirmDeleteDocument = (docId: string, name: string) => {
+    Alert.alert("Удалить документ?", `«${name}» будет удалён с устройства.`, [
+      { text: "Отмена", style: "cancel" },
+      {
+        text: "Удалить",
+        style: "destructive",
+        onPress: () => {
+          void (async () => {
+            setActionError(null);
+            try {
+              await deleteDocument(docId);
+              setDocuments((previous) =>
+                previous.filter((item) => item.id !== docId),
+              );
+            } catch (cause) {
+              setActionError(documentErrorMessage(cause));
             }
           })();
         },
@@ -276,6 +352,80 @@ export default function ClientDetailScreen() {
           />
         </View>
       </View>
+
+      <View style={styles.section}>
+        <View style={styles.sectionHead}>
+          <Kicker>Документы</Kicker>
+          <Text style={styles.count}>{documents.length}</Text>
+        </View>
+        {documents.length > 0 ? (
+          <Panel padded={false}>
+            {documents.map((doc, index) => (
+              <View key={doc.id}>
+                {index > 0 ? <Divider /> : null}
+                <View style={styles.projectRow}>
+                  <Pressable
+                    style={styles.projectMain}
+                    onPress={() =>
+                      router.push({
+                        pathname: "/import/[id]",
+                        params: {
+                          id: doc.id,
+                          from: "client",
+                          clientId: client.id,
+                        },
+                      })
+                    }
+                    accessibilityRole="button"
+                    accessibilityLabel={`Открыть документ ${doc.fileName}`}
+                  >
+                    <Feather name="file-text" size={15} color={colors.muted} />
+                    <View style={styles.docText}>
+                      <Text style={styles.projectName} numberOfLines={1}>
+                        {doc.fileName}
+                      </Text>
+                      <Text style={styles.docMeta}>
+                        {formatLabel(doc.format)} · {formatBytes(doc.sizeBytes)}
+                        {doc.projectId ? " · проект" : ""}
+                      </Text>
+                    </View>
+                    <Feather
+                      name="chevron-right"
+                      size={16}
+                      color={colors.muted}
+                    />
+                  </Pressable>
+                  <Pressable
+                    style={styles.projectDelete}
+                    onPress={() =>
+                      confirmDeleteDocument(doc.id, doc.fileName)
+                    }
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Удалить документ ${doc.fileName}`}
+                  >
+                    <Feather name="trash-2" size={14} color={colors.muted} />
+                  </Pressable>
+                </View>
+              </View>
+            ))}
+          </Panel>
+        ) : (
+          <Text style={styles.emptyProjects}>
+            Документов пока нет. Импортируйте HTML, Word или Excel — файл
+            разберётся на телефоне, и вы увидите, что прочитано.
+          </Text>
+        )}
+        <Button
+          title="Импортировать документ"
+          variant="secondary"
+          small
+          onPress={() => void handleImport()}
+          loading={docBusy}
+          disabled={docBusy}
+          testID="client-import-document"
+        />
+      </View>
     </Screen>
   );
 }
@@ -344,6 +494,16 @@ const styles = StyleSheet.create({
     fontSize: 14,
     fontWeight: "600",
     color: colors.ink,
+  },
+  docText: {
+    flex: 1,
+    gap: 1,
+  },
+  docMeta: {
+    fontFamily: fonts.mono,
+    fontSize: 9,
+    letterSpacing: 0.3,
+    color: colors.muted,
   },
   projectDelete: {
     paddingVertical: spacing.md,

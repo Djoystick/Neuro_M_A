@@ -18,6 +18,7 @@ import {
 import { TextField } from "@/components/ui/TextField";
 import { Wordmark } from "@/components/ui/Wordmark";
 import { useLocalData } from "@/db/LocalDataProvider";
+import { documentErrorMessage } from "@/features/documents";
 import {
   completeOnboardingStep,
   onboardingProgress,
@@ -58,6 +59,7 @@ export default function OnboardingScreen() {
     saveOnboarding,
     saveProfile,
     createDemoClient,
+    importDocument,
     retry,
   } = useLocalData();
   const [name, setName] = useState("");
@@ -204,6 +206,26 @@ export default function OnboardingScreen() {
       router.replace("/");
     } catch (cause) {
       setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const importFirstDocument = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const imported = await importDocument(null, null);
+      if (!imported) return;
+      const finished = completeOnboardingStep(snapshot, "first_client");
+      await saveOnboarding(finished);
+      router.replace({
+        pathname: "/import/[id]",
+        params: { id: imported.id, from: "onboarding" },
+      });
+    } catch (cause) {
+      setFormError(documentErrorMessage(cause));
     } finally {
       setBusy(false);
     }
@@ -356,6 +378,13 @@ export default function OnboardingScreen() {
             testID="onboarding-demo"
           />
           <Button
+            title="Импортировать документ"
+            variant="secondary"
+            onPress={() => void importFirstDocument()}
+            disabled={busy}
+            testID="onboarding-import"
+          />
+          <Button
             title="Создать своего клиента"
             variant="secondary"
             onPress={() =>
@@ -393,15 +422,16 @@ export default function OnboardingScreen() {
         <Heading>С чего начнём?</Heading>
         <Lead>
           Демо-клиент уже с двумя проектами — можно посмотреть, как устроено
-          дерево. Или сразу создайте своего клиента.
+          дерево. Или импортируйте готовый документ: HTML, Word или Excel
+          разберутся на телефоне, и вы увидите, что прочитано.
         </Lead>
       </View>
 
       {formError ? <Notice tone="danger">{formError}</Notice> : null}
 
-      <Notice tone="info" title="Что дальше">
-        Интервью с Тимлидом и импорт документов HTML, Word и Excel появятся в
-        следующих обновлениях.
+      <Notice tone="info" title="Импорт на телефоне">
+        Файл до 20 МБ разбирается локально. До отправки в досье можно
+        исключить лишние блоки.
       </Notice>
     </Screen>
   );

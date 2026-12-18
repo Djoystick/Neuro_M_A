@@ -8,6 +8,13 @@
       "when": 1797610359072,
       "tag": "0000_fuzzy_silver_samurai",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797636058622,
+      "tag": "0001_striped_bill_hollister",
+      "breakpoints": true
     }
   ]
 }

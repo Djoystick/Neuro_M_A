@@ -1,4 +1,12 @@
+mod document;
+
 uniffi::setup_scaffolding!();
+
+/// Parses an imported HTML/DOCX/XLSX file into a normalized JSON document.
+#[uniffi::export]
+pub fn parse_document(file_name: String, data: Vec<u8>) -> String {
+    document::parse_document_json(&file_name, &data)
+}
 
 /// Version of the local document/export core.
 #[uniffi::export]

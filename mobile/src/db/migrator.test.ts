@@ -82,11 +82,14 @@ test("applies fresh database migrations and records them once", async () => {
     assert.ok(tables.includes(table), `missing table ${table}`);
   }
   const rows = migrationRows(db);
-  assert.equal(rows.length, 1);
-  assert.equal(Number(rows[0].created_at), journal.entries[0].when);
+  assert.equal(rows.length, journal.entries.length);
+  assert.equal(
+    Number(rows[rows.length - 1].created_at),
+    journal.entries[journal.entries.length - 1].when,
+  );
 
   await applyLocalMigrations(client);
-  assert.equal(migrationRows(db).length, 1);
+  assert.equal(migrationRows(db).length, journal.entries.length);
 });
 
 test("recovers database whose tables exist without migration record", async () => {
@@ -105,8 +108,11 @@ test("recovers database whose tables exist without migration record", async () =
   await applyLocalMigrations(sqliteClient(db));
 
   const rows = migrationRows(db);
-  assert.equal(rows.length, 1);
-  assert.equal(Number(rows[0].created_at), entry.when);
+  assert.equal(rows.length, journal.entries.length);
+  assert.equal(
+    Number(rows[rows.length - 1].created_at),
+    journal.entries[journal.entries.length - 1].when,
+  );
   const saved = db
     .prepare("SELECT name FROM clients WHERE id = ?")
     .get("client-1") as { name: string } | undefined;
@@ -128,5 +134,5 @@ test("recovers partially created schema from failed first migration", async () =
   await applyLocalMigrations(sqliteClient(db));
 
   assert.ok(tableNames(db).includes("runs"));
-  assert.equal(migrationRows(db).length, 1);
+  assert.equal(migrationRows(db).length, journal.entries.length);
 });

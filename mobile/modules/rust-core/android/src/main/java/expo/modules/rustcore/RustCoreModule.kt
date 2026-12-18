@@ -16,8 +16,11 @@ class RustCoreModule : Module() {
       }
     }
 
-    Function("coreVersion") {
-      uniffi.marketologai_core.coreVersion()
-    }
+      Function("coreVersion") {
+        uniffi.marketologai_core.coreVersion()
+      }
+      AsyncFunction("parseDocument") { fileName: String, data: ByteArray ->
+        uniffi.marketologai_core.parseDocument(fileName, data)
+      }
   }
 }

@@ -20,7 +20,13 @@ import type {
   LocalStore,
 } from "@/db/types";
 import { EMPTY_CHECKLIST } from "@/features/clients";
+import {
+  pickAndParseDocument,
+  type ImportedDocumentSummary,
+  type LocalImportedDocument,
+} from "@/features/documents";
 import type { OnboardingSnapshot } from "@/features/onboarding";
+import type { DocumentFilter } from "@/db/types";
 
 type LocalDataState = {
   loading: boolean;
@@ -43,6 +49,14 @@ type LocalDataContextValue = LocalDataState & {
   createProject: (clientId: string, name: string) => Promise<LocalProject>;
   deleteProject: (id: string) => Promise<void>;
   createDemoClient: () => Promise<LocalClient>;
+  importDocument: (
+    clientId?: string | null,
+    projectId?: string | null,
+  ) => Promise<LocalImportedDocument | null>;
+  listDocuments: (filter?: DocumentFilter) => Promise<ImportedDocumentSummary[]>;
+  getDocument: (id: string) => Promise<LocalImportedDocument | null>;
+  saveDocumentExclusions: (id: string, excludedBlockIds: string[]) => Promise<void>;
+  deleteDocument: (id: string) => Promise<void>;
 };
 
 function localDataErrorMessage(error: unknown): string {
@@ -222,6 +236,52 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     return client;
   }, [reloadClients, requireStore]);
 
+  const importDocument = useCallback(
+    async (clientId?: string | null, projectId?: string | null) => {
+      const picked = await pickAndParseDocument();
+      if (!picked) return null;
+      const store = requireStore();
+      const imported = await store.createImportedDocument({
+        clientId: clientId ?? null,
+        projectId: projectId ?? null,
+        fileName: picked.fileName,
+        mimeType: picked.mimeType,
+        document: picked.document,
+      });
+      await reloadClients(store);
+      return imported;
+    },
+    [reloadClients, requireStore],
+  );
+
+  const listDocuments = useCallback(
+    async (filter?: DocumentFilter) => {
+      return requireStore().getImportedDocuments(filter);
+    },
+    [requireStore],
+  );
+
+  const getDocument = useCallback(
+    async (id: string) => requireStore().getImportedDocument(id),
+    [requireStore],
+  );
+
+  const saveDocumentExclusions = useCallback(
+    async (id: string, excludedBlockIds: string[]) => {
+      await requireStore().updateDocumentExclusions(id, excludedBlockIds);
+    },
+    [requireStore],
+  );
+
+  const deleteDocument = useCallback(
+    async (id: string) => {
+      const store = requireStore();
+      await store.deleteImportedDocument(id);
+      await reloadClients(store);
+    },
+    [reloadClients, requireStore],
+  );
+
   const value = useMemo<LocalDataContextValue>(
     () => ({
       ...state,
@@ -235,15 +295,25 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       createProject,
       deleteProject,
       createDemoClient,
+      importDocument,
+      listDocuments,
+      getDocument,
+      saveDocumentExclusions,
+      deleteDocument,
     }),
     [
       createClient,
       createDemoClient,
       createProject,
       deleteClient,
+      deleteDocument,
       deleteProject,
+      getDocument,
+      importDocument,
+      listDocuments,
       resetOnboarding,
       retry,
+      saveDocumentExclusions,
       saveOnboarding,
       saveProfile,
       state,
