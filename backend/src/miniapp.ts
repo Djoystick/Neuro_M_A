@@ -9,7 +9,7 @@ import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { prefillDossier } from "./prefill.ts";
-import { addToRegistry, catalogRows, hostOf, probeModels, providerCatalog } from "./models/catalog.ts";
+import { addToRegistry, catalogRows, hostOf, probeState, providerCatalog, startProbe } from "./models/catalog.ts";
 import { discoverCompetitors } from "./competitors.ts";
 import { saveSerperKey, searchStatus, testSearch } from "./search-admin.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
@@ -794,19 +794,23 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         const r = getDb().prepare("DELETE FROM limits WHERE day = ?").run(todayStr());
         return sendJson(res, 200, { ok: true, reset: Number(r.changes ?? 0) });
       }
+      // Проверка доступности — фоновым процессом: медленная модель отвечает дольше, чем живёт HTTP-запрос.
       if (url.pathname === "/api/admin/models/probe" && req.method === "POST") {
         if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Проверка моделей — только владельцу" });
         const body = (await readJsonBody(req).catch(() => ({}))) as { models?: unknown };
         const picked = Array.isArray(body.models) ? body.models.map(String) : [];
-        // Проверка выбранного из каталога: одна строка на модель, а не весь реестр (он может идти минутами).
-        if (picked.length) {
-          const all = await catalogRows();
-          const rows = all.filter((r) => picked.includes(`${r.model}@${r.host}`));
-          const probed = await probeModels(rows);
-          return sendJson(res, 200, { ok: true, rows: probed });
+        if (!picked.length) {
+          const overview = await slotsOverview().catch((e) => [`ошибка: ${(e as Error).message}`]);
+          return sendJson(res, 200, { ok: true, overview });
         }
-        const overview = await slotsOverview().catch((e) => [`ошибка: ${(e as Error).message}`]);
-        return sendJson(res, 200, { ok: true, overview });
+        const started = startProbe(picked);
+        if (!started.ok) return sendJson(res, 409, { error: "busy", detail: started.reason });
+        return sendJson(res, 200, { ok: true, label: started.label });
+      }
+      if (url.pathname === "/api/admin/models/probe" && req.method === "GET") {
+        if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Проверка моделей — только владельцу" });
+        const label = url.searchParams.get("label") ?? undefined;
+        return sendJson(res, 200, probeState(Date.now, label ?? undefined));
       }
       if (url.pathname === "/api/admin/models/catalog" && req.method === "GET") {
         if (!isOwner(user)) return sendJson(res, 403, { error: "forbidden", detail: "Каталог моделей — только владельцу" });

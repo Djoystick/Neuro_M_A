@@ -1,6 +1,8 @@
 // Каталог моделей у провайдеров и ручная проверка доступности.
 // Зачем: реестр (models.yaml) говорит, кого звать; каталог провайдера — кого вообще можно позвать.
 // Админка показывает оба списка рядом, чтобы добавление новой модели не требовало SSH.
+import { mkdirSync, openSync, readFileSync, unlinkSync, writeFileSync } from "node:fs";
+import { spawn } from "node:child_process";
 import { loadProviders } from "../providers.ts";
 import { loadModels } from "./resolver.ts";
 import { hostOf, loadOverlay, saveOverlay } from "./overlay.ts";
@@ -158,4 +160,71 @@ export function addToRegistry(items: Array<{ model: string; host: string }>, slo
     invalidateCachedFile("config/models.yaml");
   }
   return { added, skipped };
+}
+
+// ── фоновая проверка: запуск и чтение результата ────────────────────────────
+export interface ProbeState {
+  running: null | { label: string; startedAt: number };
+  result: null | { label: string; date: string; rows: Array<{ model: string; host: string; ok: boolean; ms: number; error: string | null }> };
+}
+
+const PROBE_DIR = process.env.PROBE_DIR ?? "../testing";
+const PROBE_LOCK = `${PROBE_DIR}/probe-running.json`;
+
+function readJsonFile<T>(path: string): T | null {
+  try {
+    return JSON.parse(readFileSync(path, "utf8")) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Запуск проверки отдельным процессом: длинные ответы моделей не блокируют HTTP-запрос. */
+export function startProbe(models: string[], now = Date.now, cwd = process.cwd()): { ok: false; reason: string } | { ok: true; label: string } {
+  const state = probeState(now);
+  if (state.running) return { ok: false, reason: `проверка «${state.running.label}» уже идёт` };
+  if (!models.length) return { ok: false, reason: "не выбрано ни одной модели" };
+  mkdirSync(PROBE_DIR, { recursive: true });
+  const label = `p-${new Date(now()).toISOString().slice(5, 19).replace(/[-:T]/g, "")}`;
+  const log = `${PROBE_DIR}/probe-${label}.log`;
+  const fd = openSync(log, "a");
+  try {
+    const child = spawn(process.execPath, ["--env-file=.env", "src/cli/probe.ts", label, ...models], {
+      cwd,
+      env: { ...process.env, PROBE_DIR },
+      detached: true,
+      stdio: ["ignore", fd, fd],
+    });
+    child.unref();
+    writeFileSync(PROBE_LOCK, JSON.stringify({ label, startedAt: now(), pid: child.pid }), "utf8");
+    return { ok: true, label };
+  } catch (e) {
+    return { ok: false, reason: (e as Error).message };
+  }
+}
+
+/** Состояние проверки: живой pid = идёт, иначе читаем последний файл результата. */
+export function probeState(now = Date.now, label?: string): ProbeState {
+  const lock = readJsonFile<{ label: string; startedAt: number; pid: number }>(PROBE_LOCK);
+  let running: ProbeState["running"] = null;
+  if (lock) {
+    let alive = false;
+    try {
+      process.kill(lock.pid, 0);
+      alive = true;
+    } catch {
+      alive = false;
+    }
+    if (alive) running = { label: lock.label, startedAt: lock.startedAt };
+    else {
+      try {
+        unlinkSync(PROBE_LOCK);
+      } catch {
+        /* замок уже снят */
+      }
+    }
+  }
+  const name = label ?? lock?.label;
+  const file = name ? readJsonFile<ProbeState["result"] & object>(`${PROBE_DIR}/probe-${name}.json`) : null;
+  return { running, result: file ?? null };
 }

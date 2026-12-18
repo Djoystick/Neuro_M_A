@@ -64,20 +64,29 @@ export function QualityPanel() {
     } catch (e) { fail(e); haptic('error'); } finally { setBusy(''); }
   };
 
+  // Проверка идёт отдельным процессом на сервере: медленные модели отвечают 20–40 с,
+  // а запрос через Vercel столько не живёт. Поэтому запускаем и опрашиваем.
   const checkPicked = async () => {
     const models = [...picked];
     if (!models.length) return;
     setBusy('probe'); setNote('Проверяю ' + models.length + ' моделей…');
     try {
-      const r = await postJson('/api/admin/models/probe', { models }) as { rows: Probe[] };
-      setProbe((prev) => {
-        const next = new Map(prev);
-        for (const row of r.rows) next.set(key(row), row);
-        return next;
-      });
-      const ok = r.rows.filter((x) => x.ok).length;
-      setNote('Отвечают ' + ok + ' из ' + r.rows.length);
-      haptic('ok');
+      const r = await postJson('/api/admin/models/probe', { models }) as { label: string };
+      for (let i = 0; i < 40; i += 1) {
+        await new Promise((res) => setTimeout(res, 3000));
+        const st = await getJson('/api/admin/models/probe?label=' + encodeURIComponent(r.label)) as { running: unknown; result: { rows: Probe[] } | null };
+        if (!st.result) continue;
+        setProbe((prev) => {
+          const next = new Map(prev);
+          for (const row of st.result!.rows) next.set(key(row), row);
+          return next;
+        });
+        const ok = st.result.rows.filter((x) => x.ok).length;
+        setNote('Отвечают ' + ok + ' из ' + st.result.rows.length);
+        haptic('ok');
+        return;
+      }
+      setNote('Проверка идёт дольше обычного — загляни позже');
     } catch (e) { fail(e); haptic('error'); } finally { setBusy(''); }
   };
 
