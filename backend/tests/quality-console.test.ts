@@ -33,6 +33,17 @@ test("замок с мёртвым pid снимается, живой pid = пр
   rmSync(join(dir, "qbench-running.json"));
 });
 
+test("идущий прогон показывает прогресс из файла qbench-*.progress.json", () => {
+  writeFileSync(join(dir, "qbench-running.json"), JSON.stringify({ label: "alive", startedAt: 1, pid: process.pid }), "utf8");
+  writeFileSync(join(dir, "qbench-alive.progress.json"), JSON.stringify({ done: 12, total: 56, current: "m@nexus · smm" }), "utf8");
+  const st = runState();
+  assert.equal(st.running?.done, 12);
+  assert.equal(st.running?.total, 56);
+  assert.equal(st.running?.current, "m@nexus · smm");
+  rmSync(join(dir, "qbench-running.json"));
+  rmSync(join(dir, "qbench-alive.progress.json"));
+});
+
 test("рейтинг не применяется из прогона с одной моделью", () => {
   write("qbench-single.json", run("single", [{ model: "a@iishko", score: 80, avgSeconds: 40 }]));
   const res = applyRun("single");

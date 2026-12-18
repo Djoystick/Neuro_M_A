@@ -43,6 +43,16 @@ for (const slot of Object.keys(config.slots)) {
   }
 }
 const candidates = explicit.length ? explicit : fromConfigKeys;
+const qdir = process.env.QUALITY_DIR ?? "../testing";
+const progressPath = `${qdir}/qbench-${label}.progress.json`;
+const startedAt = Date.now();
+const totalCells = candidates.length * TASKS.length;
+const writeProgress = (current: string | null): void => {
+  try {
+    mkdirSync(qdir, { recursive: true });
+    writeFileSync(progressPath, JSON.stringify({ label, startedAt, done: cells.length, total: totalCells, current, updatedAt: Date.now() }), "utf8");
+  } catch { /* прогресс не должен ронять прогон */ }
+};
 
 const textOf = (out: unknown): string => (typeof out === "string" ? out : String((out as { text?: string })?.text ?? ""));
 
@@ -61,6 +71,7 @@ interface Cell {
 }
 
 const cells: Cell[] = [];
+writeProgress(null);
 console.log(`[qbench] ${label}: моделей ${candidates.length}, задач ${TASKS.length}, режим: ${isUnbounded() ? "потолок" : "поставка"}`);
 for (const model of candidates) {
   process.env.LLM_FORCE_MODEL = model;
@@ -79,6 +90,7 @@ for (const model of candidates) {
     if (error && /LLM недоступен|нет ключа|HTTP 4\d\d/.test(error) && cells.filter((c) => c.model === model).length === 0) {
       alive = false;
       cells.push({ model, task: task.id, mechanic: task.mechanic, seconds, chars: 0, total: 0, criteria: {}, notes: [error], judge: null, judgeIssues: [], error });
+      writeProgress(`${model} · ${task.id}`);
       break;
     }
     const checks = error ? [] : task.checks(text);
@@ -104,6 +116,7 @@ for (const model of candidates) {
       judgeIssues: issues,
       error: error || undefined,
     });
+    writeProgress(`${model} · ${task.id}`);
     console.log(
       `[qbench] ${model} ${task.id}: ${error ? "FAIL " + error.slice(0, 60) : `${merged.total} (${seconds}s, ${text.length} симв.)`}`,
     );
@@ -113,6 +126,7 @@ for (const model of candidates) {
 }
 
 // Итог по модели: сумма баллов (качество первым), затем время как справочная величина.
+writeProgress(null);
 const summary = candidates
   .map((model) => {
     const own = cells.filter((c) => c.model === model);

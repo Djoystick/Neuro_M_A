@@ -8,6 +8,7 @@ import { probeTelegram } from "./net.ts";
 import { startMiniAppServer } from "./miniapp.ts";
 import { startCronJobs } from "./cron.ts";
 import { startWatchdog } from "./watchdog.ts";
+import { startModelChecks } from "./models/checks.ts";
 import { ownerId } from "./access.ts";
 
 const army = loadArmy();
@@ -77,6 +78,8 @@ if (adminToken) {
   // Сторож каналов и моделей: отчёт каждые 30 минут в админ-бот, сам чинит переименования.
   startWatchdog({ token: adminToken, ownerId: ownerId() });
   console.log("[watchdog] каналы и модели: проверка каждые 30 мин, пишет только при сбое");
+  startModelChecks();
+  console.log("[checks] доступность пула: L1 каждые 30 мин, L2 раз в 6 ч, тихо (только в админку)");
 } else {
   console.warn("[army] Скрытый админ-бот НЕ запущен: ADMIN_SETTING_BOT пуст в .env — впиши токен @AdmnSet_Bot");
 }

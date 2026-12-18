@@ -22,6 +22,23 @@ export interface HealthState {
 }
 
 const states = new Map<string, HealthState>();
+// Карантин по итогам L1-проверки: две неудачи подряд — модель уходит из ротации
+// на 10 минут; успешный L1 снимает карантин сразу («самовосстановление»).
+const CHECK_QUARANTINE_MS = 10 * 60_000;
+const checkPauses = new Map<string, { fails: number; until: number }>();
+export function applyCheckStatus(key: string, alive: boolean, now = Date.now()): void {
+  if (alive) {
+    checkPauses.delete(key);
+    return;
+  }
+  const cur = checkPauses.get(key) ?? { fails: 0, until: 0 };
+  cur.fails += 1;
+  if (cur.fails >= 2) cur.until = now + CHECK_QUARANTINE_MS;
+  checkPauses.set(key, cur);
+}
+export function checkQuarantinedUntil(key: string): number {
+  return checkPauses.get(key)?.until ?? 0;
+}
 const state = (key: string): HealthState => {
   let s = states.get(key);
   if (!s) {
@@ -81,7 +98,7 @@ export function recordFail(
 
 /** Модель на паузе прямо сейчас. */
 export function isBlocked(key: string, now = Date.now()): boolean {
-  return state(key).downUntil > now;
+  return state(key).downUntil > now || checkQuarantinedUntil(key) > now;
 }
 
 /** Состояние одной модели (для админки и журнала). */
@@ -92,13 +109,14 @@ export function healthOf(key: string): Readonly<HealthState> {
 /** Снимок всех известных моделей: ключ -> состояние. */
 export function healthSnapshot(): Array<{ key: string; state: Readonly<HealthState>; blocked: boolean }> {
   const now = Date.now();
-  return [...states.entries()].map(([key, s]) => ({ key, state: { ...s }, blocked: s.downUntil > now }));
+  const keys = new Set([...states.keys(), ...checkPauses.keys()]);
+  return [...keys].map((key) => ({ key, state: { ...state(key) }, blocked: isBlocked(key, now) }));
 }
 
 /** Сброс состояния (тесты и ручное «разблокировать» из админки). */
 export function resetHealth(key?: string): void {
-  if (key) states.delete(key);
-  else states.clear();
+  if (key) { states.delete(key); checkPauses.delete(key); }
+  else { states.clear(); checkPauses.clear(); }
 }
 
 /**

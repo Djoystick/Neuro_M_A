@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, openSync, readdirSync, readFileSync, statSync, u
 import { spawn } from "node:child_process";
 import { loadModels, sortedEntries } from "../models/resolver.ts";
 import { loadRanking, orderFromSummary, saveRanking, type Ranking } from "../models/ranking.ts";
+import { hostOf } from "../models/overlay.ts";
 
 export interface QualityCell {
   model: string;
@@ -22,7 +23,7 @@ export interface QualityRun {
   cells: QualityCell[];
 }
 export interface QualityState {
-  running: null | { label: string; startedAt: number };
+  running: null | { label: string; startedAt: number; done: number; total: number; current: string | null };
   latest: null | { label: string; date: string; models: number; tasks: number };
 }
 
@@ -69,7 +70,10 @@ export function runState(now = Date.now): QualityState {
     } catch {
       alive = false;
     }
-    if (alive) running = { label: lock.label, startedAt: lock.startedAt };
+    if (alive) {
+      const progress = readJson<{ done?: number; total?: number; current?: string | null }>(`${TESTS}/qbench-${lock.label}.progress.json`);
+      running = { label: lock.label, startedAt: lock.startedAt, done: progress?.done ?? 0, total: progress?.total ?? 0, current: progress?.current ?? null };
+    }
     else {
       try {
         unlinkSync(STATE);
@@ -84,8 +88,22 @@ export function runState(now = Date.now): QualityState {
   };
 }
 
+/** Остановка идущего прогона: сигнал процессу и снятие замка. */
+export function stopRun(): { ok: boolean; label?: string; reason?: string } {
+  const lock = readJson<{ label: string; pid: number }>(STATE);
+  if (!lock) return { ok: false, reason: "прогон не идёт" };
+  try {
+    process.kill(-lock.pid, "SIGTERM");
+  } catch {
+    try { process.kill(lock.pid, "SIGTERM"); } catch { /* процесс уже завершился */ }
+  }
+  try { unlinkSync(STATE); } catch { /* замок уже снят */ }
+  try { unlinkSync(`${TESTS}/qbench-${lock.label}.progress.json`); } catch { /* нет файла */ }
+  return { ok: true, label: lock.label };
+}
+
 /** Запуск прогона: одна живая модель на канал (как в реестре), метка — из времени. */
-export function startRun(opts: { models?: string[]; now?: () => number; cwd?: string } = {}): { ok: false; reason: string } | { ok: true; label: string } {
+export function startRun(opts: { models?: string[]; now?: () => number; cwd?: string; unbounded?: boolean } = {}): { ok: false; reason: string } | { ok: true; label: string } {
   const state = runState();
   if (state.running) return { ok: false, reason: `прогон «${state.running.label}» уже идёт` };
   const now = opts.now ?? Date.now;
@@ -95,11 +113,14 @@ export function startRun(opts: { models?: string[]; now?: () => number; cwd?: st
   mkdirSync(TESTS, { recursive: true });
   mkdirSync("data", { recursive: true });
   const log = `data/qbench-${label}.log`;
+  try { unlinkSync(`${TESTS}/qbench-${label}.progress.json`); } catch { /* прошлый прогресс */ }
   const fd = openSync(log, "a");
   try {
-    const child = spawn(process.execPath, ["--env-file=.env", "src/cli/qbench.ts", label, ...models], {
+    const args = ["--env-file=.env", "src/cli/qbench.ts", label, ...models];
+    if (opts.unbounded) args.push("--unbounded");
+    const child = spawn(process.execPath, args, {
       cwd: opts.cwd ?? process.cwd(),
-      env: { ...process.env, APP_DB_PATH: `data/qbench-${label}.db` },
+      env: { ...process.env, APP_DB_PATH: `data/qbench-${label}.db`, QUALITY_DIR: TESTS },
       detached: true,
       stdio: ["ignore", fd, fd],
     });
@@ -111,13 +132,13 @@ export function startRun(opts: { models?: string[]; now?: () => number; cwd?: st
   }
 }
 
-/** По одной модели на канал: прогон не дублирует один и тот же id с двух хостов. */
+/** Один и тот же id не дублируется, даже если он есть на двух хостах. */
 export function onekeyPerModel(): string[] {
   const cfg = loadModels();
   const out: string[] = [];
   for (const slot of Object.keys(cfg.slots)) {
     for (const e of sortedEntries(cfg, slot)) {
-      const host = e.base_url.includes("nexus") ? "nexus" : e.base_url.includes("reformboss") ? "iishko" : "other";
+      const host = hostOf(e.base_url);
       const key = `${e.model}@${host}`;
       if (!out.includes(key)) out.push(key);
     }

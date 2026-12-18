@@ -10,6 +10,8 @@ import {
   orderByHealth,
   resetHealth,
   healthOf,
+  healthSnapshot,
+  applyCheckStatus,
   RATE_LIMIT_PAUSE_MS,
   UNAVAILABLE_PAUSE_MS,
 } from "../src/models/health.ts";
@@ -65,6 +67,22 @@ test("успех возвращает модель в строй и обнуля
   assert.equal(s.fails, 0);
   assert.equal(s.downUntil, 0);
   assert.equal(isBlocked(k, 10), false);
+});
+
+test("два провала L1 — карантин на 10 минут, успешный L1 снимает сразу", () => {
+  resetHealth();
+  const k = "q|m";
+  const now = Date.now();
+  applyCheckStatus(k, false, now);
+  assert.equal(isBlocked(k, now + 1), false);
+  applyCheckStatus(k, false, now);
+  assert.equal(isBlocked(k, now + 9 * 60_000), true);
+  assert.equal(isBlocked(k, now + 10 * 60_000 + 1), false);
+  assert.ok(healthSnapshot().some((h) => h.key === k && h.blocked));
+  applyCheckStatus(k, false, now);
+  applyCheckStatus(k, true, now + 1);
+  assert.equal(isBlocked(k, now + 2), false);
+  resetHealth();
 });
 
 test("порядок: заблокированные уходят в конец, внутри группы — по качеству", () => {

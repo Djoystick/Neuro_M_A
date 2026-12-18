@@ -53,7 +53,7 @@ describe('Админка владельца', () => {
     expect(await screen.findByText('111222333')).toBeTruthy();
     expect(screen.getByText('-1006060760534')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Убрать доступ 111222333' }));
-    expect(vi.mocked(putJson)).toHaveBeenCalledWith('/api/admin/settings', { access: { mode: 'allowlist', allowed_chats: [-1006060760534], beta_users: [] } });
+    expect(vi.mocked(putJson)).toHaveBeenCalledWith('/api/admin/settings', { access: { mode: 'allowlist', allowed_chats: [-1006060760534], beta_users: [], beta_message: 'Закрытая бета' } });
   });
   it('403 показывает закрытый экран', async () => {
     const { ApiError } = await import('../shared/api');

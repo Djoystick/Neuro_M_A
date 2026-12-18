@@ -298,11 +298,18 @@ button.trow:hover { background: var(--panel-2); }
 .field textarea { min-height: 72px; resize: vertical; }
 .field input:focus, .field textarea:focus, .field select:focus { outline: none; border-color: var(--accent); }
 
+.limit-group { margin: 12px 0 16px; }
+.limit-group h4 { margin: 0 0 8px; font-size: 10.5px; letter-spacing: var(--track); text-transform: uppercase; color: var(--muted); font-weight: 500; }
+.limits-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 2px 14px; }
+.limits-grid .field { margin-bottom: 8px; }
+
 /* ── панели и состояния ──────────────────────────────────────────────── */
 .panel { padding: 14px 0; border-bottom: 1px solid var(--line); }
 .panel:last-child { border-bottom: 0; }
 .btnrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
 .btnrow .search { flex: 1 1 200px; margin: 0; }
+.btnrow .check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.btnrow .check input { width: 14px; height: 14px; accent-color: var(--accent); }
 
 .alert, .okbox {
   margin: 10px 0;
@@ -451,3 +458,56 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
 .chip-model small { flex: none; color: var(--muted); font-size: 9.5px; letter-spacing: .04em; text-transform: uppercase; }
 
 .danger-zone { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
+
+/* ── плотность и выравнивание (EVA): числа вправо, текст не ломает сетку ── */
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.trunc { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clamp-1 { display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.row-meta { display: flex; justify-content: space-between; gap: 10px; font-size: 11.5px; color: var(--muted); margin-top: 4px; }
+.overview-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.overview-head h2, .overview-head h3 { margin: 0; }
+.split-2 { display: grid; gap: 14px; }
+@media (min-width: 560px) { .split-2 { grid-template-columns: 1fr 1fr; } }
+.trow > * { min-width: 0; overflow-wrap: anywhere; }
+.trow { align-items: baseline; }
+
+/* Свёрнутые второстепенные блоки: экран не превращается в полотно. */
+.fold { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 8px; }
+.fold > summary { cursor: pointer; list-style: none; font-size: 12px; font-weight: 650; letter-spacing: .02em; color: var(--ink); padding: 4px 0; }
+.fold > summary::-webkit-details-marker { display: none; }
+.fold > summary::after { content: ' +'; color: var(--muted); }
+.fold[open] > summary::after { content: ' −'; }
+.fold.slim { border-top: 0; margin: 6px 0 0; padding-top: 0; }
+.fold.slim > summary { font-size: 11px; font-weight: 500; color: var(--muted); }
+
+/* Кольцо EVA: одна цифра без легенды. */
+.gauge-card { display: flex; align-items: center; gap: 14px; margin: 4px 0 14px; }
+.gauge-card svg { width: 84px; height: 84px; flex: none; }
+.gauge__track { fill: none; stroke: var(--line); stroke-width: 9; }
+.gauge__val { fill: none; stroke: var(--accent); stroke-width: 9; stroke-linecap: butt; transition: stroke-dashoffset .4s var(--ease); }
+.gauge__num { fill: var(--accent); font-family: var(--mono); font-size: 17px; font-weight: 600; }
+.gauge__text { font-size: 11.5px; color: var(--muted); }
+.gauge__text b { display: block; color: var(--ink); font-size: 13px; margin-bottom: 2px; }
+
+/* Прогресс фонового прогона: «N из M», а не «Идёт» без конца. */
+.progress { margin: 8px 0 12px; font-size: 11.5px; color: var(--muted); }
+.progress .share-track { margin-top: 5px; }
+
+/* Список состояния моделей: точка + имя + канал + статус + время. */
+.status-list { border-top: 1px solid var(--line); }
+.status-item { border-bottom: 1px solid var(--line); }
+.status-item > summary { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 8px 2px; cursor: pointer; list-style: none; }
+.status-item > summary::-webkit-details-marker { display: none; }
+.status-item > summary .st { font-family: var(--mono); font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.status-body { padding: 0 2px 8px 18px; }
+.status-item .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); flex: none; }
+.status-item .dot.ok { background: var(--data); }
+.status-item .dot.warn { background: var(--warn); }
+.status-item .dot.bad { background: var(--danger); }
+.status-item .dot.mute { background: var(--line-strong); }
+.status-list .status-item:not(details) { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; min-height: 34px; padding: 5px 2px; }
+
+/* Вкладки не должны обрезаться на телефоне: скролл со снапом. */
+.mobile-nav { overflow-x: auto; scroll-snap-type: x proximity; scrollbar-width: none; }
+.mobile-nav::-webkit-scrollbar { display: none; }
+.mobile-nav > button { scroll-snap-align: start; flex: none; }

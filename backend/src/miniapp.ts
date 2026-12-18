@@ -9,11 +9,12 @@ import { getDb, todayStr } from "./db.ts";
 import { loadArmy } from "./config.ts";
 import { listClients, listAllClients, updateClientById, deleteClientById, validateDossier, dossierCompleteness, upsertClient, getClientById, getActiveClientId, setActiveClient, type ClientDossier } from "./clients.ts";
 import { prefillDossier } from "./prefill.ts";
+import { readHealth, checkJob, startCheckJob, poolTargets, type Target } from "./models/checks.ts";
 import { addToRegistry, catalogRows, hostOf, probeState, providerCatalog, startProbe } from "./models/catalog.ts";
 import { discoverCompetitors } from "./competitors.ts";
 import { saveSerperKey, searchStatus, testSearch } from "./search-admin.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
-import { applyRun, latestRun, runState, startRun } from "./quality/console.ts";
+import { applyRun, latestRun, onekeyPerModel, runState, startRun, stopRun } from "./quality/console.ts";
 import { createShopInvoiceLink, SHOP_STARS, shopStarsFor } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
 import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
@@ -657,6 +658,34 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
       }
 
       // ---------- админка владельца: всё техническое только здесь ----------
+      // Здоровье моделей: источник правды для «Системы → Модели». Читаем из БД, а не из памяти
+      // вкладки: после перезагрузки статусы остаются на месте.
+      if (url.pathname === "/api/admin/models/health" && req.method === "GET") {
+        return sendJson(res, 200, {
+          l1: readHealth("L1"),
+          l2: readHealth("L2"),
+          job: checkJob(),
+          pool: poolTargets().map((t) => ({ model: t.model, host: t.host, key: Boolean(t.key_env && process.env[t.key_env]) })),
+        });
+      }
+      if (url.pathname === "/api/admin/models/check" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const level = body.level === "L2" ? "L2" : "L1";
+        const only = Array.isArray(body.models) ? body.models.map(String) : undefined;
+        let targets: Target[] | undefined;
+        if (only?.length) {
+          // Проверять можно и модель из каталога, ещё не добавленную в пул.
+          const known = poolTargets();
+          const outside = only.filter((k) => !known.some((t) => `${t.model}@${t.host}` === k || t.model === k));
+          if (outside.length) {
+            const rows = await catalogRows(false);
+            targets = [...known, ...rows
+              .filter((r) => outside.includes(`${r.model}@${r.host}`))
+              .map((r) => ({ model: r.model, host: r.host, base_url: r.base_url, key_env: r.key_env }))];
+          }
+        }
+        return sendJson(res, 200, { job: startCheckJob(level, only, targets) });
+      }
       if (url.pathname === "/api/admin/dashboard" && req.method === "GET") {
         const d = dashboardData();
         const models = await slotsOverview().catch(() => [] as string[]);
@@ -691,6 +720,7 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         const run = latestRun();
         return sendJson(res, 200, {
           ...state,
+          available: onekeyPerModel(),
           run: run
             ? {
                 label: run.label,
@@ -704,11 +734,17 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         });
       }
       if (url.pathname === "/api/admin/quality/run" && req.method === "POST") {
-        const body = (await readJsonBody(req).catch(() => ({}))) as { models?: unknown };
+        const body = (await readJsonBody(req).catch(() => ({}))) as { models?: unknown; unbounded?: unknown };
         const picked = Array.isArray(body.models) ? body.models.map(String) : [];
-        const started = startRun(picked.length ? { models: picked } : {});
+        // На время тестов ограничения сняты (режим «потолок»); явный unbounded:false возвращает поставку.
+        const started = startRun({ ...(picked.length ? { models: picked } : {}), unbounded: body.unbounded !== false });
         if (!started.ok) return sendJson(res, 409, { error: "busy", detail: started.reason });
         return sendJson(res, 200, { label: started.label });
+      }
+      if (url.pathname === "/api/admin/quality/stop" && req.method === "POST") {
+        const stopped = stopRun();
+        if (!stopped.ok) return sendJson(res, 409, { error: "idle", detail: stopped.reason });
+        return sendJson(res, 200, { ok: true, label: stopped.label });
       }
       if (url.pathname === "/api/admin/quality/apply" && req.method === "POST") {
         const body = await readJsonBody(req);
@@ -817,9 +853,13 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         const refresh = url.searchParams.get("refresh") === "1";
         const providers = await providerCatalog(refresh);
         const rows = await catalogRows(false);
+        const l1 = new Map(readHealth("L1").map((r) => [`${r.model}@${r.host}`, r]));
         return sendJson(res, 200, {
           providers: providers.map((p) => ({ id: p.id, name: p.name, host: hostOf(p.base_url), enabled: p.enabled, has_key: p.has_key, ms: p.ms, error: p.error ?? null, count: p.models.length })),
-          rows: rows.map((r) => ({ model: r.model, host: r.host, in_pool: r.in_pool })),
+          rows: rows.map((r) => {
+            const h = l1.get(`${r.model}@${r.host}`);
+            return { model: r.model, host: r.host, in_pool: r.in_pool, status: h?.status ?? null, checked_at: h?.checked_at ?? null };
+          }),
         });
       }
       if (url.pathname === "/api/admin/models/add" && req.method === "POST") {
@@ -827,6 +867,15 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         const body = await readJsonBody(req);
         const items = Array.isArray(body.items) ? body.items.map((x: { model?: unknown; host?: unknown }) => ({ model: String(x.model ?? ""), host: String(x.host ?? "") })).filter((x: { model: string; host: string }) => x.model && x.host) : [];
         if (!items.length) return sendJson(res, 400, { error: "invalid", detail: "Пустой список моделей" });
+        // В пул попадает только та модель, чья доступность подтверждена L1 (ok или limit).
+        const l1 = new Map(readHealth("L1").map((r) => [`${r.model}@${r.host}`, r]));
+        const unchecked = items.filter((it: { model: string; host: string }) => {
+          const st = l1.get(`${it.model}@${it.host}`)?.status;
+          return st !== "ok" && st !== "limit";
+        });
+        if (unchecked.length) {
+          return sendJson(res, 400, { error: "invalid", detail: "Сначала проверьте доступность (L1): " + unchecked.map((x: { model: string; host: string }) => `${x.model}@${x.host}`).join(", ") });
+        }
         const result = addToRegistry(items, Array.isArray(body.slots) ? body.slots.map(String) : undefined);
         return sendJson(res, 200, { ok: true, ...result });
       }
