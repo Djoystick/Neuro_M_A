@@ -98,6 +98,7 @@ jobs:
       - name: Expo prebuild Android
         run: |
           CI=1 npx expo prebuild --platform android --no-install
+          sed -i 's/^networkTimeout=.*/networkTimeout=120000/' android/gradle/wrapper/gradle-wrapper.properties
           if grep -q '^reactNativeArchitectures=' android/gradle.properties; then
             sed -i 's/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a/' android/gradle.properties
           else
@@ -109,7 +110,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --stacktrace || {
-            echo "Retrying Gradle build after transient plugin resolution failure"
+            echo "Retrying Gradle build after transient network failure"
             ./gradlew assembleRelease --no-daemon --stacktrace
           }
 
@@ -134,3 +135,20 @@ jobs:
           path: mobile/android/app/build/outputs/apk/release/marketologai-android-arm64.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Send APK to Telegram
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+        run: |
+          APK=android/app/build/outputs/apk/release/marketologai-android-arm64.apk
+          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            echo "Telegram delivery secrets are missing" >&2
+            exit 1
+          fi
+          VERSION=$(node -p "require('./package.json').version")
+          SHORT="${GITHUB_SHA:0:7}"
+          SHA=$(sha256sum "$APK" | cut -d' ' -f1 | cut -c1-16)
+          CAPTION=$(printf 'Маркетолог.AI · обновление %s\nСборка %s · APK arm64 · %s' "$VERSION" "$SHORT" "$SHA")
+          curl -sS --fail -F chat_id="$TG_CHAT_ID" -F document=@"$APK" -F caption="$CAPTION" "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument" -o /tmp/tg.json
+          jq -e '.ok == true' /tmp/tg.json >/dev/null
