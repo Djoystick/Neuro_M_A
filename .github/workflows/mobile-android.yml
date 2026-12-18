@@ -108,7 +108,10 @@ jobs:
         working-directory: mobile/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace
+          ./gradlew assembleRelease --no-daemon --stacktrace || {
+            echo "Retrying Gradle build after transient plugin resolution failure"
+            ./gradlew assembleRelease --no-daemon --stacktrace
+          }
 
       - name: Verify APK contains Rust core
         run: |
