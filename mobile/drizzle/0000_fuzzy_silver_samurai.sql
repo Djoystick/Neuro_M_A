@@ -1,4 +1,4 @@
-CREATE TABLE `clients` (
+CREATE TABLE IF NOT EXISTS `clients` (
 	`id` text PRIMARY KEY NOT NULL,
 	`name` text NOT NULL,
 	`industry` text DEFAULT '' NOT NULL,
@@ -8,7 +8,7 @@ CREATE TABLE `clients` (
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE `dossier_answers` (
+CREATE TABLE IF NOT EXISTS `dossier_answers` (
 	`id` text PRIMARY KEY NOT NULL,
 	`client_id` text NOT NULL,
 	`question` text NOT NULL,
@@ -18,8 +18,8 @@ CREATE TABLE `dossier_answers` (
 	FOREIGN KEY (`client_id`) REFERENCES `clients`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE INDEX `dossier_answers_client_idx` ON `dossier_answers` (`client_id`);--> statement-breakpoint
-CREATE TABLE `imported_documents` (
+CREATE INDEX IF NOT EXISTS `dossier_answers_client_idx` ON `dossier_answers` (`client_id`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `imported_documents` (
 	`id` text PRIMARY KEY NOT NULL,
 	`client_id` text,
 	`file_name` text NOT NULL,
@@ -31,8 +31,8 @@ CREATE TABLE `imported_documents` (
 	FOREIGN KEY (`client_id`) REFERENCES `clients`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
-CREATE INDEX `imported_documents_client_idx` ON `imported_documents` (`client_id`);--> statement-breakpoint
-CREATE TABLE `onboarding_state` (
+CREATE INDEX IF NOT EXISTS `imported_documents_client_idx` ON `imported_documents` (`client_id`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `onboarding_state` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`current_step` text DEFAULT 'welcome' NOT NULL,
 	`completed_steps` text DEFAULT '[]' NOT NULL,
@@ -40,7 +40,7 @@ CREATE TABLE `onboarding_state` (
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE `profiles` (
+CREATE TABLE IF NOT EXISTS `profiles` (
 	`id` integer PRIMARY KEY NOT NULL,
 	`display_name` text DEFAULT '' NOT NULL,
 	`role` text DEFAULT '' NOT NULL,
@@ -48,7 +48,7 @@ CREATE TABLE `profiles` (
 	`updated_at` integer NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE `projects` (
+CREATE TABLE IF NOT EXISTS `projects` (
 	`id` text PRIMARY KEY NOT NULL,
 	`client_id` text NOT NULL,
 	`name` text NOT NULL,
@@ -58,8 +58,8 @@ CREATE TABLE `projects` (
 	FOREIGN KEY (`client_id`) REFERENCES `clients`(`id`) ON UPDATE no action ON DELETE cascade
 );
 --> statement-breakpoint
-CREATE INDEX `projects_client_idx` ON `projects` (`client_id`);--> statement-breakpoint
-CREATE TABLE `reports` (
+CREATE INDEX IF NOT EXISTS `projects_client_idx` ON `projects` (`client_id`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `reports` (
 	`id` text PRIMARY KEY NOT NULL,
 	`run_id` text,
 	`client_id` text,
@@ -72,8 +72,8 @@ CREATE TABLE `reports` (
 	FOREIGN KEY (`client_id`) REFERENCES `clients`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
-CREATE INDEX `reports_run_idx` ON `reports` (`run_id`);--> statement-breakpoint
-CREATE TABLE `runs` (
+CREATE INDEX IF NOT EXISTS `reports_run_idx` ON `reports` (`run_id`);--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS `runs` (
 	`id` text PRIMARY KEY NOT NULL,
 	`project_id` text,
 	`agent` text NOT NULL,
@@ -84,4 +84,4 @@ CREATE TABLE `runs` (
 	FOREIGN KEY (`project_id`) REFERENCES `projects`(`id`) ON UPDATE no action ON DELETE set null
 );
 --> statement-breakpoint
-CREATE INDEX `runs_project_idx` ON `runs` (`project_id`);
+CREATE INDEX IF NOT EXISTS `runs_project_idx` ON `runs` (`project_id`);

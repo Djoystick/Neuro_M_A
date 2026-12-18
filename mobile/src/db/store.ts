@@ -1,6 +1,5 @@
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/op-sqlite";
-import { migrate } from "drizzle-orm/op-sqlite/migrator";
 import * as Crypto from "expo-crypto";
 import { isSQLCipher, open } from "@op-engineering/op-sqlite";
 
@@ -11,7 +10,7 @@ import {
 } from "@/features/onboarding";
 import { getSecret, setSecret, SECURE_KEYS } from "@/lib/secure-storage";
 
-import { journal, migrations } from "./migrations.generated";
+import { applyLocalMigrations } from "./migrator";
 import { onboardingState, profiles, schema } from "./schema";
 import type { LocalProfile, LocalStore } from "./types";
 
@@ -39,9 +38,9 @@ async function createNativeStore(): Promise<LocalStore> {
   const encryptionKey = await getOrCreateDbKey();
   const client = open({ name: DB_NAME, encryptionKey });
   await client.execute("PRAGMA foreign_keys = ON");
+  await applyLocalMigrations(client);
 
   const db = drizzle(client, { schema });
-  await migrate(db, { journal, migrations });
 
   const store: LocalStore = {
     encrypted: true,

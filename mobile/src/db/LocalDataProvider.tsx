@@ -28,6 +28,16 @@ type LocalDataContextValue = LocalDataState & {
   resetOnboarding: () => Promise<void>;
 };
 
+function localDataErrorMessage(error: unknown): string {
+  if (error instanceof Error) {
+    const cause = (error as { cause?: unknown }).cause;
+    if (cause instanceof Error && cause.message) return cause.message;
+    if (typeof cause === "string" && cause) return cause;
+    return error.message;
+  }
+  return "Не удалось открыть локальную базу";
+}
+
 const INITIAL_STATE: LocalDataState = {
   loading: false,
   error: null,
@@ -75,10 +85,7 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
         storeRef.current = null;
         setState({
           loading: false,
-          error:
-            error instanceof Error
-              ? error.message
-              : "Не удалось открыть локальную базу",
+          error: localDataErrorMessage(error),
           snapshot: null,
           profile: null,
           encrypted: false,
