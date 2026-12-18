@@ -102,10 +102,33 @@ export function rankModels(rows: RankInput[], band = SPEED_BAND): string[] {
     .map((r) => r.key);
 }
 
+/** Строки прогона качества — вход для порядка слотов. */
 export interface RunSummaryRow {
   model: string;
   score: number;
   avgSeconds: number;
+}
+
+/**
+ * Порядок слотов из прогона. Внутри полосы ±5 баллов решает скорость (SPEED_BAND),
+ * поэтому медленная модель не выигрывает за счёт шума прогона.
+ * Слоты передаются снаружи: реестр импортирует этот модуль, обратный импорт дал бы цикл.
+ */
+export function orderFromSummary(
+  summary: RunSummaryRow[],
+  slots: Record<string, Array<{ model: string; base_url: string; priority: number }>>,
+): Record<string, string[]> {
+  const byModel = new Map(summary.map((s) => [s.model, { score: s.score, seconds: s.avgSeconds }]));
+  const order: Record<string, string[]> = {};
+  for (const [slot, entries] of Object.entries(slots)) {
+    const rows = entries.map((e) => {
+      const key = modelKey(e.model, e.base_url);
+      const hit = byModel.get(key);
+      return { key, score: hit?.score ?? -1, seconds: hit?.seconds ?? 0, model: e.model, priority: e.priority };
+    });
+    order[slot] = [...new Set(rankModels(rows))];
+  }
+  return order;
 }
 
 /** Ключи верхушки слота: по ним проверяем, что два прогона согласны. */

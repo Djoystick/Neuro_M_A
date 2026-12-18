@@ -4,7 +4,7 @@
 // Без --auto применяет вручную; с --auto требует, чтобы два последних прогона согласились.
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { loadModels, sortedEntries } from "../models/resolver.ts";
-import { applyRanking, canAutoApply, loadRanking, modelKey, rankModels, saveRanking, topKeys, type Ranking } from "../models/ranking.ts";
+import { applyRanking, canAutoApply, loadRanking, modelKey, orderFromSummary, saveRanking, topKeys, type Ranking } from "../models/ranking.ts";
 import type { ModelEntry } from "../types.ts";
 
 interface RunFile {
@@ -36,24 +36,10 @@ function runFiles(): string[] {
  * (SPEED_BAND), поэтому медленная модель не выигрывает за счёт шума прогона.
  */
 function orderFromRun(run: RunFile): Record<string, string[]> {
-  const byModel = new Map(run.summary.map((s) => [s.model, { score: s.score, seconds: s.avgSeconds }]));
   const cfg = loadModels();
-  const order: Record<string, string[]> = {};
-  for (const slot of Object.keys(cfg.slots)) {
-    const entries: ModelEntry[] = sortedEntries(cfg, slot);
-    const rows = entries.map((e) => {
-      const hit = byModel.get(modelKey(e.model, e.base_url));
-      return {
-        key: modelKey(e.model, e.base_url),
-        score: hit?.score ?? -1,
-        seconds: hit?.seconds ?? 0,
-        model: e.model,
-        priority: e.priority,
-      };
-    });
-    order[slot] = [...new Set(rankModels(rows))];
-  }
-  return order;
+  const slots: Record<string, ModelEntry[]> = {};
+  for (const slot of Object.keys(cfg.slots)) slots[slot] = sortedEntries(cfg, slot);
+  return orderFromSummary(run.summary, slots);
 }
 
 const cmd = process.argv[2] ?? "show";

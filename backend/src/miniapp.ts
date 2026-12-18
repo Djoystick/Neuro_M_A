@@ -12,6 +12,7 @@ import { prefillDossier } from "./prefill.ts";
 import { discoverCompetitors } from "./competitors.ts";
 import { saveSerperKey, searchStatus, testSearch } from "./search-admin.ts";
 import { loadAccess, listEntitlements, grantTrial, hasUsedTrial, switchStartEmployee, startEmployeeForAccount, planForAccount, ownerId } from "./access.ts";
+import { applyRun, latestRun, runState, startRun } from "./quality/console.ts";
 import { createShopInvoiceLink, SHOP_STARS, shopStarsFor } from "./payments.ts";
 import { resolveActiveAccount, setActiveAccount, listMembers, setMemberStatus, listGroups, getAccount } from "./accounts.ts";
 import { STAFF_CATALOG, STAFF_PRESETS, STAFF_LIMITS, getAccountStaff, setAccountStaff, getClientStaff, setClientStaff, validateStaffSelection } from "./staff.ts";
@@ -683,6 +684,34 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
           }),
         }));
         return sendJson(res, 200, { ranking: ranking ? { generatedAt: ranking.generatedAt, source: ranking.source } : null, slots });
+      }
+      if (url.pathname === "/api/admin/quality" && req.method === "GET") {
+        const state = runState();
+        const run = latestRun();
+        return sendJson(res, 200, {
+          ...state,
+          run: run
+            ? {
+                label: run.label,
+                date: run.date,
+                tasks: run.tasks ?? [],
+                judgeModel: run.judgeModel ?? null,
+                summary: run.summary ?? [],
+                cells: (run.cells ?? []).map((c) => ({ model: c.model, task: c.task, total: c.total, seconds: c.seconds, error: c.error ?? null })),
+              }
+            : null,
+        });
+      }
+      if (url.pathname === "/api/admin/quality/run" && req.method === "POST") {
+        const started = startRun();
+        if (!started.ok) return sendJson(res, 409, { error: "busy", detail: started.reason });
+        return sendJson(res, 200, { label: started.label });
+      }
+      if (url.pathname === "/api/admin/quality/apply" && req.method === "POST") {
+        const body = await readJsonBody(req);
+        const applied = applyRun(String(body.label ?? ""));
+        if (!applied.ok) return sendJson(res, 400, { error: "invalid", detail: applied.reason });
+        return sendJson(res, 200, { order: applied.order, changed: applied.changed });
       }
       if (url.pathname === "/api/admin/clients" && req.method === "GET") {
         return sendJson(res, 200, { clients: dashboardData().clients });
