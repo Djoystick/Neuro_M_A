@@ -55,7 +55,7 @@ jobs:
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+          targets: aarch64-linux-android
 
       - name: Cache Rust
         uses: Swatinem/rust-cache@v2
@@ -77,8 +77,9 @@ jobs:
           ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.1.12297006
           NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.1.12297006
         run: |
+          rm -rf ../../modules/rust-core/android/src/main/jniLibs
           cargo ndk \
-            -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 \
+            -t arm64-v8a \
             -o ../../modules/rust-core/android/src/main/jniLibs \
             build --locked --release --lib
           cargo run --locked --bin uniffi-bindgen -- generate \
@@ -95,7 +96,13 @@ jobs:
           npm test
 
       - name: Expo prebuild Android
-        run: CI=1 npx expo prebuild --platform android --no-install
+        run: |
+          CI=1 npx expo prebuild --platform android --no-install
+          if grep -q '^reactNativeArchitectures=' android/gradle.properties; then
+            sed -i 's/^reactNativeArchitectures=.*/reactNativeArchitectures=arm64-v8a/' android/gradle.properties
+          else
+            echo 'reactNativeArchitectures=arm64-v8a' >> android/gradle.properties
+          fi
 
       - name: Build release APK
         working-directory: mobile/android
@@ -108,16 +115,19 @@ jobs:
           APK=android/app/build/outputs/apk/release/app-release.apk
           test -f "$APK"
           ls -lh "$APK"
-          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
-            unzip -l "$APK" | grep -q "lib/$abi/libmarketologai_core.so"
-          done
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libmarketologai_core.so"
           unzip -l "$APK" | grep -q "lib/arm64-v8a/libjnidispatch.so"
-          sha256sum "$APK"
+          if unzip -l "$APK" | grep -qE 'lib/(armeabi-v7a|x86_64|x86)/'; then
+            echo "Unexpected non-arm64 native libs in APK" >&2
+            exit 1
+          fi
+          cp "$APK" android/app/build/outputs/apk/release/marketologai-android-arm64.apk
+          sha256sum android/app/build/outputs/apk/release/marketologai-android-arm64.apk
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: marketologai-android-apk
-          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          name: marketologai-android-apk-arm64
+          path: mobile/android/app/build/outputs/apk/release/marketologai-android-arm64.apk
           if-no-files-found: error
           retention-days: 30
