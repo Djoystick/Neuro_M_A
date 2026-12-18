@@ -1,0 +1,318 @@
+// HTTP-слой мобильного API (/api/app): тонкая обёртка над app-auth.ts.
+// Возвращает false для чужих путей, чтобы miniapp.ts продолжил обработку как раньше.
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { APP_VERSION } from "./version.ts";
+import {
+  billingMode,
+  clearRateLimit,
+  findSessionByToken,
+  hitRateLimit,
+  isValidPassword,
+  listAppDevices,
+  loginAppUser,
+  logoutSession,
+  normalizeLogin,
+  publicDevice,
+  publicUser,
+  recoverAppUser,
+  registerAppUser,
+  registrationOpen,
+  revokeAppDevice,
+  touchDevice,
+  type AppDeviceRow,
+  type AppUserRow,
+} from "./app-auth.ts";
+
+const MAX_BODY_BYTES = 16 * 1024;
+const RATE_WINDOW_MS = 10 * 60 * 1000;
+const LOGIN_RATE_MAX = 10;
+const RECOVER_RATE_MAX = 10;
+const REGISTER_RATE_MAX = 10;
+
+class HttpError extends Error {
+  status: number;
+  code: string;
+  headers: Record<string, string>;
+
+  constructor(status: number, code: string, headers: Record<string, string> = {}) {
+    super(code);
+    this.status = status;
+    this.code = code;
+    this.headers = headers;
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, data: unknown, headers: Record<string, string> = {}): void {
+  res.writeHead(status, {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    ...headers,
+  });
+  res.end(JSON.stringify(data));
+}
+
+function bodyToString(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    let settled = false;
+
+    const cleanup = () => {
+      req.removeListener("data", onData);
+      req.removeListener("end", onEnd);
+      req.removeListener("error", onError);
+    };
+
+    const fail = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      req.resume();
+      reject(err);
+    };
+
+    const onData = (chunk: Buffer | string) => {
+      const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+      size += buf.length;
+      if (size > MAX_BODY_BYTES) {
+        fail(new HttpError(413, "payload_too_large"));
+        return;
+      }
+      chunks.push(buf);
+    };
+
+    const onEnd = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolve(Buffer.concat(chunks).toString("utf8"));
+    };
+
+    const onError = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      reject(err);
+    };
+
+    const declared = Number(req.headers["content-length"] ?? "");
+    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+      fail(new HttpError(413, "payload_too_large"));
+      return;
+    }
+
+    req.on("data", onData);
+    req.on("end", onEnd);
+    req.on("error", onError);
+  });
+}
+
+async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const text = (await bodyToString(req)).trim();
+  if (!text) throw new HttpError(400, "invalid_json");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new HttpError(400, "invalid_json");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new HttpError(400, "invalid_json");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function clientIp(req: IncomingMessage): string {
+  const remote = req.socket.remoteAddress ?? "unknown";
+  const isLoopback = remote === "127.0.0.1" || remote === "::1" || remote === "::ffff:127.0.0.1" || remote.startsWith("127.");
+  if (isLoopback) {
+    const raw = req.headers["x-forwarded-for"];
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    const first = value?.split(",")[0]?.trim();
+    if (first) return first;
+  }
+  return remote;
+}
+
+function bearerToken(req: IncomingMessage): string | null {
+  const raw = req.headers.authorization;
+  const header = Array.isArray(raw) ? raw[0] : raw;
+  if (!header) return null;
+  const match = /^Bearer\s+(\S+)$/i.exec(header.trim());
+  if (!match) return null;
+  const token = match[1] ?? "";
+  return token.length > 0 && token.length <= 512 ? token : null;
+}
+
+function authenticate(req: IncomingMessage, res: ServerResponse): { user: AppUserRow; device: AppDeviceRow; rawToken: string } | null {
+  const rawToken = bearerToken(req);
+  if (!rawToken) {
+    sendJson(res, 401, { error: "unauthorized" });
+    return null;
+  }
+  const session = findSessionByToken(rawToken);
+  if (!session) {
+    sendJson(res, 401, { error: "unauthorized" });
+    return null;
+  }
+  if (session.user.status !== "active") {
+    sendJson(res, 403, { error: "account_blocked" });
+    return null;
+  }
+  return { ...session, rawToken };
+}
+
+function methodNotAllowed(res: ServerResponse, allow: string): true {
+  sendJson(res, 405, { error: "method_not_allowed" }, { Allow: allow });
+  return true;
+}
+
+function rateLimited(res: ServerResponse, retryAfterSec: number): true {
+  sendJson(res, 429, { error: "rate_limited" }, { "Retry-After": String(retryAfterSec) });
+  return true;
+}
+
+export async function handleAppApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const path = url.pathname;
+  if (path !== "/api/app" && !path.startsWith("/api/app/")) return false;
+
+  try {
+    if (path === "/api/app/health") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      sendJson(res, 200, {
+        ok: true,
+        service: "marketologai-app",
+        version: APP_VERSION,
+        registration_open: registrationOpen(),
+        billing_mode: billingMode(),
+      });
+      return true;
+    }
+
+    if (path === "/api/app/auth/register") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const body = await readJsonBody(req);
+      if (!registrationOpen()) {
+        sendJson(res, 403, { error: "registration_closed" });
+        return true;
+      }
+      const limit = hitRateLimit(`register:${clientIp(req)}`, REGISTER_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const result = registerAppUser(body);
+      if (!result.ok) {
+        sendJson(res, result.status, { error: result.error });
+        return true;
+      }
+      sendJson(res, 201, {
+        token: result.token,
+        user: result.user,
+        device: result.device,
+        recovery_codes: result.recovery_codes,
+      });
+      return true;
+    }
+
+    if (path === "/api/app/auth/login") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const body = await readJsonBody(req);
+      const key = `login:${clientIp(req)}:${normalizeLogin(body.login)}`;
+      const limit = hitRateLimit(key, LOGIN_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const result = loginAppUser(body);
+      if (!result.ok) {
+        sendJson(res, result.status, { error: result.error });
+        return true;
+      }
+      clearRateLimit(key);
+      sendJson(res, 200, { token: result.token, user: result.user, device: result.device });
+      return true;
+    }
+
+    if (path === "/api/app/auth/logout") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      logoutSession(session.rawToken);
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    if (path === "/api/app/auth/recover") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const body = await readJsonBody(req);
+      if (!isValidPassword(body.new_password)) {
+        sendJson(res, 400, { error: "invalid_password" });
+        return true;
+      }
+      const key = `recover:${clientIp(req)}:${normalizeLogin(body.login)}`;
+      const limit = hitRateLimit(key, RECOVER_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const result = recoverAppUser(body);
+      if (!result.ok) {
+        sendJson(res, result.status, { error: result.error });
+        return true;
+      }
+      clearRateLimit(key);
+      sendJson(res, 200, {
+        token: result.token,
+        user: result.user,
+        device: result.device,
+        recovery_codes: result.recovery_codes,
+      });
+      return true;
+    }
+
+    if (path === "/api/app/me") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const seenAt = touchDevice(session.device.id);
+      const device = publicDevice({ ...session.device, last_seen_at: seenAt });
+      sendJson(res, 200, {
+        user: publicUser(session.user),
+        device,
+        billing_mode: billingMode(),
+        registration_open: registrationOpen(),
+      });
+      return true;
+    }
+
+    if (path === "/api/app/devices") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      sendJson(res, 200, { devices: listAppDevices(session.user.id, session.device.id) });
+      return true;
+    }
+
+    const deviceMatch = /^\/api\/app\/devices\/([^/]+)$/.exec(path);
+    if (deviceMatch) {
+      if (req.method !== "DELETE") return methodNotAllowed(res, "DELETE");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      let deviceId = deviceMatch[1] ?? "";
+      try {
+        deviceId = decodeURIComponent(deviceId);
+      } catch {
+        // оставляем как есть — такого id всё равно нет
+      }
+      if (!revokeAppDevice(session.user.id, deviceId)) {
+        sendJson(res, 404, { error: "not_found" });
+        return true;
+      }
+      sendJson(res, 200, { ok: true });
+      return true;
+    }
+
+    sendJson(res, 404, { error: "not_found" });
+    return true;
+  } catch (err) {
+    if (err instanceof HttpError) {
+      sendJson(res, err.status, { error: err.code }, err.headers);
+      return true;
+    }
+    console.error(`[app-api] ${req.method ?? "?"} ${path}: ${(err as Error)?.message ?? "unknown error"}`);
+    if (!res.headersSent) sendJson(res, 500, { error: "internal_error" });
+    return true;
+  }
+}

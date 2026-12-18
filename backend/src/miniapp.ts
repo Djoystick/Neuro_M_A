@@ -26,6 +26,7 @@ import { applyRanking, loadRanking, modelKey } from "./models/ranking.ts";
 import { slotsOverview } from "./llm.ts";
 import { recentTaskRuns, recordTaskEvent } from "./task-events.ts";
 import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
+import { handleAppApi } from "./app-api.ts";
 
 interface TgUser { id: number; first_name?: string; last_name?: string; username?: string }
 
@@ -373,6 +374,8 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
   const server = createServer(async (req: IncomingMessage, res: ServerResponse) => {
     const url = new URL(req.url ?? "/", "http://localhost");
     try {
+      // Мобильное API /api/app/* живёт отдельно от Telegram-авторизации пульта.
+      if (await handleAppApi(req, res, url)) return;
       // Два самостоятельных интерфейса: пульт пользователя на / и админка владельца на /admin.
       // Админка как страница доступна всем, но данные отдаются только владельцу (403 на /api/admin/*).
       if (url.pathname === "/" || url.pathname === "/app" || url.pathname === "/admin" || url.pathname === "/admin/") {

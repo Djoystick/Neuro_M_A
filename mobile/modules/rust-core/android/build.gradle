@@ -1,0 +1,22 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'expo.modules.rustcore'
+version = '0.1.0'
+
+android {
+  namespace "expo.modules.rustcore"
+
+  defaultConfig {
+    versionCode 1
+    versionName "0.1.0"
+    consumerProguardFiles 'consumer-rules.pro'
+  }
+}
+
+dependencies {
+  // UniFFI's Kotlin bindings load the Rust cdylib through JNA.
+  implementation 'net.java.dev.jna:jna:5.13.0@aar'
+}

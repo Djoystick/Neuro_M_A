@@ -1,0 +1,117 @@
+name: Mobile Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "mobile/**"
+      - ".github/workflows/mobile-android.yml"
+
+concurrency:
+  group: mobile-android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "mobile/native/rust-core -> target"
+
+      - name: Test and probe Rust core
+        working-directory: mobile/native/rust-core
+        run: |
+          cargo test --locked
+          cargo run --locked --bin core-probe
+
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --version 3.5.7 --locked
+
+      - name: Build Rust core for Android and generate Kotlin bindings
+        working-directory: mobile/native/rust-core
+        env:
+          ANDROID_NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.1.12297006
+          NDK_HOME: ${{ env.ANDROID_SDK_ROOT }}/ndk/27.1.12297006
+        run: |
+          cargo ndk \
+            -t arm64-v8a -t armeabi-v7a -t x86_64 -t x86 \
+            -o ../../modules/rust-core/android/src/main/jniLibs \
+            build --locked --release --lib
+          cargo run --locked --bin uniffi-bindgen -- generate \
+            --library target/aarch64-linux-android/release/libmarketologai_core.so \
+            --language kotlin \
+            --out-dir ../../modules/rust-core/android/src/main/java
+
+      - name: Install JS dependencies
+        run: npm ci
+
+      - name: Typecheck and test JS
+        run: |
+          npm run typecheck
+          npm test
+
+      - name: Expo prebuild Android
+        run: CI=1 npx expo prebuild --platform android --no-install
+
+      - name: Build release APK
+        working-directory: mobile/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace
+
+      - name: Verify APK contains Rust core
+        run: |
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          ls -lh "$APK"
+          for abi in arm64-v8a armeabi-v7a x86_64 x86; do
+            unzip -l "$APK" | grep -q "lib/$abi/libmarketologai_core.so"
+          done
+          unzip -l "$APK" | grep -q "lib/arm64-v8a/libjnidispatch.so"
+          sha256sum "$APK"
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: marketologai-android-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30

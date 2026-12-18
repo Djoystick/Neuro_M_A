@@ -1,3 +1,10 @@
+## [0.36.0] - 2026-12-18 - Reborn P0: приложение, аккаунты и Rust-ядро
+- `mobile/`: Expo/React Native каркас «Маркетолог.AI» — онбординг (приветствие → профиль), вход, регистрация с кодами восстановления, вкладки «Клиенты / Задания / Настройки», локальная БД SQLCipher (`expo-sqlite/kv-store`).
+- Бэкенд `/api/app/*`: регистрация, вход, восстановление пароля, список устройств и отзыв, `me`, health; CLI `npm run app:devices -- list|revoke|block|unblock`.
+- Rust-ядро `mobile/native/rust-core`: UniFFI-библиотека `marketologai_core`, JNI-мост через JNA, локальный probe; сборка во всех 4 ABI в GitHub Actions.
+- GitHub Actions `Mobile Android APK`: тесты JS/Rust, prebuild, release APK с проверкой наличия `libmarketologai_core.so` и `libjnidispatch.so`, артефакт на 30 дней.
+- Скиллы Expo/React Native/Vercel сохранены в `skills/`; план Reborn — `docs/REBORN-PLAN.md`.
+
 ## [0.35.0] - 2026-12-18 - Реорганизация админки: один пульт управления
 - «Обзор»: один селектор периода, 4 KPI, кольцо бюджета — без второй KPI-сетки и дублей.
 - «Штат»: слот = текущая модель + «ещё N», бары расхода сотрудников, без 70 чипов.

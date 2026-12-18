@@ -1,0 +1,67 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import {
+  completeOnboardingStep,
+  initialOnboarding,
+  normalizeOnboarding,
+  onboardingProgress,
+} from "./onboarding";
+
+test("initial onboarding starts at welcome and is not completed", () => {
+  const snapshot = initialOnboarding();
+  assert.deepEqual(snapshot, {
+    currentStep: "welcome",
+    completedSteps: [],
+    completed: false,
+  });
+  assert.deepEqual(onboardingProgress(snapshot), {
+    current: 1,
+    total: 2,
+    label: "Шаг 1 из 2",
+  });
+});
+
+test("welcome -> profile -> completed advances progress", () => {
+  const afterWelcome = completeOnboardingStep(initialOnboarding(), "welcome");
+  assert.equal(afterWelcome.currentStep, "profile");
+  assert.equal(afterWelcome.completed, false);
+  assert.deepEqual(afterWelcome.completedSteps, ["welcome"]);
+  assert.equal(onboardingProgress(afterWelcome).current, 2);
+
+  const finished = completeOnboardingStep(afterWelcome, "profile");
+  assert.equal(finished.currentStep, "profile");
+  assert.equal(finished.completed, true);
+  assert.deepEqual(finished.completedSteps, ["welcome", "profile"]);
+});
+
+test("normalizeOnboarding repairs broken or legacy state", () => {
+  assert.deepEqual(normalizeOnboarding(null), initialOnboarding());
+
+  const repaired = normalizeOnboarding({
+    currentStep: "unknown",
+    completedSteps: ["unknown", "welcome"],
+    completed: false,
+  });
+  assert.equal(repaired.currentStep, "welcome");
+  assert.deepEqual(repaired.completedSteps, ["welcome"]);
+  assert.equal(repaired.completed, false);
+
+  const legacyCompleted = normalizeOnboarding({
+    currentStep: "profile",
+    completed: true,
+  });
+  assert.deepEqual(legacyCompleted.completedSteps, ["welcome", "profile"]);
+  assert.equal(legacyCompleted.completed, true);
+});
+
+test("completed onboarding resumes on canonical last step", () => {
+  const resumed = normalizeOnboarding({
+    currentStep: "bogus",
+    completedSteps: ["welcome", "profile"],
+    completed: true,
+  });
+  assert.equal(resumed.currentStep, "profile");
+  assert.equal(resumed.completed, true);
+  assert.equal(onboardingProgress(resumed).current, 2);
+});

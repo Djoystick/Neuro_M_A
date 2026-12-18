@@ -1,0 +1,36 @@
+{
+  "expo": {
+    "name": "Маркетолог.AI",
+    "slug": "marketologai",
+    "scheme": "marketologai",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#06090a",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "com.marketologai.app"
+    },
+    "android": {
+      "package": "com.marketologai.app",
+      "versionCode": 1,
+      "adaptiveIcon": {
+        "backgroundColor": "#06090a",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false,
+      "edgeToEdgeEnabled": true
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-secure-store"
+    ]
+  }
+}

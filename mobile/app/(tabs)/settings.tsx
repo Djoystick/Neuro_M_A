@@ -1,0 +1,595 @@
+import React, { useCallback, useEffect, useState } from "react";
+import {
+  ActivityIndicator,
+  Alert,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
+import Constants from "expo-constants";
+import { Feather } from "@expo/vector-icons";
+import { useRouter } from "expo-router";
+
+import { useAuth } from "@/auth/AuthProvider";
+import { Button } from "@/components/ui/Button";
+import { Screen } from "@/components/ui/Screen";
+import {
+  Badge,
+  Divider,
+  Heading,
+  Kicker,
+  Lead,
+  Notice,
+  Panel,
+} from "@/components/ui/Surface";
+import { TextField } from "@/components/ui/TextField";
+import { Wordmark } from "@/components/ui/Wordmark";
+import { useLocalData } from "@/db/LocalDataProvider";
+import {
+  ApiError,
+  appApi,
+  errorMessage,
+  isUnauthorizedError,
+  type AppDevice,
+  type MeResponse,
+} from "@/lib/api";
+import { formatDate, platformLabel } from "@/lib/format";
+import { coreVersion } from "@/lib/rust-core";
+import { colors, fonts, spacing } from "@/theme";
+import {
+  validateProfileName,
+  validateRole,
+} from "@/utils/validation";
+
+function Row({ label, value }: { label: string; value: string }) {
+  return (
+    <View style={styles.metaRow}>
+      <Text style={styles.metaLabel}>{label}</Text>
+      <Text style={styles.metaValue}>{value}</Text>
+    </View>
+  );
+}
+
+export default function SettingsScreen() {
+  const router = useRouter();
+  const {
+    token,
+    user,
+    device,
+    logout,
+    handleUnauthorized,
+  } = useAuth();
+  const {
+    profile,
+    encrypted,
+    saveProfile,
+    resetOnboarding,
+  } = useLocalData();
+
+  const [serverInfo, setServerInfo] = useState<MeResponse | null>(null);
+  const [devices, setDevices] = useState<AppDevice[]>([]);
+  const [devicesLoading, setDevicesLoading] = useState(true);
+  const [devicesError, setDevicesError] = useState<string | null>(null);
+  const [busyDeviceId, setBusyDeviceId] = useState<number | null>(null);
+
+  const [editing, setEditing] = useState(false);
+  const [name, setName] = useState(profile?.displayName ?? "");
+  const [role, setRole] = useState(profile?.role ?? "");
+  const [fieldErrors, setFieldErrors] = useState<{ name?: string | null; role?: string | null }>({});
+  const [profileSaving, setProfileSaving] = useState(false);
+  const [profileNotice, setProfileNotice] = useState<string | null>(null);
+  const [profileError, setProfileError] = useState<string | null>(null);
+  const [resetting, setResetting] = useState(false);
+
+  useEffect(() => {
+    if (!editing) {
+      setName(profile?.displayName ?? "");
+      setRole(profile?.role ?? "");
+    }
+  }, [editing, profile]);
+
+  const loadDevices = useCallback(async () => {
+    if (!token) return;
+    setDevicesLoading(true);
+    setDevicesError(null);
+    try {
+      const [me, list] = await Promise.all([
+        appApi.me(token),
+        appApi.devices(token),
+      ]);
+      setServerInfo(me);
+      setDevices(list.devices);
+    } catch (error) {
+      if (isUnauthorizedError(error)) {
+        await handleUnauthorized();
+        return;
+      }
+      setDevicesError(errorMessage(error));
+    } finally {
+      setDevicesLoading(false);
+    }
+  }, [handleUnauthorized, token]);
+
+  useEffect(() => {
+    void loadDevices();
+  }, [loadDevices]);
+
+  const currentUser = serverInfo?.user ?? user;
+  const currentDevice = serverInfo?.device ?? device;
+
+  const startEditing = () => {
+    setName(profile?.displayName ?? "");
+    setRole(profile?.role ?? "");
+    setFieldErrors({});
+    setProfileError(null);
+    setProfileNotice(null);
+    setEditing(true);
+  };
+
+  const cancelEditing = () => {
+    setEditing(false);
+    setFieldErrors({});
+    setProfileError(null);
+  };
+
+  const submitProfile = async () => {
+    if (profileSaving) return;
+    const nextErrors = {
+      name: validateProfileName(name),
+      role: validateRole(role),
+    };
+    setFieldErrors(nextErrors);
+    setProfileError(null);
+    setProfileNotice(null);
+    if (nextErrors.name || nextErrors.role) return;
+
+    setProfileSaving(true);
+    try {
+      await saveProfile({ displayName: name.trim(), role: role.trim() });
+      setEditing(false);
+      setProfileNotice("Профиль сохранён");
+    } catch (error) {
+      setProfileError(errorMessage(error));
+    } finally {
+      setProfileSaving(false);
+    }
+  };
+
+  const confirmLogout = () => {
+    Alert.alert(
+      "Выйти из аккаунта?",
+      "Токен этого устройства будет отозван. Локальные данные останутся на телефоне.",
+      [
+        { text: "Отмена", style: "cancel" },
+        {
+          text: "Выйти",
+          style: "destructive",
+          onPress: () => void logout(),
+        },
+      ],
+    );
+  };
+
+  const revoke = (item: AppDevice, isCurrent: boolean) => {
+    Alert.alert(
+      "Отключить устройство?",
+      `${item.name} потеряет доступ к аккаунту.`,
+      [
+        { text: "Отмена", style: "cancel" },
+        {
+          text: "Отключить",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              if (!token || busyDeviceId !== null) return;
+              setBusyDeviceId(item.id);
+              setDevicesError(null);
+              try {
+                await appApi.revokeDevice(token, item.id);
+                if (isCurrent) {
+                  await handleUnauthorized();
+                  return;
+                }
+                const list = await appApi.devices(token);
+                setDevices(list.devices);
+              } catch (error) {
+                if (isUnauthorizedError(error)) {
+                  await handleUnauthorized();
+                } else {
+                  setDevicesError(errorMessage(error));
+                }
+              } finally {
+                setBusyDeviceId(null);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
+  const confirmResetWizard = () => {
+    Alert.alert(
+      "Пройти визард заново?",
+      "Шаги онбординга сбросятся. Профиль, клиенты и отчёты останутся на месте.",
+      [
+        { text: "Отмена", style: "cancel" },
+        {
+          text: "Сбросить",
+          style: "destructive",
+          onPress: () => {
+            void (async () => {
+              if (resetting) return;
+              setResetting(true);
+              setProfileError(null);
+              try {
+                await resetOnboarding();
+                router.replace("/onboarding");
+              } catch (error) {
+                setProfileError(errorMessage(error));
+              } finally {
+                setResetting(false);
+              }
+            })();
+          },
+        },
+      ],
+    );
+  };
+
+  const appVersion = Constants.expoConfig?.version ?? "0.1.0";
+  const rustVersion = coreVersion();
+
+  return (
+    <Screen>
+      <View style={styles.wordmark}>
+        <Wordmark size="sm" />
+      </View>
+
+      <View style={styles.header}>
+        <Kicker>Настройки</Kicker>
+        <Heading>Аккаунт и данные</Heading>
+        <Lead>
+          Профиль, устройства и локальная база — коротко и по делу.
+        </Lead>
+      </View>
+
+      {profileError ? (
+        <Notice tone="danger">{profileError}</Notice>
+      ) : null}
+      {profileNotice ? (
+        <Notice tone="success">{profileNotice}</Notice>
+      ) : null}
+
+      <Text style={styles.sectionTitle}>Аккаунт</Text>
+      <Panel style={styles.panel}>
+        <Row label="Логин" value={currentUser?.login ? `@${currentUser.login}` : "—"} />
+        <Divider />
+        <Row label="Создан" value={formatDate(currentUser?.created_at)} />
+        <Divider />
+        <Row
+          label="Устройство"
+          value={
+            currentDevice
+              ? `${currentDevice.name} · ${platformLabel(currentDevice.platform)}`
+              : "—"
+          }
+        />
+        <Button
+          title="Выйти из аккаунта"
+          variant="danger"
+          small
+          onPress={confirmLogout}
+          style={styles.action}
+          testID="settings-logout"
+        />
+      </Panel>
+
+      <Text style={styles.sectionTitle}>Профиль</Text>
+      <Panel style={styles.panel}>
+        {editing ? (
+          <View style={styles.form}>
+            <TextField
+              label="Имя"
+              value={name}
+              onChangeText={(value) => {
+                setName(value);
+                if (fieldErrors.name) {
+                  setFieldErrors((previous) => ({ ...previous, name: null }));
+                }
+              }}
+              error={fieldErrors.name}
+              placeholder="Как к вам обращаться"
+              autoCapitalize="words"
+              autoComplete="name"
+              textContentType="name"
+            />
+            <TextField
+              label="Сфера или роль"
+              value={role}
+              onChangeText={(value) => {
+                setRole(value);
+                if (fieldErrors.role) {
+                  setFieldErrors((previous) => ({ ...previous, role: null }));
+                }
+              }}
+              error={fieldErrors.role}
+              hint="Необязательно"
+              placeholder="Чем занимаетесь"
+              returnKeyType="done"
+              onSubmitEditing={() => void submitProfile()}
+            />
+            <View style={styles.editActions}>
+              <Button
+                title="Сохранить"
+                onPress={() => void submitProfile()}
+                loading={profileSaving}
+                disabled={profileSaving}
+                testID="profile-save"
+              />
+              <Button
+                title="Отмена"
+                variant="ghost"
+                onPress={cancelEditing}
+                disabled={profileSaving}
+              />
+            </View>
+          </View>
+        ) : (
+          <>
+            <Row
+              label="Имя"
+              value={profile?.displayName?.trim() || "Не указано"}
+            />
+            <Divider />
+            <Row
+              label="Сфера"
+              value={profile?.role?.trim() || "Не указана"}
+            />
+            <Button
+              title={profile ? "Изменить" : "Заполнить"}
+              variant="secondary"
+              small
+              onPress={startEditing}
+              style={styles.action}
+              testID="profile-edit"
+            />
+          </>
+        )}
+      </Panel>
+
+      <Text style={styles.sectionTitle}>Локальные данные</Text>
+      <Panel style={styles.panel}>
+        <Row
+          label="Ядро документов"
+          value={rustVersion ? `RustCore ${rustVersion}` : "Веб-предпросмотр"}
+        />
+        <Divider />
+        <View style={styles.rowBetween}>
+          <Text style={styles.body}>База на этом телефоне</Text>
+          <Badge
+            label={encrypted ? "SQLCipher" : "Без шифрования"}
+            tone={encrypted ? "success" : "muted"}
+          />
+        </View>
+        <Text style={styles.hint}>
+          {encrypted
+            ? "SQLCipher включён. Досье и отчёты защищены и не уходят на сервер."
+            : "Веб-предпросмотр: локальные данные не шифруются. В Android-сборке включён SQLCipher."}
+        </Text>
+        <Button
+          title="Пройти визард заново"
+          variant="secondary"
+          small
+          onPress={confirmResetWizard}
+          loading={resetting}
+          disabled={resetting}
+          style={styles.action}
+          testID="settings-reset-wizard"
+        />
+      </Panel>
+
+      <View style={styles.devicesHeader}>
+        <Text style={styles.sectionTitle}>Устройства</Text>
+        <Pressable
+          onPress={() => void loadDevices()}
+          disabled={devicesLoading}
+          hitSlop={8}
+          accessibilityRole="button"
+          accessibilityLabel="Обновить список устройств"
+          style={styles.refresh}
+        >
+          <Feather name="refresh-cw" size={13} color={colors.muted} />
+          <Text style={styles.refreshText}>Обновить</Text>
+        </Pressable>
+      </View>
+      <Panel style={styles.panel}>
+        {devicesError ? (
+          <Notice tone="danger">
+            {devicesError}
+          </Notice>
+        ) : null}
+        {devicesLoading && devices.length === 0 ? (
+          <View style={styles.loadingDevices}>
+            <ActivityIndicator color={colors.accent} size="small" />
+            <Text style={styles.hint}>Загружаем устройства…</Text>
+          </View>
+        ) : null}
+        {!devicesLoading && devices.length === 0 && !devicesError ? (
+          <Text style={styles.hint}>Активных устройств нет.</Text>
+        ) : null}
+        {devices.map((item, index) => {
+          const isCurrent =
+            item.id === currentDevice?.id ||
+            item.id === device?.id ||
+            item.current === true;
+          return (
+            <View key={item.id}>
+              {index > 0 ? <Divider /> : null}
+              <View style={styles.deviceRow}>
+                <View style={styles.deviceInfo}>
+                  <View style={styles.deviceNameRow}>
+                    <Text style={styles.deviceName}>{item.name}</Text>
+                    {isCurrent ? <Badge label="Это устройство" tone="accent" /> : null}
+                  </View>
+                  <Text style={styles.hint}>
+                    {platformLabel(item.platform)} · активность{" "}
+                    {formatDate(item.last_seen_at)}
+                  </Text>
+                </View>
+                {!isCurrent ? (
+                  <Button
+                    title={busyDeviceId === item.id ? "…" : "Отключить"}
+                    variant="danger"
+                    small
+                    disabled={busyDeviceId !== null}
+                    onPress={() => revoke(item, false)}
+                  />
+                ) : null}
+              </View>
+            </View>
+          );
+        })}
+      </Panel>
+
+      <View style={styles.footer}>
+        <Wordmark size="sm" />
+        <Text style={styles.version}>Версия {appVersion}</Text>
+      </View>
+    </Screen>
+  );
+}
+
+const styles = StyleSheet.create({
+  wordmark: {
+    marginBottom: spacing.xl,
+  },
+  header: {
+    gap: spacing.sm,
+    marginBottom: spacing.xl,
+  },
+  sectionTitle: {
+    fontFamily: fonts.mono,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    color: colors.muted,
+    marginBottom: spacing.sm,
+    marginTop: spacing.md,
+  },
+  panel: {
+    marginBottom: spacing.md,
+    gap: spacing.xs,
+  },
+  metaRow: {
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "flex-start",
+    gap: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  metaLabel: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    color: colors.muted,
+  },
+  metaValue: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    color: colors.ink,
+    flexShrink: 1,
+    textAlign: "right",
+  },
+  action: {
+    marginTop: spacing.sm,
+    alignSelf: "flex-start",
+  },
+  form: {
+    gap: spacing.lg,
+    paddingVertical: spacing.xs,
+  },
+  editActions: {
+    gap: spacing.sm,
+  },
+  rowBetween: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+  },
+  body: {
+    fontFamily: fonts.sans,
+    fontSize: 14,
+    fontWeight: "600",
+    color: colors.ink,
+  },
+  hint: {
+    fontFamily: fonts.sans,
+    fontSize: 13,
+    lineHeight: 19,
+    color: colors.muted,
+  },
+  devicesHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  refresh: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginBottom: spacing.sm,
+    marginTop: spacing.md,
+  },
+  refreshText: {
+    fontFamily: fonts.mono,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+    color: colors.muted,
+  },
+  loadingDevices: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.sm,
+  },
+  deviceRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  deviceInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  deviceNameRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    flexWrap: "wrap",
+  },
+  deviceName: {
+    fontFamily: fonts.sans,
+    fontSize: 15,
+    fontWeight: "700",
+    color: colors.ink,
+  },
+  footer: {
+    marginTop: spacing.xl,
+    marginBottom: spacing.xl,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  version: {
+    fontFamily: fonts.mono,
+    fontSize: 9,
+    letterSpacing: 0.8,
+    textTransform: "uppercase",
+    color: colors.muted,
+  },
+});

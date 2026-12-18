@@ -17,6 +17,7 @@
     "doctor": "node --env-file=.env src/cli/doctor.ts",
     "funnel": "node --env-file=.env src/cli/funnel.ts",
     "beta": "node --env-file=.env src/cli/beta.ts",
+    "app:devices": "node --env-file=.env src/cli/app-devices.ts",
     "watchdog": "node --env-file=.env src/cli/watchdog.ts",
     "qbench": "node --env-file=.env src/cli/qbench.ts",
     "qbench:apply": "node --env-file=.env src/cli/ranking.ts apply --auto",
