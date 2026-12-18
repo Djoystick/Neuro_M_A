@@ -51,28 +51,28 @@ export default function HomeScreen() {
         <Kicker>Главная</Kicker>
         <Heading>{greeting}</Heading>
         <Lead>
-          Личный контур Маркетолог.AI. Здесь появятся клиенты, досье и
-          отчёты — всё на этом устройстве.
+          Клиенты, досье и отчёты — всё в одном личном контуре на устройстве.
         </Lead>
       </View>
 
       <Panel style={styles.panel}>
-        <View style={styles.rowBetween}>
-          <Kicker>Профиль</Kicker>
-          <View style={styles.dot} />
+        <View style={styles.profileRow}>
+          <View style={styles.profileInfo}>
+            <Kicker>Профиль</Kicker>
+            <Text style={styles.profileName}>
+              {displayName || "Не заполнен"}
+            </Text>
+            <Text style={styles.muted}>
+              {role || "Сфера не указана"}
+            </Text>
+          </View>
+          <Button
+            title={profile ? "Изменить" : "Заполнить"}
+            variant="secondary"
+            small
+            onPress={() => router.push("/settings")}
+          />
         </View>
-        <Text style={styles.profileName}>
-          {displayName || "Профиль не заполнен"}
-        </Text>
-        <Text style={styles.muted}>
-          {role || "Сфера не указана"}
-        </Text>
-        <Button
-          title="Настройки и безопасность"
-          variant="secondary"
-          onPress={() => router.push("/settings")}
-          style={styles.panelButton}
-        />
       </Panel>
 
       <Panel style={styles.panel}>
@@ -84,8 +84,7 @@ export default function HomeScreen() {
           />
         </View>
         <Text style={styles.body}>
-          База на устройстве готова. Профиль, досье и отчёты не уходят на
-          сервер.
+          Профиль, досье и отчёты хранятся только на устройстве.
         </Text>
       </Panel>
 
@@ -112,15 +111,15 @@ export default function HomeScreen() {
 
 const styles = StyleSheet.create({
   wordmark: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.md,
   },
   header: {
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
   panel: {
-    marginBottom: spacing.md,
-    gap: spacing.sm,
+    marginBottom: spacing.sm,
+    gap: spacing.xs,
   },
   rowBetween: {
     flexDirection: "row",
@@ -128,49 +127,50 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: spacing.md,
   },
-  dot: {
-    width: 6,
-    height: 6,
-    backgroundColor: colors.accent,
+  profileRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  profileInfo: {
+    flex: 1,
+    gap: 2,
   },
   profileName: {
     fontFamily: fonts.sans,
-    fontSize: 19,
+    fontSize: 17,
     fontWeight: "700",
     color: colors.ink,
   },
   muted: {
     fontFamily: fonts.sans,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 17,
     color: colors.muted,
   },
   body: {
     fontFamily: fonts.sans,
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13,
+    lineHeight: 18,
     color: colors.inkDim,
   },
-  panelButton: {
-    marginTop: spacing.sm,
-  },
   roadmap: {
-    marginTop: spacing.md,
-    gap: spacing.md,
+    marginTop: spacing.xs,
+    gap: spacing.sm,
   },
   roadmapRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
-    gap: spacing.md,
+    gap: spacing.sm,
   },
   roadmapText: {
     flex: 1,
-    gap: 2,
+    gap: 1,
   },
   roadmapTitle: {
     fontFamily: fonts.sans,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "700",
     color: colors.ink,
   },
@@ -185,6 +185,6 @@ const styles = StyleSheet.create({
   divider: {
     height: 1,
     backgroundColor: colors.line,
-    marginVertical: spacing.lg,
+    marginVertical: spacing.sm,
   },
 });

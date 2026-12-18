@@ -210,17 +210,17 @@ export default function RegisterScreen() {
 
 const styles = StyleSheet.create({
   wordmark: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.md,
   },
   header: {
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
   form: {
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   links: {
-    marginTop: spacing.xl,
+    marginTop: spacing.lg,
   },
   link: {
     fontFamily: fonts.sans,

@@ -28,7 +28,7 @@ export default function RunsScreen() {
 
 const styles = StyleSheet.create({
   header: {
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
 });

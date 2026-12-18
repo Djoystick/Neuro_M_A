@@ -136,7 +136,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.md,
   },
   panelPadded: {
-    padding: spacing.lg,
+    padding: spacing.md,
   },
   notice: {
     borderWidth: 1,
@@ -153,8 +153,8 @@ const styles = StyleSheet.create({
   },
   noticeBody: {
     fontFamily: fonts.sans,
-    fontSize: 14,
-    lineHeight: 20,
+    fontSize: 13,
+    lineHeight: 18,
     color: colors.inkDim,
   },
   badge: {
@@ -186,22 +186,22 @@ const styles = StyleSheet.create({
   },
   kicker: {
     fontFamily: fonts.mono,
-    fontSize: 10,
-    letterSpacing: 1.6,
+    fontSize: 9,
+    letterSpacing: 1.3,
     textTransform: "uppercase",
     color: colors.muted,
   },
   heading: {
     fontFamily: fonts.sans,
-    fontSize: 28,
-    lineHeight: 34,
+    fontSize: 24,
+    lineHeight: 29,
     fontWeight: "700",
     color: colors.ink,
   },
   lead: {
     fontFamily: fonts.sans,
-    fontSize: 15,
-    lineHeight: 23,
+    fontSize: 14,
+    lineHeight: 20,
     color: colors.inkDim,
   },
 });

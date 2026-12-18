@@ -88,17 +88,17 @@ export function TextField({
 
 const styles = StyleSheet.create({
   wrap: {
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   label: {
     fontFamily: fonts.mono,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    fontSize: 9,
+    letterSpacing: 1.1,
     textTransform: "uppercase",
     color: colors.muted,
   },
   box: {
-    minHeight: 48,
+    minHeight: 42,
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
@@ -116,24 +116,24 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    minHeight: 46,
+    minHeight: 40,
     fontFamily: fonts.sans,
-    fontSize: 16,
+    fontSize: 15,
     color: colors.ink,
-    paddingVertical: spacing.sm,
+    paddingVertical: 6,
   },
   mono: {
     fontFamily: fonts.mono,
-    fontSize: 15,
+    fontSize: 14,
   },
   error: {
     fontFamily: fonts.sans,
-    fontSize: 13,
+    fontSize: 12,
     color: colors.danger,
   },
   hint: {
     fontFamily: fonts.sans,
-    fontSize: 13,
+    fontSize: 12,
     color: colors.muted,
   },
 });

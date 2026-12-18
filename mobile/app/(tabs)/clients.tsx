@@ -28,7 +28,7 @@ export default function ClientsScreen() {
 
 const styles = StyleSheet.create({
   header: {
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
 });

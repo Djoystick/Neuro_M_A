@@ -132,18 +132,18 @@ export default function LoginScreen() {
 
 const styles = StyleSheet.create({
   wordmark: {
-    marginBottom: spacing.xxxl,
+    marginBottom: spacing.md,
   },
   header: {
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
   form: {
-    gap: spacing.lg,
+    gap: spacing.md,
   },
   links: {
-    marginTop: spacing.xl,
-    gap: spacing.md,
+    marginTop: spacing.lg,
+    gap: spacing.sm,
   },
   link: {
     fontFamily: fonts.sans,

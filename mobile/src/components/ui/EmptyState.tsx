@@ -27,13 +27,13 @@ export function EmptyState({ icon, title, description, action }: Props) {
 const styles = StyleSheet.create({
   wrap: {
     alignItems: "center",
-    paddingVertical: spacing.xxxl,
-    paddingHorizontal: spacing.lg,
-    gap: spacing.md,
+    paddingVertical: spacing.xxl,
+    paddingHorizontal: spacing.md,
+    gap: spacing.sm,
   },
   iconBox: {
-    width: 52,
-    height: 52,
+    width: 44,
+    height: 44,
     borderWidth: 1,
     borderColor: colors.line,
     backgroundColor: colors.panel,
@@ -42,15 +42,15 @@ const styles = StyleSheet.create({
   },
   title: {
     fontFamily: fonts.sans,
-    fontSize: 18,
+    fontSize: 16,
     fontWeight: "700",
     color: colors.ink,
     textAlign: "center",
   },
   description: {
     fontFamily: fonts.sans,
-    fontSize: 14,
-    lineHeight: 21,
+    fontSize: 13,
+    lineHeight: 19,
     color: colors.muted,
     textAlign: "center",
     maxWidth: 300,

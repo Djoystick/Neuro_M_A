@@ -49,7 +49,7 @@ export function Screen({ children, footer, scroll = true, contentStyle, testID }
           <View
             style={[
               styles.footer,
-              { paddingBottom: Math.max(insets.bottom, spacing.lg) },
+              { paddingBottom: Math.max(insets.bottom, spacing.md) },
             ]}
           >
             {footer}
@@ -73,16 +73,16 @@ const styles = StyleSheet.create({
   },
   content: {
     flexGrow: 1,
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.lg,
-    paddingBottom: spacing.xxl,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.md,
+    paddingBottom: spacing.lg,
     width: "100%",
     maxWidth: layout.maxContentWidth,
     alignSelf: "center",
   },
   footer: {
-    paddingHorizontal: spacing.xl,
-    paddingTop: spacing.md,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.sm,
     borderTopWidth: layout.hairline,
     borderTopColor: colors.line,
     backgroundColor: colors.bg,

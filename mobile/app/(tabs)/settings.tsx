@@ -251,7 +251,7 @@ export default function SettingsScreen() {
         <Kicker>Настройки</Kicker>
         <Heading>Аккаунт и данные</Heading>
         <Lead>
-          Профиль, устройства и локальная база — коротко и по делу.
+          Профиль, устройства и локальная база.
         </Lead>
       </View>
 
@@ -463,51 +463,51 @@ export default function SettingsScreen() {
 
 const styles = StyleSheet.create({
   wordmark: {
-    marginBottom: spacing.xl,
+    marginBottom: spacing.md,
   },
   header: {
-    gap: spacing.sm,
-    marginBottom: spacing.xl,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
   },
   sectionTitle: {
     fontFamily: fonts.mono,
-    fontSize: 10,
-    letterSpacing: 1.2,
+    fontSize: 9,
+    letterSpacing: 1.1,
     textTransform: "uppercase",
     color: colors.muted,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
     marginTop: spacing.md,
   },
   panel: {
-    marginBottom: spacing.md,
-    gap: spacing.xs,
+    marginBottom: spacing.sm,
+    gap: 2,
   },
   metaRow: {
     flexDirection: "row",
     justifyContent: "space-between",
     alignItems: "flex-start",
     gap: spacing.md,
-    paddingVertical: spacing.xs,
+    paddingVertical: 3,
   },
   metaLabel: {
     fontFamily: fonts.sans,
-    fontSize: 13,
+    fontSize: 12,
     color: colors.muted,
   },
   metaValue: {
     fontFamily: fonts.sans,
-    fontSize: 14,
+    fontSize: 13,
     color: colors.ink,
     flexShrink: 1,
     textAlign: "right",
   },
   action: {
-    marginTop: spacing.sm,
+    marginTop: spacing.xs,
     alignSelf: "flex-start",
   },
   form: {
-    gap: spacing.lg,
-    paddingVertical: spacing.xs,
+    gap: spacing.md,
+    paddingVertical: 2,
   },
   editActions: {
     gap: spacing.sm,
@@ -520,14 +520,14 @@ const styles = StyleSheet.create({
   },
   body: {
     fontFamily: fonts.sans,
-    fontSize: 14,
+    fontSize: 13,
     fontWeight: "600",
     color: colors.ink,
   },
   hint: {
     fontFamily: fonts.sans,
-    fontSize: 13,
-    lineHeight: 19,
+    fontSize: 12,
+    lineHeight: 17,
     color: colors.muted,
   },
   devicesHeader: {
@@ -539,7 +539,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
-    marginBottom: spacing.sm,
+    marginBottom: spacing.xs,
     marginTop: spacing.md,
   },
   refreshText: {
@@ -560,7 +560,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: 6,
   },
   deviceInfo: {
     flex: 1,
@@ -574,13 +574,13 @@ const styles = StyleSheet.create({
   },
   deviceName: {
     fontFamily: fonts.sans,
-    fontSize: 15,
+    fontSize: 14,
     fontWeight: "700",
     color: colors.ink,
   },
   footer: {
-    marginTop: spacing.xl,
-    marginBottom: spacing.xl,
+    marginTop: spacing.md,
+    marginBottom: spacing.md,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
