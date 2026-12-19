@@ -22,6 +22,7 @@ import type {
   LocalImportedDocument,
   NormalizedDocument,
 } from "@/features/documents";
+import { createBackupData } from "@/features/backup";
 import {
   initialOnboarding,
   normalizeOnboarding,
@@ -47,6 +48,7 @@ import type {
   CreateDocumentInput,
   CreateRunInput,
   DocumentFilter,
+  LocalBackupData,
   LocalChecklist,
   LocalClient,
   LocalProfile,
@@ -690,6 +692,11 @@ async function createNativeStore(): Promise<LocalStore> {
       return mapReport(row);
     },
 
+    async getReports(): Promise<LocalReport[]> {
+      const rows = await db.select().from(reports).orderBy(desc(reports.createdAt));
+      return rows.map(mapReport);
+    },
+
     async getReportByRun(runId: string): Promise<LocalReport | null> {
       const row = await db
         .select()
@@ -697,6 +704,183 @@ async function createNativeStore(): Promise<LocalStore> {
         .where(eq(reports.runId, runId))
         .get();
       return row ? mapReport(row) : null;
+    },
+
+    async exportBackupData(): Promise<LocalBackupData> {
+      const [
+        onboarding,
+        profile,
+        clientRows,
+        projectRows,
+        documentRows,
+        dossierRows,
+        runRows,
+        reportRows,
+      ] = await Promise.all([
+        store.getOnboarding(),
+        store.getProfile(),
+        db.select().from(clients),
+        db.select().from(projects),
+        db.select().from(importedDocuments),
+        db.select().from(dossierAnswers),
+        db.select().from(runs),
+        db.select().from(reports),
+      ]);
+      const documents: LocalBackupData["documents"] = [];
+      for (const row of documentRows) {
+        try {
+          documents.push(mapDocument(row));
+        } catch {
+          // Skip corrupted document rows instead of failing the whole backup.
+        }
+      }
+      const backupAnswers: LocalBackupData["dossierAnswers"] = [];
+      for (const row of dossierRows) {
+        if (!isDossierField(row.question)) continue;
+        const value = normalizeDossierValue(row.question, row.answer);
+        if (!value) continue;
+        backupAnswers.push({
+          clientId: row.clientId,
+          field: row.question,
+          value,
+          source: decodeDossierSource(row.source),
+          updatedAt: row.updatedAt,
+        });
+      }
+      return createBackupData({
+        onboarding,
+        profile,
+        clients: clientRows.map(mapClient),
+        projects: projectRows.map(mapProject),
+        documents,
+        dossierAnswers: backupAnswers,
+        runs: runRows.map(mapRun),
+        reports: reportRows.map(mapReport),
+      });
+    },
+
+    async restoreBackupData(data: LocalBackupData): Promise<void> {
+      // One transaction: a failed insert must not leave the user with a half-deleted base.
+      await client.execute("BEGIN IMMEDIATE");
+      try {
+        await client.execute("DELETE FROM reports");
+        await client.execute("DELETE FROM runs");
+        await client.execute("DELETE FROM dossier_answers");
+        await client.execute("DELETE FROM imported_documents");
+        await client.execute("DELETE FROM projects");
+        await client.execute("DELETE FROM clients");
+        await client.execute("DELETE FROM profiles");
+        await client.execute("DELETE FROM onboarding_state");
+
+        await db.insert(onboardingState).values({
+          id: 1,
+          currentStep: data.onboarding.currentStep,
+          completedSteps: JSON.stringify(data.onboarding.completedSteps),
+          completed: data.onboarding.completed,
+          updatedAt: Date.now(),
+        });
+        if (data.profile) {
+          await db.insert(profiles).values({
+            id: 1,
+            displayName: data.profile.displayName,
+            role: data.profile.role,
+            createdAt: data.profile.updatedAt || Date.now(),
+            updatedAt: data.profile.updatedAt || Date.now(),
+          });
+        }
+        for (const row of data.clients) {
+          await db.insert(clients).values({
+            id: row.id,
+            name: row.name,
+            industry: row.industry,
+            city: row.city,
+            notes: row.notes,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          });
+        }
+        for (const row of data.projects) {
+          await db.insert(projects).values({
+            id: row.id,
+            clientId: row.clientId,
+            name: row.name,
+            status: row.status,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          });
+        }
+        for (const row of data.dossierAnswers) {
+          await db.insert(dossierAnswers).values({
+            id: `${row.clientId}:${row.field}`,
+            clientId: row.clientId,
+            question: row.field,
+            answer: row.value,
+            source: encodeDossierSource(row.source),
+            updatedAt: row.updatedAt,
+          });
+        }
+        for (const row of data.documents) {
+          await db.insert(importedDocuments).values({
+            id: row.id,
+            clientId: row.clientId,
+            projectId: row.projectId,
+            fileName: row.fileName,
+            format: row.format,
+            mimeType: row.mimeType,
+            sizeBytes: row.sizeBytes,
+            sha256: row.sha256,
+            title: row.title,
+            documentJson: JSON.stringify(row.document),
+            excludedBlockIds: JSON.stringify(row.excludedBlockIds),
+            status: row.status,
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+          });
+        }
+        for (const row of data.runs) {
+          await db.insert(runs).values({
+            id: row.id,
+            projectId: row.projectId,
+            clientId: row.clientId,
+            agent: row.agent,
+            kind: row.kind,
+            status: row.status,
+            model: "",
+            input: row.input,
+            serverJobId: row.serverJobId,
+            stepsJson: JSON.stringify(row.steps),
+            progressPercent: row.progressPercent,
+            progressLabel: row.progressLabel,
+            error: row.error,
+            resultText: row.resultText,
+            fullText: row.fullText,
+            manualChecksJson: JSON.stringify(row.manualChecks),
+            createdAt: row.createdAt,
+            updatedAt: row.updatedAt,
+            finishedAt: row.finishedAt,
+          });
+        }
+        for (const row of data.reports) {
+          await db.insert(reports).values({
+            id: row.id,
+            runId: row.runId,
+            clientId: row.clientId,
+            title: row.title,
+            kind: row.kind,
+            html: row.html,
+            json: row.json,
+            createdAt: row.createdAt,
+          });
+        }
+        await client.execute("COMMIT");
+      } catch (cause) {
+        try {
+          await client.execute("ROLLBACK");
+        } catch {
+          // Keep the original restore error; rollback is best-effort.
+        }
+        throw cause;
+      }
     },
 
     async getChecklist(): Promise<LocalChecklist> {

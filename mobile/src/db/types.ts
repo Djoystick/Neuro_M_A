@@ -118,6 +118,24 @@ export type LocalReport = {
   createdAt: number;
 };
 
+export type LocalBackupDossierAnswer = DossierAnswer & {
+  clientId: string;
+};
+
+export type LocalBackupData = {
+  format: "marketologai-backup-data";
+  version: 1;
+  exportedAt: number;
+  onboarding: OnboardingSnapshot;
+  profile: LocalProfile | null;
+  clients: LocalClient[];
+  projects: LocalProject[];
+  documents: LocalImportedDocument[];
+  dossierAnswers: LocalBackupDossierAnswer[];
+  runs: LocalRun[];
+  reports: LocalReport[];
+};
+
 export type DocumentFilter = {
   clientId?: string;
   projectId?: string;
@@ -165,7 +183,10 @@ export interface LocalStore {
     runId: string,
     input: { title: string; kind: string; html: string; json: string },
   ): Promise<LocalReport>;
+  getReports(): Promise<LocalReport[]>;
   getReportByRun(runId: string): Promise<LocalReport | null>;
+  exportBackupData(): Promise<LocalBackupData>;
+  restoreBackupData(data: LocalBackupData): Promise<void>;
   getChecklist(): Promise<LocalChecklist>;
   close(): Promise<void>;
 }

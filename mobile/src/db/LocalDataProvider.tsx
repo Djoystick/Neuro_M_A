@@ -14,6 +14,7 @@ import type {
   ClientInput,
   ClientWithProjects,
   CreateRunInput,
+  LocalBackupData,
   LocalChecklist,
   LocalClient,
   LocalProfile,
@@ -80,7 +81,10 @@ type LocalDataContextValue = LocalDataState & {
     runId: string,
     input: { title: string; kind: string; html: string; json: string },
   ) => Promise<LocalReport>;
+  getReports: () => Promise<LocalReport[]>;
   getReportByRun: (runId: string) => Promise<LocalReport | null>;
+  exportBackupData: () => Promise<LocalBackupData>;
+  restoreBackupData: (data: LocalBackupData) => Promise<void>;
 };
 
 function localDataErrorMessage(error: unknown): string {
@@ -380,8 +384,40 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     [reloadChecklist, requireStore],
   );
 
+  const getReports = useCallback(
+    async () => requireStore().getReports(),
+    [requireStore],
+  );
+
   const getReportByRun = useCallback(
     async (runId: string) => requireStore().getReportByRun(runId),
+    [requireStore],
+  );
+
+  const exportBackupData = useCallback(
+    async () => requireStore().exportBackupData(),
+    [requireStore],
+  );
+
+  const restoreBackupData = useCallback(
+    async (data: LocalBackupData) => {
+      const store = requireStore();
+      await store.restoreBackupData(data);
+      const [snapshot, profile, clients, checklist] = await Promise.all([
+        store.getOnboarding(),
+        store.getProfile(),
+        store.getClients(),
+        store.getChecklist(),
+      ]);
+      setState((previous) => ({
+        ...previous,
+        snapshot,
+        profile,
+        clients,
+        checklist,
+        runsVersion: previous.runsVersion + 1,
+      }));
+    },
     [requireStore],
   );
 
@@ -411,7 +447,10 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       getRun,
       updateRun,
       saveRunReport,
+      getReports,
       getReportByRun,
+      exportBackupData,
+      restoreBackupData,
     }),
     [
       createClient,
@@ -438,7 +477,10 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       getRun,
       updateRun,
       saveRunReport,
+      getReports,
       getReportByRun,
+      exportBackupData,
+      restoreBackupData,
     ],
   );
 

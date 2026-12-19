@@ -48,6 +48,34 @@ const WELCOME_POINTS = [
   },
 ];
 
+const TOUR_POINTS = [
+  {
+    index: "01",
+    title: "Клиенты",
+    text: "Карточки клиентов и проектов, досье и импорт документов.",
+  },
+  {
+    index: "02",
+    title: "Студия",
+    text: "Сотрудники, готовые сценарии и запуск задачи в пару нажатий.",
+  },
+  {
+    index: "03",
+    title: "Прогоны",
+    text: "История задач, прогресс, результат и повтор запуска.",
+  },
+  {
+    index: "04",
+    title: "Файлы",
+    text: "HTML-отчёт открывается офлайн. PDF, Word, Excel и JSON — через «Поделиться».",
+  },
+  {
+    index: "05",
+    title: "Настройки",
+    text: "Профиль, уведомления, устройства и зашифрованная резервная копия.",
+  },
+];
+
 export default function OnboardingScreen() {
   const router = useRouter();
   const { status } = useAuth();
@@ -124,7 +152,8 @@ export default function OnboardingScreen() {
       const afterProfile = completeOnboardingStep(afterWelcome, "profile");
       const afterClient = completeOnboardingStep(afterProfile, "first_client");
       const afterRun = completeOnboardingStep(afterClient, "first_run");
-      const finished = completeOnboardingStep(afterRun, "first_result");
+      const afterResult = completeOnboardingStep(afterRun, "first_result");
+      const finished = completeOnboardingStep(afterResult, "tour");
       await saveOnboarding(finished);
       router.replace("/");
     } catch (cause) {
@@ -223,12 +252,45 @@ export default function OnboardingScreen() {
     setBusy(true);
     setFormError(null);
     try {
-      const afterRun =
-        fromStep === "first_run"
-          ? completeOnboardingStep(snapshot, "first_run")
-          : snapshot;
-      const finished = completeOnboardingStep(afterRun, "first_result");
-      await saveOnboarding(finished);
+      let next = snapshot;
+      if (fromStep === "first_run") {
+        next = completeOnboardingStep(next, "first_run");
+      }
+      if (!next.completed) {
+        next = completeOnboardingStep(next, "first_result");
+      }
+      if (!next.completed) {
+        next = completeOnboardingStep(next, "tour");
+      }
+      await saveOnboarding(next);
+      router.replace("/");
+    } catch (cause) {
+      setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openTour = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await saveOnboarding(completeOnboardingStep(snapshot, "first_result"));
+      router.replace("/onboarding");
+    } catch (cause) {
+      setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishTour = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await saveOnboarding(completeOnboardingStep(snapshot, "tour"));
       router.replace("/");
     } catch (cause) {
       setFormError(errorText(cause));
@@ -497,9 +559,11 @@ export default function OnboardingScreen() {
         footer={
           <View style={styles.footer}>
             <Button
-              title="Открыть прогоны"
-              onPress={() => router.replace("/runs")}
-              testID="onboarding-runs"
+              title="Дальше: экскурсия"
+              onPress={() => void openTour()}
+              loading={busy}
+              disabled={busy}
+              testID="onboarding-tour-next"
             />
             <Button
               title="Пропустить"
@@ -539,6 +603,71 @@ export default function OnboardingScreen() {
         <Notice tone="info" title="Всё остаётся на телефоне">
           Отчёт и история заданий не уходят в мессенджеры и хранятся в локальной
           базе. При подключённых уведомлениях о готовности сообщит ntfy.
+        </Notice>
+      </Screen>
+    );
+  }
+
+  if (step === "tour") {
+    return (
+      <Screen
+        footer={
+          <View style={styles.footer}>
+            <Button
+              title="Начать работу"
+              onPress={() => void finishTour()}
+              loading={busy}
+              disabled={busy}
+              testID="onboarding-tour-finish"
+            />
+            <Button
+              title="Пропустить"
+              variant="ghost"
+              onPress={() => void finishTour()}
+              disabled={busy}
+            />
+          </View>
+        }
+      >
+        <OnboardingProgress {...progress} />
+
+        <Pressable
+          onPress={() => void goBack("first_result")}
+          style={styles.back}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Назад"
+        >
+          <Feather name="arrow-left" size={16} color={colors.muted} />
+          <Text style={styles.backText}>Назад</Text>
+        </Pressable>
+
+        <View style={styles.header}>
+          <Kicker>Экскурсия</Kicker>
+          <Heading>Короткая карта приложения</Heading>
+          <Lead>
+            Пять разделов — и всё управление под рукой. Можно вернуться к
+            любому шагу позже из настроек.
+          </Lead>
+        </View>
+
+        {formError ? <Notice tone="danger">{formError}</Notice> : null}
+
+        <View style={styles.points}>
+          {TOUR_POINTS.map((point) => (
+            <Panel key={point.index} style={styles.point}>
+              <Text style={styles.pointIndex}>{point.index}</Text>
+              <View style={styles.pointText}>
+                <Text style={styles.pointTitle}>{point.title}</Text>
+                <Text style={styles.pointDesc}>{point.text}</Text>
+              </View>
+            </Panel>
+          ))}
+        </View>
+
+        <Notice tone="info" title="Всё остаётся на телефоне">
+          Досье, прогоны и отчёты хранятся локально. Для переноса на другое
+          устройство есть зашифрованная резервная копия в настройках.
         </Notice>
       </Screen>
     );

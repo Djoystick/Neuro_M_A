@@ -4,6 +4,7 @@ export const ONBOARDING_STEPS = [
   "first_client",
   "first_run",
   "first_result",
+  "tour",
 ] as const;
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
@@ -63,7 +64,10 @@ export function completeOnboardingStep(
   if (step === "first_run") {
     return { currentStep: "first_result", completedSteps, completed: false };
   }
-  return { currentStep: "first_result", completedSteps, completed: true };
+  if (step === "first_result") {
+    return { currentStep: "tour", completedSteps, completed: false };
+  }
+  return { currentStep: "tour", completedSteps, completed: true };
 }
 
 export function onboardingProgress(snapshot: OnboardingSnapshot): {

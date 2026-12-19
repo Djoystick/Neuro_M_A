@@ -158,8 +158,10 @@ export default function RunDetailScreen() {
     try {
       if (onboardingActive && snapshot) {
         await saveOnboarding(completeOnboardingStep(snapshot, "first_result"));
+        router.replace("/onboarding");
+      } else {
+        router.replace("/");
       }
-      router.replace("/");
     } catch (cause) {
       setRetryError(cause instanceof Error ? cause.message : "Не удалось завершить шаг");
     } finally {
@@ -201,7 +203,7 @@ export default function RunDetailScreen() {
       footer={
         onboardingActive ? (
           <Button
-            title={run.status === "done" ? "Готово" : "Продолжить"}
+            title={run.status === "done" ? "Дальше: экскурсия" : "Продолжить"}
             onPress={() => void finishResult()}
             loading={finishing}
             disabled={finishing}
@@ -296,7 +298,15 @@ export default function RunDetailScreen() {
         <View style={styles.resultWrap}>
           <View style={styles.sectionHead}>
             <Kicker>Результат</Kicker>
-            {report ? (
+            {run.status === "done" ? (
+              <Button
+                title="Открыть отчёт"
+                variant="secondary"
+                small
+                onPress={() => router.push(`/report/${run.id}`)}
+                testID="run-open-report"
+              />
+            ) : report ? (
               <View style={styles.reportBadge}>
                 <Feather name="file-text" size={12} color={colors.muted} />
                 <Text style={styles.reportText}>HTML сохранён</Text>

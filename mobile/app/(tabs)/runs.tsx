@@ -55,12 +55,21 @@ export default function RunsScreen() {
             <Kicker>Прогоны</Kicker>
             <Heading>Задачи и результаты</Heading>
           </View>
-          <Button
-            title="Студия"
-            variant="secondary"
-            small
-            onPress={() => router.push("/studio")}
-          />
+          <View style={styles.headerActions}>
+            <Button
+              title="Файлы"
+              variant="secondary"
+              small
+              onPress={() => router.push("/files")}
+              testID="runs-files"
+            />
+            <Button
+              title="Студия"
+              variant="secondary"
+              small
+              onPress={() => router.push("/studio")}
+            />
+          </View>
         </View>
         <Lead>
           История заданий сотрудникам. Прогресс, результат и HTML-отчёт
@@ -165,6 +174,11 @@ const styles = StyleSheet.create({
   },
   titleBlock: {
     flex: 1,
+    gap: spacing.xs,
+  },
+  headerActions: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.xs,
   },
   notice: {

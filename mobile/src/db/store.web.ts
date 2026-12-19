@@ -17,6 +17,7 @@ import type {
   ImportedDocumentSummary,
   LocalImportedDocument,
 } from "@/features/documents";
+import { createBackupData } from "@/features/backup";
 import {
   initialOnboarding,
   normalizeOnboarding,
@@ -27,6 +28,7 @@ import type {
   ClientInput,
   ClientWithProjects,
   CreateRunInput,
+  LocalBackupData,
   LocalChecklist,
   LocalClient,
   LocalProfile,
@@ -537,8 +539,60 @@ async function createWebStore(): Promise<LocalStore> {
       return report;
     },
 
+    async getReports(): Promise<LocalReport[]> {
+      return [...loadState().reports].sort((a, b) => b.createdAt - a.createdAt);
+    },
+
     async getReportByRun(runId: string): Promise<LocalReport | null> {
       return loadState().reports.find((report) => report.runId === runId) ?? null;
+    },
+
+    async exportBackupData(): Promise<LocalBackupData> {
+      const state = loadState();
+      const dossierAnswers = state.dossierAnswers.flatMap((row) => {
+        if (!isDossierField(row.question)) return [];
+        const value = normalizeDossierValue(row.question, row.answer);
+        if (!value) return [];
+        return [
+          {
+            clientId: row.clientId,
+            field: row.question,
+            value,
+            source: decodeDossierSource(row.source),
+            updatedAt: row.updatedAt,
+          },
+        ];
+      });
+      return createBackupData({
+        onboarding: state.onboarding,
+        profile: state.profile,
+        clients: state.clients,
+        projects: state.projects,
+        documents: state.documents,
+        dossierAnswers,
+        runs: state.runs,
+        reports: state.reports,
+      });
+    },
+
+    async restoreBackupData(data: LocalBackupData): Promise<void> {
+      saveState({
+        onboarding: data.onboarding,
+        profile: data.profile,
+        clients: data.clients,
+        projects: data.projects,
+        documents: data.documents,
+        dossierAnswers: data.dossierAnswers.map((answer) => ({
+          id: `${answer.clientId}:${answer.field}`,
+          clientId: answer.clientId,
+          question: answer.field,
+          answer: answer.value,
+          source: encodeDossierSource(answer.source),
+          updatedAt: answer.updatedAt,
+        })),
+        runs: data.runs,
+        reports: data.reports,
+      });
     },
 
     async getChecklist(): Promise<LocalChecklist> {

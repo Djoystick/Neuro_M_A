@@ -464,6 +464,30 @@ export default function SettingsScreen() {
         />
       </Panel>
 
+      <Text style={styles.sectionTitle}>Данные и отчёты</Text>
+      <Panel style={styles.panel}>
+        <Text style={styles.hint}>
+          Зашифрованная резервная копия для переноса на другое устройство и
+          сохранённые отчёты для экспорта.
+        </Text>
+        <Button
+          title="Резервная копия"
+          variant="secondary"
+          small
+          onPress={() => router.push("/backup")}
+          style={styles.action}
+          testID="settings-backup"
+        />
+        <Button
+          title="Отчёты и файлы"
+          variant="secondary"
+          small
+          onPress={() => router.push("/files")}
+          style={styles.action}
+          testID="settings-files"
+        />
+      </Panel>
+
       <Text style={styles.sectionTitle}>Уведомления</Text>
       <Panel style={styles.panel}>
         {pushError ? <Notice tone="danger">{pushError}</Notice> : null}

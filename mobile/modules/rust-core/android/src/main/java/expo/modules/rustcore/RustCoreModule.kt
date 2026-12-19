@@ -22,5 +22,14 @@ class RustCoreModule : Module() {
       AsyncFunction("parseDocument") { fileName: String, data: ByteArray ->
         uniffi.marketologai_core.parseDocument(fileName, data)
       }
+      AsyncFunction("exportReport") { format: String, payloadJson: String ->
+        uniffi.marketologai_core.exportReport(format, payloadJson)
+      }
+      AsyncFunction("encryptBackup") { password: String, plaintext: String ->
+        uniffi.marketologai_core.encryptBackup(password, plaintext)
+      }
+      AsyncFunction("decryptBackup") { password: String, envelopeJson: String ->
+        uniffi.marketologai_core.decryptBackup(password, envelopeJson)
+      }
   }
 }
