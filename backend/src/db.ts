@@ -224,6 +224,17 @@ export function getDb(): any {
       used_at INTEGER
     );
     CREATE INDEX IF NOT EXISTS idx_app_recovery_user ON app_recovery_codes(user_id, used_at);
+    CREATE TABLE IF NOT EXISTS app_push_subscriptions (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      device_id TEXT NOT NULL,
+      provider TEXT NOT NULL DEFAULT 'ntfy',
+      topic TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      UNIQUE (user_id, device_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_push_user ON app_push_subscriptions(user_id);
   `);
   migrateAccounts(db);
   migrateClientsJson();

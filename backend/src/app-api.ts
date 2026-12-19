@@ -10,6 +10,23 @@ import {
 import { discoverCompetitors } from "./competitors.ts";
 import { prefillDossier } from "./prefill.ts";
 import {
+  appJobMaxBodyBytes,
+  createAppJob,
+  getAppJob,
+  getStudioCatalog,
+  JobInputError,
+  listAppJobs,
+  parseAppJobRequest,
+  retryAppJob,
+} from "./app-jobs.ts";
+import {
+  getPushSubscription,
+  ntfyBaseUrl,
+  pushAvailable,
+  registerPushSubscription,
+  removePushSubscription,
+} from "./app-push.ts";
+import {
   billingMode,
   clearRateLimit,
   findSessionByToken,
@@ -39,6 +56,7 @@ const REGISTER_RATE_MAX = 10;
 const EXTRACT_RATE_MAX = 10;
 const PREFILL_RATE_MAX = 10;
 const COMPETITORS_RATE_MAX = 20;
+const JOB_CREATE_RATE_MAX = 60;
 
 class HttpError extends Error {
   status: number;
@@ -355,6 +373,108 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
           return true;
         }
         throw err;
+      }
+      return true;
+    }
+
+    if (path === "/api/app/studio") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      sendJson(res, 200, getStudioCatalog());
+      return true;
+    }
+
+    if (path === "/api/app/jobs") {
+      if (req.method === "GET") {
+        const session = authenticate(req, res);
+        if (!session) return true;
+        sendJson(res, 200, { jobs: listAppJobs(session.user.id) });
+        return true;
+      }
+      if (req.method !== "POST") return methodNotAllowed(res, "GET, POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(`app-jobs:${session.user.id}`, JOB_CREATE_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const body = await readJsonBody(req, appJobMaxBodyBytes());
+      try {
+        const request = parseAppJobRequest(body);
+        const job = createAppJob(session.user.id, request);
+        sendJson(res, 202, { job });
+      } catch (err) {
+        if (err instanceof JobInputError) {
+          sendJson(res, err.status, { error: err.code, ...(err.message && err.message !== err.code ? { detail: err.message } : {}) });
+          return true;
+        }
+        throw err;
+      }
+      return true;
+    }
+
+    const jobRetryMatch = /^\/api\/app\/jobs\/([^/]+)\/retry$/.exec(path);
+    if (jobRetryMatch) {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(`app-jobs:${session.user.id}`, JOB_CREATE_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const jobId = decodeURIComponent(jobRetryMatch[1] ?? "");
+      const job = retryAppJob(session.user.id, jobId);
+      if (!job) {
+        sendJson(res, 404, { error: "not_found" });
+        return true;
+      }
+      sendJson(res, 202, { job });
+      return true;
+    }
+
+    const jobMatch = /^\/api\/app\/jobs\/([^/]+)$/.exec(path);
+    if (jobMatch) {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const jobId = decodeURIComponent(jobMatch[1] ?? "");
+      const job = getAppJob(session.user.id, jobId);
+      if (!job) {
+        sendJson(res, 404, { error: "not_found" });
+        return true;
+      }
+      sendJson(res, 200, { job });
+      return true;
+    }
+
+    if (path === "/api/app/push") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      sendJson(res, 200, {
+        available: pushAvailable(),
+        provider: "ntfy",
+        subscription: getPushSubscription(session.user.id, session.device.id),
+        base_url: pushAvailable() ? ntfyBaseUrl() : null,
+      });
+      return true;
+    }
+
+    if (path === "/api/app/push/register") {
+      if (req.method === "DELETE") {
+        const session = authenticate(req, res);
+        if (!session) return true;
+        removePushSubscription(session.user.id, session.device.id);
+        sendJson(res, 200, { ok: true });
+        return true;
+      }
+      if (req.method !== "POST") return methodNotAllowed(res, "POST, DELETE");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const body = await readJsonBody(req);
+      try {
+        const subscription = registerPushSubscription(session.user.id, session.device.id, body);
+        sendJson(res, 200, { subscription, available: pushAvailable() });
+      } catch (err) {
+        const code = (err as Error).message;
+        sendJson(res, 400, { error: code === "unsupported_provider" || code === "invalid_topic" ? code : "invalid_request" });
       }
       return true;
     }
