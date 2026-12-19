@@ -1,0 +1,1046 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f1ea">
+<title>Ручная проверка изменений 0.36.0–0.39.1</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f1ea;
+    --surface: #fffdf8;
+    --surface-2: #f8f5ee;
+    --surface-3: #f1ece2;
+    --ink: #201b15;
+    --muted: #776d60;
+    --line: #e4ddd1;
+    --line-strong: #cfc5b6;
+    --accent: #b45309;
+    --accent-soft: #f7ead9;
+    --ok: #237a4b;
+    --ok-soft: #e9f5ee;
+    --ok-ink: #ffffff;
+    --fail: #b42318;
+    --fail-soft: #fdeceb;
+    --shadow: 0 1px 2px rgba(35, 25, 12, .05), 0 12px 32px rgba(35, 25, 12, .06);
+    --radius: 18px;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #15120f;
+      --surface: #1e1a16;
+      --surface-2: #25201b;
+      --surface-3: #2e2822;
+      --ink: #f3eee7;
+      --muted: #aaa093;
+      --line: #352e27;
+      --line-strong: #4a4036;
+      --accent: #e8a35a;
+      --accent-soft: #3a2a1a;
+      --ok: #73d69c;
+      --ok-soft: #173323;
+      --ok-ink: #0c2015;
+      --fail: #ff938a;
+      --fail-soft: #3a1b19;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .25), 0 12px 32px rgba(0, 0, 0, .25);
+    }
+  }
+
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    padding: 0 0 132px;
+    background: var(--bg);
+    color: var(--ink);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-feature-settings: "kern" 1, "liga" 1;
+  }
+
+  button, textarea { font: inherit; }
+  button { -webkit-tap-highlight-color: transparent; }
+
+  .page {
+    width: min(100%, 860px);
+    margin: 0 auto;
+    padding: 22px 14px 0;
+  }
+
+  .head {
+    margin-bottom: 16px;
+  }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    margin-bottom: 9px;
+    color: var(--accent);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+  }
+
+  .eyebrow::before {
+    content: "";
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+
+  h1 {
+    margin: 0 0 8px;
+    font-size: clamp(25px, 6vw, 34px);
+    line-height: 1.12;
+    letter-spacing: -.025em;
+    font-weight: 760;
+  }
+
+  .lead {
+    margin: 0;
+    color: var(--muted);
+    font-size: 14px;
+    max-width: 68ch;
+  }
+
+  .lead strong { color: var(--ink); font-weight: 650; }
+
+  .note {
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface-2);
+    color: var(--muted);
+    font-size: 13px;
+  }
+
+  .summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+    margin-top: 14px;
+  }
+
+  .stat {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    border-radius: 13px;
+    background: var(--surface);
+  }
+
+  .stat strong {
+    display: block;
+    font-size: 20px;
+    line-height: 1.1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .stat span {
+    display: block;
+    margin-top: 3px;
+    color: var(--muted);
+    font-size: 11.5px;
+  }
+
+  .stat--ok strong { color: var(--ok); }
+  .stat--fail strong { color: var(--fail); }
+
+  .progress-wrap {
+    margin-top: 12px;
+  }
+
+  .progress-label {
+    display: flex;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .progress-label strong { color: var(--ink); font-weight: 650; }
+
+  .progress {
+    height: 7px;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--surface-3);
+  }
+
+  .progress > span {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--ok);
+    transition: width .22s ease, background .22s ease;
+  }
+
+  .done-hint {
+    margin: 8px 0 0;
+    color: var(--ok);
+    font-size: 12.5px;
+    font-weight: 650;
+  }
+
+  .section {
+    margin-top: 14px;
+    overflow: hidden;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    box-shadow: var(--shadow);
+  }
+
+  .section-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 13px 15px 12px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
+  }
+
+  .section-version {
+    display: block;
+    margin-bottom: 2px;
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+  }
+
+  .section h2 {
+    margin: 0;
+    font-size: 16px;
+    line-height: 1.3;
+    letter-spacing: -.01em;
+    font-weight: 700;
+  }
+
+  .section-count {
+    flex: 0 0 auto;
+    min-width: 46px;
+    padding: 3px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 700;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .section-count.is-done {
+    border-color: transparent;
+    background: var(--ok-soft);
+    color: var(--ok);
+  }
+
+  .item {
+    padding: 12px 15px;
+    border-bottom: 1px solid var(--line);
+    transition: background .16s ease;
+  }
+
+  .item:last-child { border-bottom: 0; }
+  .item.is-ok { background: var(--ok-soft); }
+  .item.is-fail { background: var(--fail-soft); }
+
+  .item-main {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .ok-toggle {
+    position: relative;
+    display: flex;
+    flex: 1 1 auto;
+    align-items: flex-start;
+    gap: 11px;
+    min-width: 0;
+    cursor: pointer;
+    padding: 2px 0;
+  }
+
+  .ok-toggle input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .box {
+    display: grid;
+    flex: 0 0 auto;
+    place-items: center;
+    width: 24px;
+    height: 24px;
+    margin-top: 1px;
+    border: 1.5px solid var(--line-strong);
+    border-radius: 8px;
+    background: var(--surface);
+    transition: background .16s ease, border-color .16s ease, transform .16s ease;
+  }
+
+  .box svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: var(--ok-ink);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0;
+    transform: scale(.55);
+    transition: opacity .16s ease, transform .16s ease;
+  }
+
+  .ok-toggle input:checked + .box {
+    border-color: var(--ok);
+    background: var(--ok);
+  }
+
+  .ok-toggle input:checked + .box svg {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  .ok-toggle input:focus-visible + .box {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .item.is-ok .box { box-shadow: 0 0 0 3px rgba(35, 122, 75, .08); }
+
+  .item-text {
+    min-width: 0;
+    padding-top: 1px;
+    overflow-wrap: anywhere;
+  }
+
+  .item.is-ok .item-text {
+    color: var(--ink);
+  }
+
+  .fail-btn {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    min-height: 34px;
+    padding: 5px 10px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 650;
+    line-height: 1;
+    cursor: pointer;
+    transition: background .16s ease, border-color .16s ease, color .16s ease;
+  }
+
+  .fail-btn svg {
+    width: 12px;
+    height: 12px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+  }
+
+  .fail-btn:hover,
+  .fail-btn:focus-visible {
+    border-color: var(--fail);
+    color: var(--fail);
+    outline: none;
+  }
+
+  .fail-btn[aria-pressed="true"] {
+    border-color: var(--fail);
+    background: var(--fail);
+    color: #fff;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    .fail-btn[aria-pressed="true"] { color: #1a0c0a; }
+  }
+
+  .bug-box {
+    margin-top: 10px;
+    padding-left: 35px;
+  }
+
+  .bug-box[hidden] { display: none; }
+
+  .bug-label {
+    display: block;
+    margin-bottom: 5px;
+    color: var(--fail);
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  textarea {
+    display: block;
+    width: 100%;
+    min-height: 82px;
+    resize: vertical;
+    padding: 10px 11px;
+    border: 1px solid var(--line-strong);
+    border-radius: 11px;
+    background: var(--surface);
+    color: var(--ink);
+    line-height: 1.45;
+    outline: none;
+  }
+
+  textarea::placeholder { color: var(--muted); opacity: .78; }
+  textarea:focus {
+    border-color: var(--fail);
+    box-shadow: 0 0 0 3px rgba(180, 35, 24, .11);
+  }
+
+  .dock {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 20;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom));
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
+    border-top: 1px solid var(--line);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+  }
+
+  .dock-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 9px 12px;
+    width: min(100%, 860px);
+    margin: 0 auto;
+  }
+
+  .dock-status {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    min-width: 0;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+
+  .dock-status strong {
+    color: var(--ink);
+    font-size: 15px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .dock-fails {
+    color: var(--fail);
+    font-weight: 650;
+  }
+
+  .dock-fails:empty { display: none; }
+
+  .dock-actions {
+    display: flex;
+    flex: 1 1 auto;
+    justify-content: flex-end;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    min-height: 42px;
+    padding: 9px 13px;
+    border: 1px solid transparent;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1.1;
+    cursor: pointer;
+    transition: transform .12s ease, opacity .12s ease, background .16s ease, border-color .16s ease;
+  }
+
+  .btn:active { transform: scale(.98); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn-ghost {
+    border-color: var(--line);
+    background: var(--surface);
+    color: var(--muted);
+  }
+
+  .btn-ghost:hover { color: var(--ink); border-color: var(--line-strong); }
+
+  .btn-primary {
+    flex: 1 1 auto;
+    max-width: 320px;
+    background: var(--ink);
+    color: var(--bg);
+  }
+
+  .btn-primary svg {
+    width: 15px;
+    height: 15px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.9;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .btn-primary:disabled {
+    opacity: .45;
+    cursor: default;
+  }
+
+  .toast {
+    position: fixed;
+    right: 16px;
+    bottom: calc(78px + env(safe-area-inset-bottom));
+    left: 16px;
+    z-index: 30;
+    width: fit-content;
+    max-width: min(420px, calc(100vw - 32px));
+    margin: 0 auto;
+    padding: 10px 14px;
+    border-radius: 12px;
+    background: var(--ink);
+    color: var(--bg);
+    box-shadow: var(--shadow);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .toast[hidden] { display: none; }
+
+  dialog {
+    width: min(560px, calc(100vw - 28px));
+    padding: 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--ink);
+    box-shadow: var(--shadow);
+  }
+
+  dialog::backdrop { background: rgba(0, 0, 0, .42); }
+  dialog h2 { margin: 0 0 6px; font-size: 18px; }
+  dialog p { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  dialog textarea { min-height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+  .dialog-actions .btn-primary { flex: 0 0 auto; max-width: none; }
+
+  @media (max-width: 520px) {
+    .page { padding-top: 16px; }
+    .summary { gap: 6px; }
+    .stat { padding: 9px 10px; }
+    .stat strong { font-size: 18px; }
+    .item { padding: 11px 12px; }
+    .section-head { padding: 12px; }
+    .item-main { gap: 7px; }
+    .fail-btn { padding: 5px 8px; }
+    .bug-box { padding-left: 0; }
+    .dock-actions { flex: 1 1 100%; }
+    .btn-primary { max-width: none; }
+    .btn-ghost { flex: 0 0 auto; }
+  }
+</style>
+</head>
+<body>
+<main class="page">
+  <header class="head">
+    <div class="eyebrow">Ручная проверка · Reborn P0–P3</div>
+    <h1>Чек-лист проверки</h1>
+    <p class="lead">Охват: релизы <strong>0.36.0–0.39.1</strong> — Reborn P0–P3 в мобильном приложении и чек-листы ручной проверки в отчётах. Проверять на Android-сборке; пункты с сетью — при включённом интернете, остальные можно пройти офлайн.</p>
+    <p class="note">Ставьте галочку, если пункт прошёл. Если нет — нажмите <strong>«Не ок»</strong> и опишите баг. Прогресс сохраняется в этом браузере. В конце нажмите <strong>«Скопировать результат»</strong> и вставьте его в чат.</p>
+
+    <div class="summary" aria-live="polite">
+      <div class="stat">
+        <strong id="statDone">0 / 0</strong>
+        <span>проверено</span>
+      </div>
+      <div class="stat stat--ok">
+        <strong id="statOk">0</strong>
+        <span>ОК</span>
+      </div>
+      <div class="stat stat--fail">
+        <strong id="statFail">0</strong>
+        <span>ошибок</span>
+      </div>
+    </div>
+
+    <div class="progress-wrap">
+      <div class="progress-label">
+        <span>Прогресс</span>
+        <strong id="progressText">0%</strong>
+      </div>
+      <div class="progress" role="progressbar" aria-label="Прогресс проверки" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+        <span id="progressBar"></span>
+      </div>
+      <p class="done-hint" id="doneHint" hidden>Все пункты отмечены — скопируйте результат и отправьте в чат.</p>
+    </div>
+  </header>
+
+  <div id="checklist"></div>
+</main>
+
+<div class="dock">
+  <div class="dock-inner">
+    <div class="dock-status">
+      <span><strong id="dockDone">0</strong> из <span id="dockTotal">0</span> проверено</span>
+      <span class="dock-fails" id="dockFails"></span>
+    </div>
+    <div class="dock-actions">
+      <button class="btn btn-ghost" id="resetBtn" type="button">Сбросить</button>
+      <button class="btn btn-primary" id="copyBtn" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="9" width="11" height="11" rx="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>
+        Скопировать результат
+      </button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+<dialog id="copyDialog">
+  <h2>Результат проверки</h2>
+  <p>Автоматическое копирование не сработало. Текст уже выделен — скопируйте его вручную из поля ниже.</p>
+  <textarea id="copyFallback" readonly></textarea>
+  <div class="dialog-actions">
+    <button class="btn btn-ghost" id="selectAllBtn" type="button">Выделить всё</button>
+    <button class="btn btn-primary" id="closeDialogBtn" type="button">Закрыть</button>
+  </div>
+</dialog>
+
+<script>
+const SECTIONS = [
+  {
+    version: "0.36.0",
+    title: "P0: приложение, аккаунты, Rust-ядро",
+    items: [
+      "Первый запуск: приветствие, профиль (имя и сфера), переход на главную.",
+      "Регистрация: логин и пароль, показ кодов восстановления, подтверждение «Я сохранил коды».",
+      "Выход из аккаунта и повторный вход с тем же логином/паролем.",
+      "Восстановление доступа: одноразовый код, новый пароль, старый код больше не принимается; новые коды показаны.",
+      "Вкладки «Главная / Клиенты / Прогоны / Настройки» открываются без ошибок.",
+      "В «Настройках» видно текущее устройство и его можно отключить.",
+      "На Android в «Настройках» отображается `RustCore …`, а не «Веб-предпросмотр»."
+    ]
+  },
+  {
+    version: "0.36.1",
+    title: "локальная БД",
+    items: [
+      "После установки приложения и повторного запуска нет ошибки `no such table`.",
+      "После обновления поверх старой версии уже созданные клиенты сохранены.",
+      "Если экран ошибки всё же появился, причина читается текстом, а не сырым SQL."
+    ]
+  },
+  {
+    version: "0.37.0",
+    title: "P1: дерево клиентов, демо и визард",
+    items: [
+      "Пустой список клиентов: доступны «Создать клиента» и «Посмотреть на демо-клиенте».",
+      "Демо-клиент открывается, внутри два проекта.",
+      "Создание, редактирование и удаление клиента и проекта; удаление спрашивает подтверждение.",
+      "Клиенты и проекты сохраняются после перезапуска приложения.",
+      "В авиарежиме создание/редактирование клиента и проекта работает.",
+      "На главной чек-лист «Первые шаги» показывает `0 из 5`; после создания клиента шаг «Создать клиента» отмечен.",
+      "В чек-листе «Заполнить досье» и «Импортировать документ» доступны после создания клиента и открывают нужный экран.",
+      "«Запустить сотрудника» и «Экспортировать отчёт» помечены «Скоро».",
+      "Визард: шаг 3 из 3 — демо-клиент, свой клиент или пропуск; прогресс сохраняется после принудительного закрытия приложения.",
+      "«Настройки → Пройти визард заново» сбрасывает шаги, но не удаляет профиль, клиентов и отчёты."
+    ]
+  },
+  {
+    version: "0.38.0",
+    title: "P2: импорт документов и «Что прочитано»",
+    items: [
+      "Импорт доступен из клиента, проекта и шага 3 визарда.",
+      "HTML, DOCX и XLSX импортируются; после разбора открывается экран «Что прочитано».",
+      "Неподдерживаемые `.doc`, `.xls`, `.docm`, `.xlsm` отклоняются с понятным сообщением.",
+      "Файл больше 20 МБ и повреждённый файл отклоняются без падения приложения.",
+      "На экране «Что прочитано» видны метаданные, предупреждения парсера, блоки и таблицы.",
+      "Лишние блоки/листы можно исключить; после выхода и повторного открытия выбор сохранён.",
+      "Если исключить всё, кнопка «Разобрать в досье» не отправляет пустой документ и показывает подсказку.",
+      "Разбор файла работает офлайн; сеть нужна только для шага «Разобрать в досье»."
+    ]
+  },
+  {
+    version: "0.39.0",
+    title: "P3: досье из вопросов и документов",
+    items: [
+      "Экран досье показывает заполненность и значения полей.",
+      "Интервью: 11 вопросов, «Сохранить и далее» и «Пропустить» работают; после выхода и возврата можно продолжить.",
+      "Ручное редактирование полей сохраняет значения после перезапуска.",
+      "Документ → «Разобрать в досье»: новые и заменяемые поля показаны отдельно; существующие значения не перезаписываются молча.",
+      "Можно применить отдельные поля или отменить изменения — досье остаётся прежним.",
+      "Если в документе нет новых данных, показывается сообщение «Тимлид не нашёл новых данных».",
+      "При ошибке разбора есть «Попробовать снова» и «Заполнить вручную».",
+      "Пустые блоки и документ, привязанный к другому клиенту, обрабатываются понятной ошибкой.",
+      "Импорт из визарда/клиента/проекта связан с нужным клиентом; создание клиента из импорта не теряет документ.",
+      "После заполнения досье и импорта документа шаги на главной обновляются."
+    ]
+  },
+  {
+    version: "0.39.1",
+    title: "«Что проверить вручную» в файлах отчётов",
+    items: [
+      "После деплоя бэкенда запустить `/smm`, `/write`, `/brief`, `/analyze`, `/cluster`, `/compare` и `/goal`.",
+      "В каждом HTML-отчёте в конце есть раздел «Что проверить вручную» с чекбоксами.",
+      "В Telegram под файлом есть подпись с «Что проверить вручную:» и пунктами.",
+      "В `/smm` и `/write` пометки «подтвердить» находятся в общем чек-листе и не дублируются отдельным блоком.",
+      "Сводка `/smm` в чате ссылается на список «Что проверить вручную»."
+    ]
+  }
+];
+
+const STORAGE_KEY = "manual-check:0.36.0-0.39.1:v1";
+let state = {};
+
+const totalItems = SECTIONS.reduce((sum, section) => sum + section.items.length, 0);
+
+function itemId(sectionIndex, itemIndex) {
+  return "s" + sectionIndex + "-i" + itemIndex;
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+    const clean = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      if (!value || typeof value !== "object") continue;
+      if (value.status === "ok" || value.status === "fail" || value.status === "todo") {
+        clean[id] = {
+          status: value.status,
+          reason: typeof value.reason === "string" ? value.reason : ""
+        };
+      }
+    }
+    return clean;
+  } catch {
+    return {};
+  }
+}
+
+function saveState() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch {}
+}
+
+function escapeHtml(value) {
+  return String(value)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
+}
+
+function renderChecklist() {
+  const root = document.getElementById("checklist");
+  root.innerHTML = SECTIONS.map((section, sectionIndex) => {
+    const itemsHtml = section.items.map((text, itemIndex) => {
+      const id = itemId(sectionIndex, itemIndex);
+      const escapedText = escapeHtml(text);
+      const escapedId = escapeHtml(id);
+      return `
+        <article class="item" data-id="${escapedId}">
+          <div class="item-main">
+            <label class="ok-toggle">
+              <input type="checkbox" data-action="ok" aria-label="Пункт выполнен: ${escapedText}">
+              <span class="box" aria-hidden="true">
+                <svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"></path></svg>
+              </span>
+              <span class="item-text">${escapedText}</span>
+            </label>
+            <button type="button" class="fail-btn" data-action="fail" aria-pressed="false" aria-label="Не ок: описать баг">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>
+              Не ок
+            </button>
+          </div>
+          <div class="bug-box" hidden>
+            <label class="bug-label" for="reason-${escapedId}">Что не так / баг</label>
+            <textarea id="reason-${escapedId}" data-action="reason" rows="3" placeholder="Что делали, что ожидали и что произошло? Можно приложить текст ошибки."></textarea>
+          </div>
+        </article>`;
+    }).join("");
+
+    return `
+      <section class="section" data-section="${sectionIndex}">
+        <div class="section-head">
+          <div>
+            <span class="section-version">${escapeHtml(section.version)}</span>
+            <h2>${escapeHtml(section.title)}</h2>
+          </div>
+          <span class="section-count" data-section-count="${sectionIndex}">0/${section.items.length}</span>
+        </div>
+        ${itemsHtml}
+      </section>`;
+  }).join("");
+}
+
+function applyItemState(id, options = {}) {
+  const item = document.querySelector('[data-id="' + CSS.escape(id) + '"]');
+  if (!item) return;
+  const current = state[id] || { status: "todo", reason: "" };
+  const isOk = current.status === "ok";
+  const isFail = current.status === "fail";
+
+  const checkbox = item.querySelector('input[data-action="ok"]');
+  checkbox.checked = isOk;
+
+  item.classList.toggle("is-ok", isOk);
+  item.classList.toggle("is-fail", isFail);
+
+  const failBtn = item.querySelector(".fail-btn");
+  failBtn.setAttribute("aria-pressed", isFail ? "true" : "false");
+
+  const bugBox = item.querySelector(".bug-box");
+  const textarea = item.querySelector("textarea");
+  bugBox.hidden = !isFail;
+  if (document.activeElement !== textarea) {
+    textarea.value = current.reason || "";
+  }
+
+  if (options.focusReason && isFail) {
+    requestAnimationFrame(() => textarea.focus());
+  }
+}
+
+function updateStats() {
+  const entries = Object.values(state);
+  const ok = entries.filter((entry) => entry.status === "ok").length;
+  const fail = entries.filter((entry) => entry.status === "fail").length;
+  const done = ok + fail;
+  const percent = totalItems ? Math.round((done / totalItems) * 100) : 0;
+
+  document.getElementById("statDone").textContent = done + " / " + totalItems;
+  document.getElementById("statOk").textContent = String(ok);
+  document.getElementById("statFail").textContent = String(fail);
+  document.getElementById("dockDone").textContent = String(done);
+  document.getElementById("dockTotal").textContent = String(totalItems);
+  document.getElementById("progressText").textContent = percent + "%";
+  document.getElementById("progressBar").style.width = percent + "%";
+  document.getElementById("doneHint").hidden = done !== totalItems || totalItems === 0;
+
+  const progress = document.querySelector('[role="progressbar"]');
+  progress.setAttribute("aria-valuenow", String(percent));
+  progress.setAttribute("aria-valuemax", "100");
+
+  const dockFails = document.getElementById("dockFails");
+  dockFails.textContent = fail ? "ошибок: " + fail : "";
+
+  SECTIONS.forEach((section, sectionIndex) => {
+    const sectionDone = section.items.reduce((count, _, itemIndex) => {
+      const entry = state[itemId(sectionIndex, itemIndex)];
+      return count + (entry && (entry.status === "ok" || entry.status === "fail") ? 1 : 0);
+    }, 0);
+    const badge = document.querySelector('[data-section-count="' + sectionIndex + '"]');
+    if (!badge) return;
+    badge.textContent = sectionDone + "/" + section.items.length;
+    badge.classList.toggle("is-done", sectionDone === section.items.length);
+  });
+}
+
+function applyAllStates() {
+  SECTIONS.forEach((section, sectionIndex) => {
+    section.items.forEach((_, itemIndex) => {
+      applyItemState(itemId(sectionIndex, itemIndex));
+    });
+  });
+  updateStats();
+}
+
+function setStatus(id, status, options = {}) {
+  const previous = state[id] || { status: "todo", reason: "" };
+  state[id] = {
+    status,
+    reason: typeof previous.reason === "string" ? previous.reason : ""
+  };
+  saveState();
+  applyItemState(id, options);
+  updateStats();
+}
+
+function buildResultText() {
+  const entries = Object.values(state);
+  const ok = entries.filter((entry) => entry.status === "ok").length;
+  const fail = entries.filter((entry) => entry.status === "fail").length;
+  const done = ok + fail;
+  const remaining = totalItems - done;
+  const lines = [];
+
+  lines.push("Чек-лист ручной проверки 0.36.0–0.39.1");
+  lines.push("Итого: " + done + "/" + totalItems + " · ОК: " + ok + " · Ошибки: " + fail + " · Не проверено: " + remaining);
+
+  SECTIONS.forEach((section, sectionIndex) => {
+    lines.push("");
+    lines.push(section.version + " — " + section.title);
+    section.items.forEach((text, itemIndex) => {
+      const entry = state[itemId(sectionIndex, itemIndex)];
+      const status = entry ? entry.status : "todo";
+      if (status === "ok") {
+        lines.push("✓ " + text);
+      } else if (status === "fail") {
+        lines.push("✗ " + text);
+        const reason = (entry.reason || "").trim();
+        lines.push("  Причина: " + (reason || "не указана"));
+      } else {
+        lines.push("○ " + text);
+      }
+    });
+  });
+
+  return lines.join("\n");
+}
+
+function legacyCopy(text) {
+  const textarea = document.createElement("textarea");
+  textarea.value = text;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-9999px";
+  textarea.style.left = "-9999px";
+  textarea.style.opacity = "0";
+  document.body.appendChild(textarea);
+  textarea.focus();
+  textarea.select();
+  textarea.setSelectionRange(0, textarea.value.length);
+  let copied = false;
+  try {
+    copied = document.execCommand("copy");
+  } catch {}
+  textarea.remove();
+  return copied;
+}
+
+let toastTimer = null;
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => {
+    toast.hidden = true;
+  }, 2800);
+}
+
+async function copyResult() {
+  const text = buildResultText();
+  let copied = false;
+
+  if (navigator.clipboard && window.isSecureContext) {
+    try {
+      await navigator.clipboard.writeText(text);
+      copied = true;
+    } catch {}
+  }
+  if (!copied) {
+    copied = legacyCopy(text);
+  }
+
+  if (copied) {
+    showToast("Результат скопирован — вставьте его в чат");
+    return;
+  }
+
+  const dialog = document.getElementById("copyDialog");
+  const fallback = document.getElementById("copyFallback");
+  fallback.value = text;
+  if (typeof dialog.showModal === "function") {
+    dialog.showModal();
+    fallback.focus();
+    fallback.select();
+  } else {
+    window.prompt("Скопируйте результат:", text);
+  }
+}
+
+document.getElementById("checklist").addEventListener("change", (event) => {
+  const checkbox = event.target.closest('input[data-action="ok"]');
+  if (!checkbox) return;
+  const item = checkbox.closest(".item");
+  if (!item) return;
+  setStatus(item.dataset.id, checkbox.checked ? "ok" : "todo");
+});
+
+document.getElementById("checklist").addEventListener("click", (event) => {
+  const failBtn = event.target.closest(".fail-btn");
+  if (!failBtn) return;
+  const item = failBtn.closest(".item");
+  if (!item) return;
+  const current = state[item.dataset.id];
+  if (current && current.status === "fail") {
+    setStatus(item.dataset.id, "todo");
+  } else {
+    setStatus(item.dataset.id, "fail", { focusReason: true });
+  }
+});
+
+document.getElementById("checklist").addEventListener("input", (event) => {
+  const textarea = event.target.closest('textarea[data-action="reason"]');
+  if (!textarea) return;
+  const item = textarea.closest(".item");
+  if (!item) return;
+  const previous = state[item.dataset.id] || { status: "todo", reason: "" };
+  state[item.dataset.id] = {
+    status: previous.status || "todo",
+    reason: textarea.value
+  };
+  saveState();
+});
+
+document.getElementById("copyBtn").addEventListener("click", copyResult);
+
+document.getElementById("resetBtn").addEventListener("click", () => {
+  if (!confirm("Сбросить все отметки и причины?")) return;
+  state = {};
+  saveState();
+  applyAllStates();
+  showToast("Все отметки сброшены");
+});
+
+document.getElementById("selectAllBtn").addEventListener("click", () => {
+  const fallback = document.getElementById("copyFallback");
+  fallback.focus();
+  fallback.select();
+  fallback.setSelectionRange(0, fallback.value.length);
+});
+
+document.getElementById("closeDialogBtn").addEventListener("click", () => {
+  document.getElementById("copyDialog").close();
+});
+
+renderChecklist();
+state = loadState();
+applyAllStates();
+</script>
+</body>
+</html>
