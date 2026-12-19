@@ -25,6 +25,8 @@ export interface CommandResult {
   fullText?: string;
   noPreview?: boolean;
   attachments?: Attachment[];
+  /** Что пользователю проверить вручную в результате; дублируется в HTML и подписи файла. */
+  manualChecks?: string[];
   report?: WidgetData; // структурированные данные — в личке бот покажет их виджетом
   /** Inline-кнопки к ответу: выбор активного клиента и подобные действия. */
   keyboard?: Array<Array<{ text: string; callback: string }>>;

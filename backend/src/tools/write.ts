@@ -84,22 +84,30 @@ export async function runWrite(ctx: ThreadContext, topic: string, opts: { skipPa
   if (opts.skipPasses) return withNotes.text;
   // Статья — документ: вступление и блоки H2 отдельными секциями, в шапке оглавление.
   const doc = parseLanding(withNotes.text);
-  const sections = renderLandingSections(doc, text);
+  const landingSections = renderLandingSections(doc, text);
+  const confirmSection = landingSections.find((sec) => /что подтвердить/i.test(sec.label));
+  const sections = landingSections.filter((sec) => !/что подтвердить/i.test(sec.label));
+  const confirmLines = (confirmSection?.markdown ?? "")
+    .split("\n")
+    .map((l) => l.replace(/^\s*#{1,6}\s*/, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .filter((l) => l && !/^что подтвердить/i.test(l));
+  const manualChecks = [...new Set([
+    ...withNotes.notes.map((n) => n.replace(/\.$/, "")),
+    ...confirmLines.map((l) => l.replace(/\.$/, "")),
+    "Сверьте цены, сроки, гарантии и контакты с досье клиента.",
+    "Проверьте заголовок, CTA и ссылки перед публикацией.",
+  ])].map((l) => (l.endsWith(".") ? l : `${l}.`));
   const report = buildReport({
     title: `Текст: ${arg.slice(0, 80)}`,
     subtitle: `Копирайтер · Neuro_M_A — ${doc.words} слов, проверьте перед публикацией`,
     plan: sections.length > 2 ? sections.map((sec) => sec.label) : undefined,
-    sections: [
-      ...sections,
-      ...(withNotes.notes.length
-        ? [{ label: "Перед публикацией", markdown: withNotes.notes.map((n) => `- ${n}`).join("\n") }]
-        : []),
-    ],
+    sections,
+    manualChecks,
   });
   const widgetData: WidgetData = {
     title: `Текст: ${arg.slice(0, 90)}`,
     subtitle: "Копирайтер · Neuro_M_A",
     sections: sections.slice(0, 3).map((sec) => ({ label: sec.label, text: sec.markdown.slice(0, 700) })),
   };
-  return { text: withNotes.text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData };
+  return { text: withNotes.text, attachments: [{ filename: `write-${Date.now()}.html`, html: report }], report: widgetData, manualChecks };
 }

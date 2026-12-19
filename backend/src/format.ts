@@ -261,10 +261,41 @@ export function stripSelfIntro(text: string): string {
 const RU_DATE = (d = new Date()): string =>
   d.toLocaleDateString("ru-RU", { day: "numeric", month: "long", year: "numeric" });
 
+/** Обязательный чек-лист ручной проверки, если инструмент не передал свой. */
+export const DEFAULT_MANUAL_CHECKS = [
+  "Сверьте факты, цены, сроки и контакты с досье и материалами клиента.",
+  "Проверьте имена, ссылки и цитаты перед отправкой.",
+  "Уберите или подтвердите спорные утверждения и обещания.",
+] as const;
+
+/** Чистит пункты чек-листа и подставляет базовый набор, чтобы отчёт никогда не остался без проверки. */
+export function normalizeManualChecks(checks?: readonly string[]): string[] {
+  const cleaned = (checks ?? [])
+    .map((c) => c.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+  return [...new Set(cleaned.length ? cleaned : DEFAULT_MANUAL_CHECKS)];
+}
+
+/** Markdown-список для секции «Что проверить вручную» в HTML-отчёте. */
+export function manualChecksMarkdown(checks?: readonly string[]): string {
+  return normalizeManualChecks(checks).map((c) => `- ${c}`).join("\n");
+}
+
+/** Подпись к файлу отчёта в Telegram: чек-лист идёт вместе с документом. */
+export function attachmentCaption(checks?: readonly string[]): string {
+  const points = normalizeManualChecks(checks).slice(0, 4).map((c) => {
+    const clipped = c.length > 150 ? `${c.slice(0, 147)}…` : c;
+    return `• ${clipped}`;
+  });
+  const full = `📊 Полный визуальный отчёт — открой в браузере\n\nЧто проверить вручную:\n${points.join("\n")}`;
+  return full.length > 1000 ? `${full.slice(0, 999).trimEnd()}…` : full;
+}
+
 /**
  * Однофайльный HTML-отчёт: обложка с реальными цифрами, цепочка шагов, sticky-навигация,
  * редакционные карточки, анимированные бары, чек-листы с прогрессом и печать в PDF.
  * Внешних ресурсов нет: системные шрифты, CSS-графики, ~4 КБ скриптов.
+ * В конце всегда есть секция «Что проверить вручную»: переданные пункты или базовый набор.
  */
 export function buildReport(opts: {
   title: string;
@@ -275,9 +306,15 @@ export function buildReport(opts: {
   /** Проверенные графики: см. charts.ts (share/series/compare/gauge). */
   charts?: ChartSpec[];
   footer?: string;
+  /** Конкретные пункты ручной проверки для этого прогона. */
+  manualChecks?: readonly string[];
 }): string {
   const steps = opts.plan ?? [];
-  const sectionsHtml = opts.sections
+  const checks = normalizeManualChecks(opts.manualChecks);
+  const sections = opts.sections.some((s) => /что проверить вручную/i.test(s.label))
+    ? opts.sections
+    : [...opts.sections, { label: "Что проверить вручную", markdown: manualChecksMarkdown(checks) }];
+  const sectionsHtml = sections
     .map((s, i) => `<section class="card sect" id="sec-${i}"><header class="sect__head"><span class="sect__no">${String(i + 1).padStart(2, "0")}</span><h2>${escHtml(s.label)}</h2></header><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
     .join("\n");
   const statsTotal = opts.stats?.reduce((sum, s) => sum + Math.max(0, s.value), 0) ?? 0;
@@ -287,13 +324,13 @@ export function buildReport(opts: {
   const chartsHtml = renderCharts(opts.charts);
   const posts = (sectionsHtml.match(/class="post-card"/g) ?? []).length;
   const glance = reportGlance([
-    { value: opts.sections.length, label: opts.sections.length === 1 ? "раздел" : "разделов" },
+    { value: sections.length, label: sections.length === 1 ? "раздел" : "разделов" },
     { value: posts, label: "публикаций в плане" },
     { value: statsTotal, label: "ключевых запросов" },
     { value: steps.length, label: "шагов цепочки" },
   ]);
-  const tocHtml = opts.sections.length > 1 || statsTotal > 0 || chartsHtml
-    ? `<nav class="toc">${chartsHtml ? '<a href="#charts">Графики</a>' : ""}${statsTotal > 0 ? '<a href="#stats">Распределение</a>' : ""}${opts.sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
+  const tocHtml = sections.length > 1 || statsTotal > 0 || chartsHtml
+    ? `<nav class="toc">${chartsHtml ? '<a href="#charts">Графики</a>' : ""}${statsTotal > 0 ? '<a href="#stats">Распределение</a>' : ""}${sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
     : "";
   const footer = (opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;");
   return `<!doctype html>
@@ -308,7 +345,7 @@ export function buildReport(opts: {
 <span class="eyebrow">Отчёт команды · ${RU_DATE()}</span>
 <h1>${escHtml(opts.title)}</h1>
 ${opts.subtitle ? `<p class="lead">${escHtml(opts.subtitle)}</p>` : ""}
-<p class="meta">${opts.sections.length} разделов · v${APP_VERSION} · ${BUILD_COMMIT}</p>
+<p class="meta">${sections.length} разделов · v${APP_VERSION} · ${BUILD_COMMIT}</p>
 ${reportChain(steps)}
 ${glance}
 </header>

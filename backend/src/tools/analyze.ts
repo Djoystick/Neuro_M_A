@@ -150,6 +150,11 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
   // Блоки аудита — отдельными карточками: «Интент», «Что работает», «Что теряет», «Действия»,
   // плюс таблица «Было → стало» и чек-лист внедрения, если модель их дала.
   const auditBlocks = splitAuditSections(summary);
+  const manualChecks = [
+    "Проверьте Title, H1 и Description по живой странице.",
+    "Сверьте приоритетные действия с услугами, регионом и досье клиента.",
+    "Подтвердите или уберите оценки и цифры без источника.",
+  ];
   const report = buildReport({
     title: `Разбор страницы: ${url.trim()}`,
     subtitle: "SEO-аналитик · Neuro_M_A — проверьте факты и приоритеты перед отправкой клиенту",
@@ -157,6 +162,7 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
       { label: "Что видно на странице", markdown: visible },
       ...(auditBlocks.length >= 2 ? auditBlocks : [{ label: "Анализ и приоритеты", markdown: summary }]),
     ],
+    manualChecks,
   });
   const widgetData: WidgetData = {
     title: `Разбор: ${url.trim().slice(0, 80)}`,
@@ -166,5 +172,5 @@ export async function runAnalyze(ctx: ThreadContext, rawArg: string, opts: { ski
       { label: "Анализ", text: summary.slice(0, 1600) },
     ],
   };
-  return { text, attachments: [{ filename: `analyze-${Date.now()}.html`, html: report }], report: widgetData };
+  return { text, attachments: [{ filename: `analyze-${Date.now()}.html`, html: report }], report: widgetData, manualChecks };
 }

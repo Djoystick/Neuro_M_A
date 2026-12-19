@@ -319,6 +319,11 @@ ${digest}`,
   const reportSections = executive
     ? [{ label: "📌 Резюме менеджера", markdown: executive }, ...sections]
     : sections;
+  const manualChecks = [
+    "Проверьте факты, цены, сроки и контакты в шагах перед отправкой клиенту.",
+    "Сверьте план действий с целью и ресурсами клиента.",
+    "Подтвердите или уберите цифры и обещания без источника.",
+  ];
   const report = buildReport({
     title: cap(goal.slice(0, 90)),
     subtitle: "Делегировано менеджеру · выполнила команда Neuro_M_A",
@@ -328,6 +333,7 @@ ${digest}`,
     charts: chartsFromContentPlanMarkdown(reportSections.map((s) => s.markdown)),
     // След цепочки в файле: видно, чьи материалы внутри и в каком порядке они собирались.
     footer: `${planChips.join(" → ")} · ${reportSections.length} разделов · полные тексты шагов выше · проверьте перед отправкой клиенту`,
+    manualChecks,
   });
 
   const widgetData: WidgetData = {
@@ -357,6 +363,7 @@ ${digest}`,
     text: summary,
     attachments: [{ filename: `goal-report-${Date.now()}.html`, html: report }],
     report: widgetData,
+    manualChecks,
   };
 }
 

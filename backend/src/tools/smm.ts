@@ -78,7 +78,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
   progress("posts", "ok", `Тексты публикаций готовы (${planPosts.length}/${postTotal})`);
   const postBodies = new Map(planPosts.map((p) => [p.index, p.body]));
   /** Результат SMM — отдельные рабочие блоки, а не одна безликая секция со всем markdown. */
-  function splitSmmSections(t: string): ReportSection[] {
+  function splitSmmSections(t: string): { sections: ReportSection[]; confirm: string } {
     const parts = t.split(/\n(?=#{2,4}\s+)/).map((p) => p.trim()).filter(Boolean);
     let plan = ""; let posts = ""; let confirm = ""; const rest: string[] = [];
     for (const part of parts) {
@@ -88,20 +88,35 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
       else if (!confirm && /подтвердить/.test(head)) confirm = part;
       else rest.push(part);
     }
-    if (!plan) return [{ label: "Контент-план и посты", markdown: t, posts: postBodies }];
+    if (!plan) return { sections: [{ label: "Контент-план и посты", markdown: t, posts: postBodies }], confirm };
     const sections: ReportSection[] = [{ label: "Календарь публикаций", markdown: plan, posts: postBodies }];
     const postsMarkdown = [posts, ...rest].filter(Boolean).join("\n\n");
     if (postsMarkdown) sections.push({ label: "Дополнительные материалы", markdown: postsMarkdown });
-    if (confirm) sections.push({ label: "Что подтвердить перед публикацией", markdown: confirm });
-    return sections;
+    return { sections, confirm };
   }
+  const smmParts = splitSmmSections(text);
+  const confirmLines = smmParts.confirm
+    .split("\n")
+    .map((l) => l.replace(/^\s*#{1,6}\s*/, "").replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+    .filter((l) => l && !/^что подтвердить/i.test(l));
+  const planConfirmLines = planItems
+    .filter((i) => i.needsConfirmation)
+    .map((i) => `Подтвердить: ${i.confirmNote || i.topic} (${i.date}).`);
+  const manualChecks = [...new Set([
+    ...confirmLines,
+    ...planConfirmLines,
+    "Сверьте даты, площадки и рубрики с договорённостями по контенту.",
+    "Проверьте цены, контакты и CTA перед публикацией.",
+    "Уберите или подтвердите факты и обещания без источника.",
+  ])];
   const summary = summarizeContentPlanMarkdown(text);
   const smmTitle = `Контент-план${dossier?.name ? ` — ${dossier.name}` : ""}`;
   const report = buildReport({
     title: smmTitle,
-    subtitle: `SMM-контент · ${planPosts.length} готовых постов с текстом, календарь и подтверждения`,
-    sections: splitSmmSections(text),
+    subtitle: `SMM-контент · ${planPosts.length} готовых постов с текстом, календарь и ручная проверка`,
+    sections: smmParts.sections,
     charts: chartsFromContentPlan(planItems),
+    manualChecks,
   });
   const widgetData: WidgetData = {
     kind: "content-plan",
@@ -110,7 +125,7 @@ export async function runSmm(ctx: ThreadContext, topic: string, opts: { skipPass
     sections: [{ label: "Календарь публикаций", text: summary ?? text.slice(0, 1200) }],
   };
   const chatText = summary
-    ? `${summary}\n\n📎 В файле: ${planPosts.length ? `${planPosts.length} готовых постов с полным текстом (кнопка «Скопировать»), ` : ""}календарь по неделям и список подтверждений.`
+    ? `${summary}\n\n📎 В файле: ${planPosts.length ? `${planPosts.length} готовых постов с полным текстом (кнопка «Скопировать»), ` : ""}календарь по неделям и список «Что проверить вручную».`
     : text;
-  return { text: chatText, fullText: text, noPreview: !!summary, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData };
+  return { text: chatText, fullText: text, noPreview: !!summary, attachments: [{ filename: `smm-${Date.now()}.html`, html: report }], report: widgetData, manualChecks };
 }

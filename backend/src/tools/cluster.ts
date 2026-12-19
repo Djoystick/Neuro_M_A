@@ -132,12 +132,19 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
   const issues = [...missing.map((k) => `не распределён ключ «${k}»`), ...defects];
   const text = issues.length ? `${raw}\n\n⚠️ Проверка качества: ${issues.join("; ")}. Проверь вручную.` : raw;
   addMsg(ctx, "bot", text.slice(0, 500));
+  const manualChecks = [
+    ...(issues.length ? [`Проверка кода нашла: ${issues.join("; ")}.`] : []),
+    "Проверьте, что все входные ключи распределены без потерь.",
+    "Сверьте частотность и рекомендуемые страницы с сайтом клиента.",
+    "Убедитесь, что кластеры не конкурируют за одну страницу.",
+  ];
 
   const report = buildReport({
     title: "Кластеризация ключей",
     subtitle: `Вход: ${input.slice(0, 120)}`,
     sections: [{ label: "Кластеры и структура", markdown: text }],
     stats: intentStatsFromTable(text),
+    manualChecks,
   });
 
   const widgetData: WidgetData = {
@@ -151,5 +158,6 @@ export async function runCluster(ctx: ThreadContext, input: string): Promise<Com
     text,
     attachments: [{ filename: `cluster-${Date.now()}.html`, html: report }],
     report: widgetData,
+    manualChecks,
   };
 }

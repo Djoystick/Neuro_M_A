@@ -102,11 +102,17 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
   const reportSections = blocks.length >= 4
     ? enrichBriefBlocks(blocks)
     : [{ label: "ТЗ копирайтеру", markdown: text }];
+  const manualChecks = [
+    "Сверьте цены, сроки, гарантии и УТП с досье клиента.",
+    "Проверьте структуру, заголовки и LSI под тему и сайт.",
+    "Уберите обещания и цифры, которые клиент не подтверждал.",
+  ];
   const report = buildReport({
     title: `ТЗ копирайтеру: ${topic.slice(0, 80)}`,
     subtitle: "Брифёр · Neuro_M_A — проверьте и отредактируйте перед отправкой клиенту",
     plan: blocks.length >= 4 ? blocks.map((b) => `${b.num}. ${b.label}`) : undefined,
     sections: reportSections,
+    manualChecks,
   });
   const widgetData: WidgetData = {
     title: `ТЗ: ${topic.slice(0, 90)}`,
@@ -119,5 +125,6 @@ export async function runBrief(ctx: ThreadContext, topic: string, opts: { skipPa
     text,
     attachments: [{ filename: `brief-${Date.now()}.html`, html: report }],
     report: widgetData,
+    manualChecks,
   };
 }

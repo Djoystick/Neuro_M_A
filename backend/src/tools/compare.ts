@@ -182,11 +182,17 @@ export async function runCompare(ctx: ThreadContext, _arg = ""): Promise<Command
     { kind: "compare", title: "Частота публикаций", metric: "постов в неделю", items: vkRows.map((r) => ({ label: r.ref.name, value: r.vk!.perWeek })) },
     { kind: "compare", title: "Посты с призывом", metric: "CTA в постах", unit: "%", items: vkRows.map((r) => ({ label: r.ref.name, value: r.vk!.ctaShare })) },
   ] : [];
+  const manualChecks = [
+    "Проверьте ссылки и названия конкурентов в досье.",
+    "Сверьте частоту постов, цены и CTA с актуальными данными площадок.",
+    "Убедитесь, что рекомендации подходят бизнесу и ресурсам клиента.",
+  ];
   const report = buildReport({
     title: `Сравнение с конкурентами: ${dossier.name}`,
     subtitle: "SMM и аналитика · Neuro_M_A — факты собраны сейчас, выводы проверьте перед отправкой клиенту",
     sections,
     charts: chartSpecs,
+    manualChecks,
   });
   const widgetData: WidgetData = {
     title: `Конкуренты: ${dossier.name}`.slice(0, 80),
@@ -197,5 +203,5 @@ export async function runCompare(ctx: ThreadContext, _arg = ""): Promise<Command
     ],
     kind: "competitor-compare",
   };
-  return { text: lines.join("\n"), attachments: [{ filename: `competitors-${Date.now()}.html`, html: report }], report: widgetData };
+  return { text: lines.join("\n"), attachments: [{ filename: `competitors-${Date.now()}.html`, html: report }], report: widgetData, manualChecks };
 }

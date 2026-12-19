@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildReport, mdToHtml, mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram, stripSelfIntro } from "../src/format.ts";
+import { attachmentCaption, buildReport, mdToHtml, mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram, stripSelfIntro } from "../src/format.ts";
 import { summarizeContentPlanMarkdown } from "../src/content-plan.ts";
 
 test("telegram html: заголовки, ссылки, списки и цитаты без сырого markdown", () => {
@@ -122,6 +122,27 @@ test("split: длинный ответ режется по блокам и не 
   assert.ok(chunks.length > 1);
   assert.ok(chunks.every((c) => c.length <= 900));
   assert.ok(chunks.some((c) => c.includes("| строка 19 | значение 19 |")));
+});
+
+test("каждый отчёт и подпись файла содержат «Что проверить вручную»", () => {
+  const custom = buildReport({
+    title: "Проверка",
+    sections: [{ label: "Вывод", markdown: "- пункт" }],
+    manualChecks: ["Сверьте цены с досье.", "Проверьте ссылки."],
+  });
+  assert.ok(custom.includes("<h2>Что проверить вручную</h2>"));
+  assert.ok(custom.includes("Сверьте цены с досье."));
+  assert.ok(custom.includes("Проверьте ссылки."));
+
+  const fallback = buildReport({ title: "Проверка", sections: [{ label: "Вывод", markdown: "- пункт" }] });
+  assert.ok(fallback.includes("<h2>Что проверить вручную</h2>"));
+  assert.ok(fallback.includes("Сверьте факты, цены, сроки и контакты с досье и материалами клиента."));
+
+  const caption = attachmentCaption(["Сверьте цены с досье.", "Проверьте ссылки."]);
+  assert.ok(caption.includes("Что проверить вручную:"));
+  assert.ok(caption.includes("• Сверьте цены с досье."));
+  assert.ok(caption.length <= 1024);
+  assert.ok(attachmentCaption().includes("Что проверить вручную:"));
 });
 
 test("самопрезентация модели срезается, содержательный текст не трогается", () => {

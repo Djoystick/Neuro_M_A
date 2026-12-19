@@ -9,7 +9,7 @@ import { COMMANDS, COMMAND_TITLES, execute, type CommandResult } from "./router.
 import { runClient } from "./tools/client.ts";
 import { addMsg, type ThreadContext } from "./context.ts";
 import { slotsOverview } from "./llm.ts";
-import { mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
+import { attachmentCaption, mdToPlainText, mdToTelegramHtml, splitMarkdownForTelegram } from "./format.ts";
 import { richFromResult, type RichBlocks } from "./rich.ts";
 import { canUse, canUsePaidEmployee, planForAccount, ownerId } from "./access.ts";
 import { createBetaRequest, notifyAdminAboutBeta, hasPendingRequest, betaWelcomeText } from "./beta-requests.ts";
@@ -72,14 +72,15 @@ async function sendBetaWelcome(ctx: Context, uid: number): Promise<void> {
   await ctx.reply(betaWelcomeText(pending), kb ? { reply_markup: kb } : undefined);
 }
 
-async function sendAttachments(ctx: Context, atts: CommandResult["attachments"], threadOverride?: number, uid?: number): Promise<void> {
+async function sendAttachments(ctx: Context, atts: CommandResult["attachments"], threadOverride?: number, uid?: number, manualChecks?: string[]): Promise<void> {
   if (!atts?.length || !ctx.chat) return;
   if (uid && !getUserSettings(uid).report_file) return;
   const thread = threadOverride ?? ctx.message?.message_thread_id;
+  const caption = attachmentCaption(manualChecks);
   for (const a of atts) {
     try {
       await ctx.api.sendDocument(ctx.chat.id, new InputFile(Buffer.from(a.html, "utf8"), a.filename), {
-        caption: "📊 Полный визуальный отчёт — открой в браузере",
+        caption,
         message_thread_id: thread,
       });
     } catch (e) {
@@ -355,7 +356,7 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
     const result = await withLiveStatus(ctx, task.title, runId, thread, () => execute(task.command, tctx, task.arg, { runId }), resolveActiveClient(tctx)?.name);
     addMsg(tctx, "bot", result.text.slice(0, 500));
     await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
-    await sendAttachments(ctx, result.attachments, thread, uid);
+    await sendAttachments(ctx, result.attachments, thread, uid, result.manualChecks);
     if (!result.failed) {
       recordTaskEvent({
         runId, accountId: account.id, userId: uid, chatId: ctx.chat?.id, threadId: tctx.threadId,
@@ -743,11 +744,11 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
     if (richSent && result.report) {
       const short = `📋 ${result.report.title}\nПолная версия — файлом ниже (карточка = превью).\n👤 Проверь и отредактируй перед отправкой клиенту.`;
       await replyInThread(ctx, short);
-      await sendAttachments(ctx, result.attachments, undefined, uid);
+      await sendAttachments(ctx, result.attachments, undefined, uid, result.manualChecks);
     } else {
       const kb = result.keyboard ? keyboardFromRows(result.keyboard) : undefined;
       await deliverText(ctx, ctx.message?.message_thread_id, result.text, uid, result.attachments, result.noPreview, result.fullText, kb);
-      await sendAttachments(ctx, result.attachments, undefined, uid);
+      await sendAttachments(ctx, result.attachments, undefined, uid, result.manualChecks);
     }
     if (!result.failed) {
       recordTaskEvent({
@@ -1001,7 +1002,7 @@ function keyboardFromRows(rows: Array<Array<{ text: string; callback: string }>>
     const runId = newRunId();
     const result = await withLiveStatus(ctx, COMMAND_TITLES.goal, runId, thread, () => execute("goal", tctx, goalText, { runId }), resolveActiveClient(tctx)?.name);
     await deliverText(ctx, thread, result.text, uid, result.attachments, result.noPreview, result.fullText);
-    await sendAttachments(ctx, result.attachments, thread, uid);
+    await sendAttachments(ctx, result.attachments, thread, uid, result.manualChecks);
     if (!result.failed) {
       recordTaskEvent({
         runId: result.runId,
