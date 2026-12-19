@@ -182,6 +182,16 @@ export default function ProjectDetailScreen() {
 
       <View style={styles.actions}>
         <Button
+          title="Запустить сотрудника"
+          onPress={() =>
+            router.push({
+              pathname: "/studio",
+              params: { clientId: client.id, projectId: project.id },
+            })
+          }
+          testID="project-run"
+        />
+        <Button
           title="К клиенту"
           variant="secondary"
           onPress={() => router.replace(`/client/${client.id}`)}

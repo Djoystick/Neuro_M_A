@@ -330,6 +330,10 @@ export default function DossierScreen() {
   }
 
   const goToClient = () => {
+    if (onboarding) {
+      router.replace("/onboarding");
+      return;
+    }
     router.replace(`/client/${client.id}`);
   };
 
@@ -729,7 +733,7 @@ export default function DossierScreen() {
                 Досье можно дополнить позже — данные сохраняются на устройстве.
               </Text>
               <Button
-                title="Перейти к клиенту"
+                title="Перейти к сотруднику"
                 onPress={goToClient}
                 testID="dossier-onboarding-done"
               />

@@ -45,12 +45,17 @@ import {
 import type {
   ClientInput,
   CreateDocumentInput,
+  CreateRunInput,
   DocumentFilter,
   LocalChecklist,
   LocalClient,
   LocalProfile,
   LocalProject,
+  LocalReport,
+  LocalRun,
+  LocalRunStep,
   LocalStore,
+  UpdateRunInput,
 } from "./types";
 
 const DB_NAME = "marketologai.db";
@@ -68,6 +73,8 @@ type ClientRow = typeof clients.$inferSelect;
 type ProjectRow = typeof projects.$inferSelect;
 type DocumentRow = typeof importedDocuments.$inferSelect;
 type DossierRow = typeof dossierAnswers.$inferSelect;
+type RunRow = typeof runs.$inferSelect;
+type ReportRow = typeof reports.$inferSelect;
 function mapClient(row: ClientRow): LocalClient {
   return { ...row, isDemo: row.id === DEMO_CLIENT_ID };
 }
@@ -110,6 +117,83 @@ function mapDossierAnswer(row: DossierRow): DossierAnswer | null {
     updatedAt: row.updatedAt,
   };
 }
+function parseSteps(raw: string): LocalRunStep[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed.flatMap((item) => {
+      if (!item || typeof item !== "object") return [];
+      const record = item as Record<string, unknown>;
+      const title = typeof record.title === "string" ? record.title : "";
+      const status = record.status;
+      if (!title || (status !== "running" && status !== "done" && status !== "failed")) return [];
+      return [
+        {
+          title,
+          status,
+          ...(typeof record.detail === "string" && record.detail
+            ? { detail: record.detail }
+            : {}),
+        },
+      ];
+    });
+  } catch {
+    return [];
+  }
+}
+
+function parseStringList(raw: string): string[] {
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return Array.isArray(parsed)
+      ? parsed.filter((item): item is string => typeof item === "string")
+      : [];
+  } catch {
+    return [];
+  }
+}
+
+function mapRun(row: RunRow): LocalRun {
+  return {
+    id: row.id,
+    serverJobId: row.serverJobId,
+    clientId: row.clientId ?? null,
+    projectId: row.projectId ?? null,
+    agent: row.agent,
+    kind: row.kind || row.agent,
+    status:
+      row.status === "running" ||
+      row.status === "done" ||
+      row.status === "failed"
+        ? row.status
+        : "queued",
+    input: row.input,
+    steps: parseSteps(row.stepsJson),
+    progressPercent: row.progressPercent,
+    progressLabel: row.progressLabel,
+    error: row.error,
+    resultText: row.resultText,
+    fullText: row.fullText,
+    manualChecks: parseStringList(row.manualChecksJson),
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt || row.createdAt,
+    finishedAt: row.finishedAt ?? null,
+  };
+}
+
+function mapReport(row: ReportRow): LocalReport {
+  return {
+    id: row.id,
+    runId: row.runId ?? null,
+    clientId: row.clientId ?? null,
+    title: row.title,
+    kind: row.kind,
+    html: row.html,
+    json: row.json,
+    createdAt: row.createdAt,
+  };
+}
+
 function mapDocument(row: DocumentRow): LocalImportedDocument {
   let document: NormalizedDocument;
   try {
@@ -516,6 +600,103 @@ async function createNativeStore(): Promise<LocalStore> {
           });
         }
       }
+    },
+
+    async createRun(input: CreateRunInput): Promise<LocalRun> {
+      const now = Date.now();
+      const row: RunRow = {
+        id: newId("run"),
+        projectId: input.projectId ?? null,
+        clientId: input.clientId ?? null,
+        agent: input.agent ?? input.kind,
+        kind: input.kind,
+        status: input.status ?? "queued",
+        model: "",
+        input: input.input,
+        serverJobId: input.serverJobId,
+        stepsJson: "[]",
+        progressPercent: 0,
+        progressLabel: "В очереди",
+        error: "",
+        resultText: "",
+        fullText: "",
+        manualChecksJson: "[]",
+        createdAt: now,
+        updatedAt: now,
+        finishedAt: null,
+      };
+      await db.insert(runs).values(row);
+      return mapRun(row);
+    },
+
+    async getRuns(): Promise<LocalRun[]> {
+      const rows = await db
+        .select()
+        .from(runs)
+        .orderBy(desc(runs.createdAt));
+      return rows.map(mapRun);
+    },
+
+    async getRun(id: string): Promise<LocalRun | null> {
+      const row = await db.select().from(runs).where(eq(runs.id, id)).get();
+      return row ? mapRun(row) : null;
+    },
+
+    async updateRun(id: string, patch: UpdateRunInput): Promise<void> {
+      const now = Date.now();
+      const set: Partial<RunRow> = { updatedAt: now };
+      if (patch.status !== undefined) {
+        set.status = patch.status;
+        if (patch.status === "done" || patch.status === "failed") {
+          set.finishedAt = patch.finishedAt ?? now;
+        }
+      }
+      if (patch.steps !== undefined) set.stepsJson = JSON.stringify(patch.steps);
+      if (patch.progressPercent !== undefined) set.progressPercent = patch.progressPercent;
+      if (patch.progressLabel !== undefined) set.progressLabel = patch.progressLabel;
+      if (patch.error !== undefined) set.error = patch.error;
+      if (patch.resultText !== undefined) set.resultText = patch.resultText;
+      if (patch.fullText !== undefined) set.fullText = patch.fullText;
+      if (patch.manualChecks !== undefined) {
+        set.manualChecksJson = JSON.stringify(patch.manualChecks);
+      }
+      if (patch.finishedAt !== undefined) set.finishedAt = patch.finishedAt;
+      await db.update(runs).set(set).where(eq(runs.id, id));
+    },
+
+    async saveRunReport(
+      runId: string,
+      input: { title: string; kind: string; html: string; json: string },
+    ): Promise<LocalReport> {
+      const run = await db
+        .select({ clientId: runs.clientId })
+        .from(runs)
+        .where(eq(runs.id, runId))
+        .get();
+      if (!run) throw new Error("Прогон не найден");
+      await db.delete(reports).where(eq(reports.runId, runId));
+      const now = Date.now();
+      const row: ReportRow = {
+        id: newId("report"),
+        runId,
+        clientId: run.clientId ?? null,
+        title: input.title,
+        kind: input.kind,
+        html: input.html,
+        json: input.json,
+        createdAt: now,
+      };
+      await db.insert(reports).values(row);
+      return mapReport(row);
+    },
+
+    async getReportByRun(runId: string): Promise<LocalReport | null> {
+      const row = await db
+        .select()
+        .from(reports)
+        .where(eq(reports.runId, runId))
+        .get();
+      return row ? mapReport(row) : null;
     },
 
     async getChecklist(): Promise<LocalChecklist> {

@@ -217,7 +217,7 @@ export default function DocumentPreviewScreen() {
 
   const goBack = () => {
     if (from === "onboarding") {
-      router.replace("/");
+      router.replace("/onboarding");
       return;
     }
     if (from === "project" && projectId) {

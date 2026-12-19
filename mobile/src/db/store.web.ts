@@ -26,11 +26,15 @@ import {
 import type {
   ClientInput,
   ClientWithProjects,
+  CreateRunInput,
   LocalChecklist,
   LocalClient,
   LocalProfile,
   LocalProject,
+  LocalReport,
+  LocalRun,
   LocalStore,
+  UpdateRunInput,
 } from "./types";
 
 /**
@@ -55,6 +59,8 @@ type PreviewState = {
   projects: LocalProject[];
   documents: LocalImportedDocument[];
   dossierAnswers: PreviewDossierAnswer[];
+  runs: LocalRun[];
+  reports: LocalReport[];
 };
 
 type WebStorage = {
@@ -75,6 +81,8 @@ function emptyState(): PreviewState {
     projects: [],
     documents: [],
     dossierAnswers: [],
+    runs: [],
+    reports: [],
   };
 }
 
@@ -92,6 +100,8 @@ function loadState(): PreviewState {
     dossierAnswers: Array.isArray(parsed.dossierAnswers)
       ? parsed.dossierAnswers
       : [],
+    runs: Array.isArray(parsed.runs) ? parsed.runs : [],
+    reports: Array.isArray(parsed.reports) ? parsed.reports : [],
   };
   } catch {
     return emptyState();
@@ -442,6 +452,95 @@ async function createWebStore(): Promise<LocalStore> {
       saveState({ ...state, dossierAnswers: next });
     },
 
+    async createRun(input: CreateRunInput): Promise<LocalRun> {
+      const state = loadState();
+      const now = Date.now();
+      const run: LocalRun = {
+        id: newId("run"),
+        serverJobId: input.serverJobId,
+        clientId: input.clientId ?? null,
+        projectId: input.projectId ?? null,
+        agent: input.agent ?? input.kind,
+        kind: input.kind,
+        status: input.status ?? "queued",
+        input: input.input,
+        steps: [],
+        progressPercent: 0,
+        progressLabel: "В очереди",
+        error: "",
+        resultText: "",
+        fullText: "",
+        manualChecks: [],
+        createdAt: now,
+        updatedAt: now,
+        finishedAt: null,
+      };
+      saveState({ ...state, runs: [run, ...state.runs] });
+      return run;
+    },
+
+    async getRuns(): Promise<LocalRun[]> {
+      return [...loadState().runs].sort((a, b) => b.createdAt - a.createdAt);
+    },
+
+    async getRun(id: string): Promise<LocalRun | null> {
+      return loadState().runs.find((run) => run.id === id) ?? null;
+    },
+
+    async updateRun(id: string, patch: UpdateRunInput): Promise<void> {
+      const state = loadState();
+      if (!state.runs.some((run) => run.id === id)) return;
+      const now = Date.now();
+      saveState({
+        ...state,
+        runs: state.runs.map((run) =>
+          run.id === id
+            ? {
+                ...run,
+                ...patch,
+                steps: patch.steps ?? run.steps,
+                manualChecks: patch.manualChecks ?? run.manualChecks,
+                updatedAt: now,
+                finishedAt:
+                  patch.finishedAt !== undefined
+                    ? patch.finishedAt
+                    : patch.status === "done" || patch.status === "failed"
+                      ? now
+                      : run.finishedAt,
+              }
+            : run,
+        ),
+      });
+    },
+
+    async saveRunReport(
+      runId: string,
+      input: { title: string; kind: string; html: string; json: string },
+    ): Promise<LocalReport> {
+      const state = loadState();
+      const run = state.runs.find((item) => item.id === runId);
+      if (!run) throw new Error("Прогон не найден");
+      const report: LocalReport = {
+        id: newId("report"),
+        runId,
+        clientId: run.clientId,
+        title: input.title,
+        kind: input.kind,
+        html: input.html,
+        json: input.json,
+        createdAt: Date.now(),
+      };
+      saveState({
+        ...state,
+        reports: [...state.reports.filter((item) => item.runId !== runId), report],
+      });
+      return report;
+    },
+
+    async getReportByRun(runId: string): Promise<LocalReport | null> {
+      return loadState().reports.find((report) => report.runId === runId) ?? null;
+    },
+
     async getChecklist(): Promise<LocalChecklist> {
       const state = loadState();
       return {
@@ -449,6 +548,8 @@ async function createWebStore(): Promise<LocalStore> {
         hasClient: state.clients.length > 0,
         hasDossier: state.dossierAnswers.length > 0,
         hasDocument: state.documents.some((document) => document.status === "parsed"),
+        hasRun: state.runs.length > 0,
+        hasReport: state.reports.length > 0,
       };
     },
 

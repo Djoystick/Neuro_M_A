@@ -98,6 +98,97 @@ export type HealthResponse = {
   billing_mode?: string;
 };
 
+export type StudioEmployee = {
+  id: string;
+  title: string;
+  does: string;
+  command: string;
+  tier: "free" | "paid";
+  estimate: { seconds: number; tokens: number };
+  requires: string[];
+};
+
+export type StudioPreset = {
+  id: string;
+  title: string;
+  hint: string;
+  chain: string[];
+  deliverable: string;
+  requires_dossier: string[];
+  goal_example: string;
+};
+
+export type StudioResponse = {
+  employees: StudioEmployee[];
+  presets: StudioPreset[];
+  manager: { id: "goal"; title: string; command: string; does: string };
+  default_preset: string;
+  default_enabled: string[];
+};
+
+export type AppJobKind =
+  | "analyze"
+  | "brief"
+  | "cluster"
+  | "smm"
+  | "copywriter"
+  | "compare"
+  | "goal";
+
+export type AppJobStep = {
+  title: string;
+  status: "running" | "done" | "failed";
+  detail?: string;
+};
+
+export type AppJobResult = {
+  text: string;
+  full_text: string;
+  html?: string;
+  filename?: string;
+  manual_checks: string[];
+  failed: boolean;
+};
+
+export type AppJob = {
+  id: string;
+  kind: AppJobKind;
+  status: "queued" | "running" | "done" | "failed";
+  client_id?: string;
+  project_id?: string;
+  created_at: number;
+  started_at?: number;
+  finished_at?: number;
+  expires_at: number;
+  progress: { percent: number; label: string };
+  steps: AppJobStep[];
+  result?: AppJobResult;
+  error?: string;
+};
+
+export type CreateJobInput = {
+  kind: AppJobKind;
+  input: string;
+  dossier: Record<string, string>;
+  client_id?: string;
+  project_id?: string;
+  preset_id?: string;
+};
+
+export type PushSubscription = {
+  provider: "ntfy";
+  topic: string;
+  subscribe_url: string;
+  app_url: string;
+};
+
+export type PushState = {
+  available: boolean;
+  provider: "ntfy";
+  subscription: PushSubscription | null;
+  base_url: string | null;
+};
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -278,6 +369,61 @@ export const appApi = {
       token,
     });
   },
+
+  studio(token: string): Promise<StudioResponse> {
+    return request<StudioResponse>("/api/app/studio", { token });
+  },
+
+  createJob(
+    token: string,
+    body: CreateJobInput,
+  ): Promise<{ job: AppJob }> {
+    return request<{ job: AppJob }>("/api/app/jobs", {
+      method: "POST",
+      token,
+      body: body as unknown as Record<string, unknown>,
+      timeoutMs: 20_000,
+    });
+  },
+
+  getJob(token: string, jobId: string): Promise<{ job: AppJob }> {
+    return request<{ job: AppJob }>(
+      `/api/app/jobs/${encodeURIComponent(jobId)}`,
+      { token },
+    );
+  },
+
+  retryJob(token: string, jobId: string): Promise<{ job: AppJob }> {
+    return request<{ job: AppJob }>(
+      `/api/app/jobs/${encodeURIComponent(jobId)}/retry`,
+      { method: "POST", token, timeoutMs: 20_000 },
+    );
+  },
+
+  getPush(token: string): Promise<PushState> {
+    return request<PushState>("/api/app/push", { token });
+  },
+
+  registerPush(
+    token: string,
+    topic?: string,
+  ): Promise<{ subscription: PushSubscription; available: boolean }> {
+    return request<{ subscription: PushSubscription; available: boolean }>(
+      "/api/app/push/register",
+      {
+        method: "POST",
+        token,
+        body: { provider: "ntfy", ...(topic ? { topic } : {}) },
+      },
+    );
+  },
+
+  unregisterPush(token: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>("/api/app/push/register", {
+      method: "DELETE",
+      token,
+    });
+  },
 };
 
 export function isUnauthorizedError(error: unknown): boolean {
@@ -317,14 +463,28 @@ export function errorMessage(error: unknown): string {
         return "Не удалось собрать досье. Попробуйте ещё раз или заполните вручную.";
       case "competitors_failed":
         return "Не удалось найти конкурентов. Попробуйте позже.";
-    case "not_found":
-      return "Устройство не найдено";
-    case "empty_document":
-      return "В выбранных блоках нет текста для досье";
-    case "extraction_failed":
-      return "Не удалось разобрать документ. Попробуйте ещё раз или загрузите другой файл.";
-    case "payload_too_large":
-      return "Документ слишком большой для обработки";
+      case "not_found":
+        return "Не найдено";
+      case "invalid_kind":
+        return "Неизвестный сотрудник";
+      case "invalid_preset":
+        return "Неизвестный сценарий работы";
+      case "empty_input":
+        return "Заполните, что именно нужно сделать";
+      case "invalid_dossier":
+        return "Проверьте поля досье: возможно, ссылка на сайт указана неверно";
+      case "input_too_long":
+        return "Слишком длинная задача — сократите текст";
+      case "unsupported_provider":
+        return "Этот способ уведомлений не поддерживается";
+      case "invalid_topic":
+        return "Некорректная тема уведомлений";
+      case "empty_document":
+        return "В выбранных блоках нет текста для досье";
+      case "extraction_failed":
+        return "Не удалось разобрать документ. Попробуйте ещё раз или загрузите другой файл.";
+      case "payload_too_large":
+        return "Документ слишком большой для обработки";
       default:
         return error.status >= 500
           ? "Сервер временно недоступен. Попробуйте позже."

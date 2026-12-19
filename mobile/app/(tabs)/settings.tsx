@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   StyleSheet,
   Text,
@@ -33,6 +34,7 @@ import {
   isUnauthorizedError,
   type AppDevice,
   type MeResponse,
+  type PushState,
 } from "@/lib/api";
 import { formatDate, platformLabel } from "@/lib/format";
 import { coreVersion } from "@/lib/rust-core";
@@ -77,6 +79,11 @@ export default function SettingsScreen() {
   const [devicesLoading, setDevicesLoading] = useState(true);
   const [devicesError, setDevicesError] = useState<string | null>(null);
   const [busyDeviceId, setBusyDeviceId] = useState<number | null>(null);
+  const [pushState, setPushState] = useState<PushState | null>(null);
+  const [pushLoading, setPushLoading] = useState(true);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
 
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile?.displayName ?? "");
@@ -119,6 +126,72 @@ export default function SettingsScreen() {
   useEffect(() => {
     void loadDevices();
   }, [loadDevices]);
+
+  const loadPush = useCallback(async () => {
+    if (!token) return;
+    setPushLoading(true);
+    setPushError(null);
+    try {
+      setPushState(await appApi.getPush(token));
+    } catch (error) {
+      if (isUnauthorizedError(error)) {
+        await handleUnauthorized();
+        return;
+      }
+      setPushError(errorMessage(error));
+    } finally {
+      setPushLoading(false);
+    }
+  }, [handleUnauthorized, token]);
+
+  useEffect(() => {
+    void loadPush();
+  }, [loadPush]);
+
+  const togglePush = async () => {
+    if (!token || pushBusy || !pushState) return;
+    setPushBusy(true);
+    setPushError(null);
+    setPushNotice(null);
+    try {
+      if (pushState.subscription) {
+        await appApi.unregisterPush(token);
+        setPushState({ ...pushState, subscription: null });
+        setPushNotice("Уведомления отключены для этого устройства");
+      } else {
+        const result = await appApi.registerPush(token);
+        setPushState({
+          ...pushState,
+          available: result.available,
+          subscription: result.subscription,
+        });
+        setPushNotice(
+          result.available
+            ? "Уведомления подключены. Откройте ссылку в приложении ntfy, чтобы получать их при закрытом приложении."
+            : "Сервер уведомлений недоступен — уведомления будут только внутри приложения.",
+        );
+      }
+    } catch (error) {
+      if (isUnauthorizedError(error)) {
+        await handleUnauthorized();
+        return;
+      }
+      setPushError(errorMessage(error));
+    } finally {
+      setPushBusy(false);
+    }
+  };
+
+  const openNtfy = async () => {
+    const link = pushState?.subscription?.app_url;
+    if (!link) return;
+    setPushError(null);
+    try {
+      await Linking.openURL(link);
+    } catch {
+      setPushError("Не удалось открыть ntfy. Установите приложение ntfy и откройте ссылку вручную.");
+    }
+  };
 
   const currentUser = serverInfo?.user ?? user;
   const currentDevice = serverInfo?.device ?? device;
@@ -391,6 +464,68 @@ export default function SettingsScreen() {
         />
       </Panel>
 
+      <Text style={styles.sectionTitle}>Уведомления</Text>
+      <Panel style={styles.panel}>
+        {pushError ? <Notice tone="danger">{pushError}</Notice> : null}
+        {pushNotice ? <Notice tone="success">{pushNotice}</Notice> : null}
+        {pushLoading && !pushState ? (
+          <View style={styles.loadingDevices}>
+            <ActivityIndicator color={colors.accent} size="small" />
+            <Text style={styles.hint}>Проверяем уведомления…</Text>
+          </View>
+        ) : (
+          <>
+            <View style={styles.rowBetween}>
+              <Text style={styles.body}>Уведомления о готовности</Text>
+              <Badge
+                label={pushState?.subscription ? "Включены" : "Выключены"}
+                tone={pushState?.subscription ? "success" : "muted"}
+              />
+            </View>
+            <Text style={styles.hint}>
+              Работают без Google и FCM через ntfy: в сообщении только номер и
+              статус задания, без данных досье. Для закрытого приложения нужен
+              ntfy на телефоне.
+            </Text>
+            {pushState?.subscription ? (
+              <Text style={styles.hint}>
+                Тема: {pushState.subscription.topic}
+              </Text>
+            ) : null}
+            {pushState && !pushState.available ? (
+              <Notice tone="info">
+                Сервер ntfy не настроен. Пока приложение открыто, прогресс и
+                готовность приходят локально.
+              </Notice>
+            ) : null}
+            <View style={styles.pushActions}>
+              <Button
+                title={
+                  pushState?.subscription
+                    ? "Отключить уведомления"
+                    : "Подключить уведомления"
+                }
+                variant={pushState?.subscription ? "secondary" : "primary"}
+                small
+                onPress={() => void togglePush()}
+                loading={pushBusy}
+                disabled={pushBusy || !pushState}
+                testID="settings-push-toggle"
+              />
+              {pushState?.subscription ? (
+                <Button
+                  title="Открыть в ntfy"
+                  variant="secondary"
+                  small
+                  onPress={() => void openNtfy()}
+                  testID="settings-push-open"
+                />
+              ) : null}
+            </View>
+          </>
+        )}
+      </Panel>
+
       <View style={styles.devicesHeader}>
         <Text style={styles.sectionTitle}>Устройства</Text>
         <Pressable
@@ -555,6 +690,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
     paddingVertical: spacing.sm,
+  },
+  pushActions: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
   deviceRow: {
     flexDirection: "row",

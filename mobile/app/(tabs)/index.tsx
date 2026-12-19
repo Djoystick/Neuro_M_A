@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
@@ -12,17 +12,24 @@ import {
   Heading,
   Kicker,
   Lead,
+  Notice,
   Panel,
 } from "@/components/ui/Surface";
 import { Wordmark } from "@/components/ui/Wordmark";
 import { useLocalData } from "@/db/LocalDataProvider";
-import { buildChecklist, type ChecklistItemId } from "@/features/clients";
+import {
+  buildChecklist,
+  type ChecklistItemId,
+} from "@/features/clients";
+import { documentErrorMessage } from "@/features/documents";
 import { colors, fonts, spacing } from "@/theme";
 
 export default function HomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { profile, checklist, encrypted, clients } = useLocalData();
+  const { profile, checklist, encrypted, clients, importDocument } =
+    useLocalData();
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const displayName = profile?.displayName?.trim();
   const role = profile?.role?.trim();
@@ -35,7 +42,8 @@ export default function HomeScreen() {
   const items = buildChecklist(checklist);
   const doneCount = items.filter((item) => item.done).length;
 
-  const openChecklistItem = (id: ChecklistItemId) => {
+  const openChecklistItem = async (id: ChecklistItemId) => {
+    setActionError(null);
     if (id === "client") {
       router.push("/client/new");
       return;
@@ -49,6 +57,26 @@ export default function HomeScreen() {
     if (!active) return;
     if (id === "dossier") {
       router.push(`/dossier/${active.id}`);
+      return;
+    }
+    if (id === "document") {
+      try {
+        const imported = await importDocument(active.id, null);
+        if (!imported) return;
+        router.push({
+          pathname: "/import/[id]",
+          params: { id: imported.id, from: "client", clientId: active.id },
+        });
+      } catch (cause) {
+        setActionError(documentErrorMessage(cause));
+      }
+      return;
+    }
+    if (id === "run") {
+      router.push({
+        pathname: "/studio",
+        params: { clientId: active.id },
+      });
     }
   };
 
@@ -65,6 +93,12 @@ export default function HomeScreen() {
           Клиенты, досье и отчёты — всё в одном личном контуре на устройстве.
         </Lead>
       </View>
+
+      {actionError ? (
+        <View style={styles.notice}>
+          <Notice tone="danger">{actionError}</Notice>
+        </View>
+      ) : null}
 
       <Panel style={styles.panel}>
         <View style={styles.profileRow}>
@@ -114,7 +148,7 @@ export default function HomeScreen() {
                 {index > 0 ? <Divider /> : null}
                 <Pressable
                   disabled={!clickable}
-                  onPress={() => openChecklistItem(item.id)}
+                  onPress={() => void openChecklistItem(item.id)}
                   style={styles.checkRow}
                   accessibilityRole={clickable ? "button" : undefined}
                   accessibilityState={{ disabled: !clickable }}
@@ -165,6 +199,9 @@ const styles = StyleSheet.create({
   header: {
     gap: spacing.xs,
     marginBottom: spacing.md,
+  },
+  notice: {
+    marginBottom: spacing.sm,
   },
   panel: {
     marginBottom: spacing.sm,

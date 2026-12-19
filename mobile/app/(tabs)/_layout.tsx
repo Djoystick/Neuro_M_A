@@ -83,6 +83,16 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
+        name="studio"
+        options={{
+          title: "Студия",
+          tabBarLabel: "Студия",
+          tabBarIcon: ({ color, focused }) => (
+            <TabIcon name="compass" color={color} focused={focused} />
+          ),
+        }}
+      />
+      <Tabs.Screen
         name="runs"
         options={{
           title: "Прогоны",

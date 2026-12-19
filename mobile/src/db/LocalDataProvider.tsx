@@ -13,11 +13,15 @@ import { getLocalStore } from "@/db/store";
 import type {
   ClientInput,
   ClientWithProjects,
+  CreateRunInput,
   LocalChecklist,
   LocalClient,
   LocalProfile,
   LocalProject,
+  LocalReport,
+  LocalRun,
   LocalStore,
+  UpdateRunInput,
 } from "@/db/types";
 import { EMPTY_CHECKLIST } from "@/features/clients";
 import type {
@@ -40,6 +44,7 @@ type LocalDataState = {
   clients: ClientWithProjects[];
   checklist: LocalChecklist;
   encrypted: boolean;
+  runsVersion: number;
 };
 
 type LocalDataContextValue = LocalDataState & {
@@ -67,6 +72,15 @@ type LocalDataContextValue = LocalDataState & {
     clientId: string,
     answers: DossierAnswerInput[],
   ) => Promise<void>;
+  createRun: (input: CreateRunInput) => Promise<LocalRun>;
+  getRuns: () => Promise<LocalRun[]>;
+  getRun: (id: string) => Promise<LocalRun | null>;
+  updateRun: (id: string, patch: UpdateRunInput) => Promise<void>;
+  saveRunReport: (
+    runId: string,
+    input: { title: string; kind: string; html: string; json: string },
+  ) => Promise<LocalReport>;
+  getReportByRun: (runId: string) => Promise<LocalReport | null>;
 };
 
 function localDataErrorMessage(error: unknown): string {
@@ -87,6 +101,7 @@ const INITIAL_STATE: LocalDataState = {
   clients: [],
   checklist: EMPTY_CHECKLIST,
   encrypted: false,
+  runsVersion: 0,
 };
 
 const LocalDataContext = createContext<LocalDataContextValue | null>(null);
@@ -118,7 +133,7 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
         ]);
         if (cancelled) return;
         storeRef.current = store;
-        setState({
+        setState((previous) => ({
           loading: false,
           error: null,
           snapshot,
@@ -126,11 +141,12 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
           clients,
           checklist,
           encrypted: store.encrypted,
-        });
+          runsVersion: previous.runsVersion,
+        }));
       } catch (error) {
         if (cancelled) return;
         storeRef.current = null;
-        setState({
+        setState((previous) => ({
           loading: false,
           error: localDataErrorMessage(error),
           snapshot: null,
@@ -138,7 +154,8 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
           clients: [],
           checklist: EMPTY_CHECKLIST,
           encrypted: false,
-        });
+          runsVersion: previous.runsVersion,
+        }));
       }
     })();
 
@@ -315,6 +332,59 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     [reloadClients, requireStore],
   );
 
+  const reloadChecklist = useCallback(async (store: LocalStore) => {
+    const checklist = await store.getChecklist();
+    setState((previous) => ({ ...previous, checklist }));
+  }, []);
+
+  const createRun = useCallback(
+    async (input: CreateRunInput) => {
+      const store = requireStore();
+      const run = await store.createRun(input);
+      await reloadChecklist(store);
+      setState((previous) => ({ ...previous, runsVersion: previous.runsVersion + 1 }));
+      return run;
+    },
+    [reloadChecklist, requireStore],
+  );
+
+  const getRuns = useCallback(async () => requireStore().getRuns(), [requireStore]);
+
+  const getRun = useCallback(
+    async (id: string) => requireStore().getRun(id),
+    [requireStore],
+  );
+
+  const updateRun = useCallback(
+    async (id: string, patch: UpdateRunInput) => {
+      const store = requireStore();
+      await store.updateRun(id, patch);
+      if (patch.status === "done" || patch.status === "failed" || patch.progressPercent !== undefined) {
+        await reloadChecklist(store);
+      }
+      setState((previous) => ({ ...previous, runsVersion: previous.runsVersion + 1 }));
+    },
+    [reloadChecklist, requireStore],
+  );
+
+  const saveRunReport = useCallback(
+    async (
+      runId: string,
+      input: { title: string; kind: string; html: string; json: string },
+    ) => {
+      const store = requireStore();
+      const report = await store.saveRunReport(runId, input);
+      await reloadChecklist(store);
+      return report;
+    },
+    [reloadChecklist, requireStore],
+  );
+
+  const getReportByRun = useCallback(
+    async (runId: string) => requireStore().getReportByRun(runId),
+    [requireStore],
+  );
+
   const value = useMemo<LocalDataContextValue>(
     () => ({
       ...state,
@@ -336,6 +406,12 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       linkDocument,
       getDossierAnswers,
       saveDossierAnswers,
+      createRun,
+      getRuns,
+      getRun,
+      updateRun,
+      saveRunReport,
+      getReportByRun,
     }),
     [
       createClient,
@@ -357,6 +433,12 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       saveProfile,
       state,
       updateClient,
+      createRun,
+      getRuns,
+      getRun,
+      updateRun,
+      saveRunReport,
+      getReportByRun,
     ],
   );
 

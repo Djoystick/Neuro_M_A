@@ -3,7 +3,7 @@
     "name": "Маркетолог.AI",
     "slug": "marketologai",
     "scheme": "marketologai",
-    "version": "0.1.6",
+    "version": "0.1.7",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.marketologai.app",
-      "versionCode": 6,
+      "versionCode": 7,
       "adaptiveIcon": {
         "backgroundColor": "#06090a",
         "foregroundImage": "./assets/android-icon-foreground.png",

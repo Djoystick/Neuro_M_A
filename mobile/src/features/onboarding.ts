@@ -1,4 +1,10 @@
-export const ONBOARDING_STEPS = ["welcome", "profile", "first_client"] as const;
+export const ONBOARDING_STEPS = [
+  "welcome",
+  "profile",
+  "first_client",
+  "first_run",
+  "first_result",
+] as const;
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
 
@@ -31,7 +37,7 @@ export function normalizeOnboarding(raw: unknown): OnboardingSnapshot {
     (step) => rawSteps.includes(step) || (completed && isOnboardingStep(step)),
   );
   const currentStep = completed
-    ? "first_client"
+    ? ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1]
     : isOnboardingStep(record.currentStep)
       ? record.currentStep
       : "welcome";
@@ -51,7 +57,13 @@ export function completeOnboardingStep(
   if (step === "profile") {
     return { currentStep: "first_client", completedSteps, completed: false };
   }
-  return { currentStep: "first_client", completedSteps, completed: true };
+  if (step === "first_client") {
+    return { currentStep: "first_run", completedSteps, completed: false };
+  }
+  if (step === "first_run") {
+    return { currentStep: "first_result", completedSteps, completed: false };
+  }
+  return { currentStep: "first_result", completedSteps, completed: true };
 }
 
 export function onboardingProgress(snapshot: OnboardingSnapshot): {

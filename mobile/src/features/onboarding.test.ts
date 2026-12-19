@@ -17,12 +17,12 @@ test("initial onboarding starts at welcome and is not completed", () => {
   });
   assert.deepEqual(onboardingProgress(snapshot), {
     current: 1,
-    total: 3,
-    label: "Шаг 1 из 3",
+    total: 5,
+    label: "Шаг 1 из 5",
   });
 });
 
-test("welcome -> profile -> first_client -> completed advances progress", () => {
+test("welcome -> profile -> first_client -> first_run -> first_result completes all steps", () => {
   const afterWelcome = completeOnboardingStep(initialOnboarding(), "welcome");
   assert.equal(afterWelcome.currentStep, "profile");
   assert.equal(afterWelcome.completed, false);
@@ -35,13 +35,30 @@ test("welcome -> profile -> first_client -> completed advances progress", () => 
   assert.deepEqual(afterProfile.completedSteps, ["welcome", "profile"]);
   assert.equal(onboardingProgress(afterProfile).current, 3);
 
-  const finished = completeOnboardingStep(afterProfile, "first_client");
-  assert.equal(finished.currentStep, "first_client");
+  const afterClient = completeOnboardingStep(afterProfile, "first_client");
+  assert.equal(afterClient.currentStep, "first_run");
+  assert.equal(afterClient.completed, false);
+  assert.deepEqual(afterClient.completedSteps, [
+    "welcome",
+    "profile",
+    "first_client",
+  ]);
+  assert.equal(onboardingProgress(afterClient).current, 4);
+
+  const afterRun = completeOnboardingStep(afterClient, "first_run");
+  assert.equal(afterRun.currentStep, "first_result");
+  assert.equal(afterRun.completed, false);
+  assert.equal(onboardingProgress(afterRun).current, 5);
+
+  const finished = completeOnboardingStep(afterRun, "first_result");
+  assert.equal(finished.currentStep, "first_result");
   assert.equal(finished.completed, true);
   assert.deepEqual(finished.completedSteps, [
     "welcome",
     "profile",
     "first_client",
+    "first_run",
+    "first_result",
   ]);
 });
 
@@ -65,8 +82,10 @@ test("normalizeOnboarding repairs broken or legacy state", () => {
     "welcome",
     "profile",
     "first_client",
+    "first_run",
+    "first_result",
   ]);
-  assert.equal(legacyCompleted.currentStep, "first_client");
+  assert.equal(legacyCompleted.currentStep, "first_result");
   assert.equal(legacyCompleted.completed, true);
 });
 
@@ -76,7 +95,7 @@ test("completed onboarding resumes on canonical last step", () => {
     completedSteps: ["welcome", "profile"],
     completed: true,
   });
-  assert.equal(resumed.currentStep, "first_client");
+  assert.equal(resumed.currentStep, "first_result");
   assert.equal(resumed.completed, true);
-  assert.equal(onboardingProgress(resumed).current, 3);
+  assert.equal(onboardingProgress(resumed).current, 5);
 });

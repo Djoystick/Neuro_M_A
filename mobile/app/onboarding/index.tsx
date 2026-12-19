@@ -56,6 +56,7 @@ export default function OnboardingScreen() {
     error,
     snapshot,
     profile,
+    clients,
     saveOnboarding,
     saveProfile,
     createDemoClient,
@@ -121,7 +122,9 @@ export default function OnboardingScreen() {
     try {
       const afterWelcome = completeOnboardingStep(snapshot, "welcome");
       const afterProfile = completeOnboardingStep(afterWelcome, "profile");
-      const finished = completeOnboardingStep(afterProfile, "first_client");
+      const afterClient = completeOnboardingStep(afterProfile, "first_client");
+      const afterRun = completeOnboardingStep(afterClient, "first_run");
+      const finished = completeOnboardingStep(afterRun, "first_result");
       await saveOnboarding(finished);
       router.replace("/");
     } catch (cause) {
@@ -185,10 +188,10 @@ export default function OnboardingScreen() {
     setBusy(true);
     setFormError(null);
     try {
-      const demo = await createDemoClient();
+      await createDemoClient();
       const finished = completeOnboardingStep(snapshot, "first_client");
       await saveOnboarding(finished);
-      router.replace(`/client/${demo.id}`);
+      router.replace("/onboarding");
     } catch (cause) {
       setFormError(errorText(cause));
     } finally {
@@ -203,7 +206,50 @@ export default function OnboardingScreen() {
     try {
       const finished = completeOnboardingStep(snapshot, "first_client");
       await saveOnboarding(finished);
+      router.replace("/onboarding");
+    } catch (cause) {
+      setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const recommendedClient = [...clients].sort(
+    (a, b) => b.updatedAt - a.updatedAt,
+  )[0];
+
+  const skipRest = async (fromStep: OnboardingStep) => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      const afterRun =
+        fromStep === "first_run"
+          ? completeOnboardingStep(snapshot, "first_run")
+          : snapshot;
+      const finished = completeOnboardingStep(afterRun, "first_result");
+      await saveOnboarding(finished);
       router.replace("/");
+    } catch (cause) {
+      setFormError(errorText(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const launchFirstRun = async () => {
+    if (busy) return;
+    setBusy(true);
+    setFormError(null);
+    try {
+      await saveOnboarding(completeOnboardingStep(snapshot, "first_run"));
+      router.push({
+        pathname: "/run/new",
+        params: {
+          kind: "smm",
+          ...(recommendedClient ? { clientId: recommendedClient.id } : {}),
+        },
+      });
     } catch (cause) {
       setFormError(errorText(cause));
     } finally {
@@ -363,6 +409,138 @@ export default function OnboardingScreen() {
         Профиль и досье клиентов остаются в зашифрованной базе на телефоне.
       </Notice>
     </Screen>
+    );
+  }
+
+  if (step === "first_run") {
+    return (
+      <Screen
+        footer={
+          <View style={styles.footer}>
+            <Button
+              title="Запустить SMM-контент"
+              onPress={() => void launchFirstRun()}
+              loading={busy}
+              disabled={busy}
+              testID="onboarding-run"
+            />
+            <Button
+              title="Выбрать другого сотрудника"
+              variant="secondary"
+              onPress={() =>
+                router.push({
+                  pathname: "/studio",
+                  params: recommendedClient
+                    ? { clientId: recommendedClient.id }
+                    : {},
+                })
+              }
+              disabled={busy}
+              testID="onboarding-studio"
+            />
+            <Button
+              title="Пропустить"
+              variant="ghost"
+              onPress={() => void skipRest("first_run")}
+              disabled={busy}
+            />
+          </View>
+        }
+      >
+        <OnboardingProgress {...progress} />
+
+        <Pressable
+          onPress={() => void goBack("first_client")}
+          style={styles.back}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Назад"
+        >
+          <Feather name="arrow-left" size={16} color={colors.muted} />
+          <Text style={styles.backText}>Назад</Text>
+        </Pressable>
+
+        <View style={styles.header}>
+          <Kicker>Первый сотрудник</Kicker>
+          <Heading>Попробуем в деле?</Heading>
+          <Lead>
+            {recommendedClient
+              ? `Соберём первый контент-план для «${recommendedClient.name}» с учётом досье.`
+              : "Запустим SMM-контент без клиента — досье можно добавить позже."}
+          </Lead>
+        </View>
+
+        {formError ? <Notice tone="danger">{formError}</Notice> : null}
+
+        <Panel style={styles.point}>
+          <Text style={styles.pointIndex}>01</Text>
+          <View style={styles.pointText}>
+            <Text style={styles.pointTitle}>SMM-контент</Text>
+            <Text style={styles.pointDesc}>
+              Подготовит темы, готовые посты и календарь публикаций на 2 недели.
+              Результат появится на телефоне, HTML-отчёт сохранится локально.
+            </Text>
+          </View>
+        </Panel>
+
+        <Notice tone="info" title="Что произойдёт">
+          Задание выполнится на сервере за 1–3 минуты. Прогресс по шагам будет
+          виден в приложении; если свернуть его, придёт уведомление.
+        </Notice>
+      </Screen>
+    );
+  }
+
+  if (step === "first_result") {
+    return (
+      <Screen
+        footer={
+          <View style={styles.footer}>
+            <Button
+              title="Открыть прогоны"
+              onPress={() => router.replace("/runs")}
+              testID="onboarding-runs"
+            />
+            <Button
+              title="Пропустить"
+              variant="ghost"
+              onPress={() => void skipRest("first_result")}
+              loading={busy}
+              disabled={busy}
+            />
+          </View>
+        }
+      >
+        <OnboardingProgress {...progress} />
+
+        <Pressable
+          onPress={() => void goBack("first_run")}
+          style={styles.back}
+          hitSlop={10}
+          accessibilityRole="button"
+          accessibilityLabel="Назад"
+        >
+          <Feather name="arrow-left" size={16} color={colors.muted} />
+          <Text style={styles.backText}>Назад</Text>
+        </Pressable>
+
+        <View style={styles.header}>
+          <Kicker>Результат</Kicker>
+          <Heading>Посмотрите, что получилось</Heading>
+          <Lead>
+            Готовый результат, шаги выполнения и HTML-отчёт сохраняются в
+            разделе «Прогоны». Оттуда же можно повторить запуск или изменить
+            задачу.
+          </Lead>
+        </View>
+
+        {formError ? <Notice tone="danger">{formError}</Notice> : null}
+
+        <Notice tone="info" title="Всё остаётся на телефоне">
+          Отчёт и история заданий не уходят в мессенджеры и хранятся в локальной
+          базе. При подключённых уведомлениях о готовности сообщит ntfy.
+        </Notice>
+      </Screen>
     );
   }
 

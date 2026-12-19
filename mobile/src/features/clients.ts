@@ -47,7 +47,12 @@ export function buildClientTree(
     }));
 }
 
-export type ChecklistItemId = "client" | "dossier" | "run" | "report";
+export type ChecklistItemId =
+  | "client"
+  | "dossier"
+  | "document"
+  | "run"
+  | "report";
 
 export type ChecklistItem = {
   id: ChecklistItemId;
@@ -71,10 +76,16 @@ export function buildChecklist(state: LocalChecklist): ChecklistItem[] {
       available: state.hasClient,
     },
     {
+      id: "document",
+      title: "Импортировать документ",
+      done: state.hasDocument,
+      available: state.hasClient,
+    },
+    {
       id: "run",
       title: "Запустить сотрудника",
       done: state.hasRun,
-      available: false,
+      available: state.hasClient,
     },
     {
       id: "report",

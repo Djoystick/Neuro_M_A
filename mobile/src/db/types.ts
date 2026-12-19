@@ -54,6 +54,70 @@ export type LocalChecklist = {
   hasReport: boolean;
 };
 
+export type LocalRunStatus = "queued" | "running" | "done" | "failed";
+
+export type LocalRunStepStatus = "running" | "done" | "failed";
+
+export type LocalRunStep = {
+  title: string;
+  status: LocalRunStepStatus;
+  detail?: string;
+};
+
+export type LocalRun = {
+  id: string;
+  serverJobId: string;
+  clientId: string | null;
+  projectId: string | null;
+  agent: string;
+  kind: string;
+  status: LocalRunStatus;
+  input: string;
+  steps: LocalRunStep[];
+  progressPercent: number;
+  progressLabel: string;
+  error: string;
+  resultText: string;
+  fullText: string;
+  manualChecks: string[];
+  createdAt: number;
+  updatedAt: number;
+  finishedAt: number | null;
+};
+
+export type CreateRunInput = {
+  serverJobId: string;
+  kind: string;
+  agent?: string;
+  input: string;
+  clientId?: string | null;
+  projectId?: string | null;
+  status?: LocalRunStatus;
+};
+
+export type UpdateRunInput = {
+  status?: LocalRunStatus;
+  steps?: LocalRunStep[];
+  progressPercent?: number;
+  progressLabel?: string;
+  error?: string;
+  resultText?: string;
+  fullText?: string;
+  manualChecks?: string[];
+  finishedAt?: number | null;
+};
+
+export type LocalReport = {
+  id: string;
+  runId: string | null;
+  clientId: string | null;
+  title: string;
+  kind: string;
+  html: string;
+  json: string;
+  createdAt: number;
+};
+
 export type DocumentFilter = {
   clientId?: string;
   projectId?: string;
@@ -93,6 +157,15 @@ export interface LocalStore {
     clientId: string,
     answers: DossierAnswerInput[],
   ): Promise<void>;
+  createRun(input: CreateRunInput): Promise<LocalRun>;
+  getRuns(): Promise<LocalRun[]>;
+  getRun(id: string): Promise<LocalRun | null>;
+  updateRun(id: string, patch: UpdateRunInput): Promise<void>;
+  saveRunReport(
+    runId: string,
+    input: { title: string; kind: string; html: string; json: string },
+  ): Promise<LocalReport>;
+  getReportByRun(runId: string): Promise<LocalReport | null>;
   getChecklist(): Promise<LocalChecklist>;
   close(): Promise<void>;
 }

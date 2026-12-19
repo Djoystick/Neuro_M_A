@@ -3,6 +3,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 
 import { AuthProvider } from "@/auth/AuthProvider";
+import { RunWatcher } from "@/components/RunWatcher";
 import { LocalDataProvider } from "@/db/LocalDataProvider";
 import { colors } from "@/theme";
 
@@ -11,6 +12,7 @@ export default function RootLayout() {
     <AuthProvider>
       <LocalDataProvider>
         <StatusBar style="light" />
+        <RunWatcher />
         <Stack
           screenOptions={{
             headerShown: false,
@@ -26,6 +28,8 @@ export default function RootLayout() {
           <Stack.Screen name="project/[id]" />
           <Stack.Screen name="import/[id]" />
           <Stack.Screen name="dossier/[id]" />
+          <Stack.Screen name="run/new" />
+          <Stack.Screen name="run/[id]" />
         </Stack>
       </LocalDataProvider>
     </AuthProvider>

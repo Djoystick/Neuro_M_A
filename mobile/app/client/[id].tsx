@@ -267,6 +267,17 @@ export default function ClientDetailScreen() {
 
           <View style={styles.actions}>
             <Button
+              title="Запустить сотрудника"
+              small
+              onPress={() =>
+                router.push({
+                  pathname: "/studio",
+                  params: { clientId: client.id },
+                })
+              }
+              testID="client-run"
+            />
+            <Button
               title="Изменить"
               variant="secondary"
               small

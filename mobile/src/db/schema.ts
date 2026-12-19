@@ -89,13 +89,28 @@ export const runs = sqliteTable(
   {
     id: text("id").primaryKey(),
     projectId: text("project_id").references(() => projects.id, { onDelete: "set null" }),
+    clientId: text("client_id").references(() => clients.id, { onDelete: "set null" }),
     agent: text("agent").notNull(),
+    kind: text("kind").notNull().default(""),
     status: text("status").notNull().default("queued"),
     model: text("model").notNull().default(""),
+    input: text("input").notNull().default(""),
+    serverJobId: text("server_job_id").notNull().default(""),
+    stepsJson: text("steps_json").notNull().default("[]"),
+    progressPercent: integer("progress_percent").notNull().default(0),
+    progressLabel: text("progress_label").notNull().default(""),
+    error: text("error").notNull().default(""),
+    resultText: text("result_text").notNull().default(""),
+    fullText: text("full_text").notNull().default(""),
+    manualChecksJson: text("manual_checks_json").notNull().default("[]"),
     createdAt: integer("created_at").notNull(),
+    updatedAt: integer("updated_at").notNull().default(0),
     finishedAt: integer("finished_at"),
   },
-  (table) => [index("runs_project_idx").on(table.projectId)],
+  (table) => [
+    index("runs_project_idx").on(table.projectId),
+    index("runs_client_idx").on(table.clientId),
+  ],
 );
 
 export const reports = sqliteTable(
