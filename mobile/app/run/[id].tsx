@@ -34,7 +34,12 @@ import {
   runStatusTone,
   runTimestamp,
 } from "@/features/runs";
-import { appApi, errorMessage, isUnauthorizedError } from "@/lib/api";
+import {
+  appApi,
+  errorMessage,
+  isAccessDeniedError,
+  isUnauthorizedError,
+} from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
@@ -72,6 +77,7 @@ export default function RunDetailScreen() {
   const [ready, setReady] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [retryError, setRetryError] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [finishing, setFinishing] = useState(false);
 
   const load = useCallback(async () => {
@@ -112,6 +118,7 @@ export default function RunDetailScreen() {
   const retry = async () => {
     if (!run || retrying) return;
     setRetryError(null);
+    setAccessError(null);
     if (!token) {
       setRetryError("Нужно войти в аккаунт");
       return;
@@ -132,6 +139,11 @@ export default function RunDetailScreen() {
     } catch (cause) {
       if (isUnauthorizedError(cause)) {
         await handleUnauthorized();
+        return;
+      }
+      if (isAccessDeniedError(cause)) {
+        setAccessError(errorMessage(cause));
+        setRetryError(null);
         return;
       }
       setRetryError(errorMessage(cause));
@@ -241,9 +253,17 @@ export default function RunDetailScreen() {
         </Panel>
       ) : null}
 
-      {retryError ? (
-        <View style={styles.notice}>
-          <Notice tone="danger">{retryError}</Notice>
+      {retryError || accessError ? (
+        <View style={[styles.notice, styles.errorActions]}>
+          <Notice tone="danger">{retryError ?? accessError}</Notice>
+          {accessError ? (
+            <Button
+              title="Открыть доступ"
+              small
+              onPress={() => router.push("/access")}
+              testID="run-detail-open-access"
+            />
+          ) : null}
         </View>
       ) : null}
 
@@ -410,6 +430,9 @@ const styles = StyleSheet.create({
   },
   notice: {
     marginBottom: spacing.md,
+  },
+  errorActions: {
+    gap: spacing.sm,
   },
   progressWrap: {
     gap: spacing.xs,

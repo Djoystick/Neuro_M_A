@@ -30,6 +30,7 @@ export default function RootLayout() {
           <Stack.Screen name="dossier/[id]" />
           <Stack.Screen name="run/new" />
           <Stack.Screen name="run/[id]" />
+          <Stack.Screen name="access" />
         </Stack>
       </LocalDataProvider>
     </AuthProvider>

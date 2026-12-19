@@ -10,6 +10,11 @@ import {
 import { discoverCompetitors } from "./competitors.ts";
 import { prefillDossier } from "./prefill.ts";
 import {
+  activateLicenseCode,
+  AppLicenseError,
+  checkAppAccess,
+} from "./app-licenses.ts";
+import {
   appJobMaxBodyBytes,
   createAppJob,
   getAppJob,
@@ -57,6 +62,7 @@ const EXTRACT_RATE_MAX = 10;
 const PREFILL_RATE_MAX = 10;
 const COMPETITORS_RATE_MAX = 20;
 const JOB_CREATE_RATE_MAX = 60;
+const LICENSE_ACTIVATE_RATE_MAX = 10;
 
 class HttpError extends Error {
   status: number;
@@ -201,6 +207,13 @@ function rateLimited(res: ServerResponse, retryAfterSec: number): true {
   return true;
 }
 
+function ensureMechanicAccess(userId: number, deviceId: string, res: ServerResponse): boolean {
+  const access = checkAppAccess(userId, deviceId);
+  if (access.allowed) return true;
+  sendJson(res, 402, { error: access.reason });
+  return false;
+}
+
 export async function handleAppApi(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
   const path = url.pathname;
   if (path !== "/api/app" && !path.startsWith("/api/app/")) return false;
@@ -306,10 +319,43 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
       return true;
     }
 
+    if (path === "/api/app/access") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      sendJson(res, 200, { access: checkAppAccess(session.user.id, session.device.id) });
+      return true;
+    }
+
+    if (path === "/api/app/access/activate") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(
+        `app-license-activate:${session.user.id}`,
+        LICENSE_ACTIVATE_RATE_MAX,
+        RATE_WINDOW_MS,
+      );
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const body = await readJsonBody(req);
+      try {
+        const result = activateLicenseCode(session.user.id, body.code, session.device.id);
+        sendJson(res, 200, { ok: true, access: result.access });
+      } catch (err) {
+        if (err instanceof AppLicenseError) {
+          sendJson(res, err.status, { error: err.code });
+          return true;
+        }
+        throw err;
+      }
+      return true;
+    }
+
     if (path === "/api/app/clients/prefill") {
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const session = authenticate(req, res);
       if (!session) return true;
+      if (!ensureMechanicAccess(session.user.id, session.device.id, res)) return true;
       const limit = hitRateLimit(`app-prefill:${session.user.id}`, PREFILL_RATE_MAX, RATE_WINDOW_MS);
       if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
       const body = await readJsonBody(req);
@@ -332,6 +378,7 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const session = authenticate(req, res);
       if (!session) return true;
+      if (!ensureMechanicAccess(session.user.id, session.device.id, res)) return true;
       const limit = hitRateLimit(`app-competitors:${session.user.id}`, COMPETITORS_RATE_MAX, RATE_WINDOW_MS);
       if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
       const body = await readJsonBody(req);
@@ -356,6 +403,7 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const session = authenticate(req, res);
       if (!session) return true;
+      if (!ensureMechanicAccess(session.user.id, session.device.id, res)) return true;
       const limit = hitRateLimit(`dossier-extract:${session.user.id}`, EXTRACT_RATE_MAX, RATE_WINDOW_MS);
       if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
       const body = await readJsonBody(req, MAX_EXTRACT_BODY_BYTES);
@@ -381,6 +429,7 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
       if (req.method !== "GET") return methodNotAllowed(res, "GET");
       const session = authenticate(req, res);
       if (!session) return true;
+      if (!ensureMechanicAccess(session.user.id, session.device.id, res)) return true;
       sendJson(res, 200, getStudioCatalog());
       return true;
     }
@@ -395,6 +444,7 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
       if (req.method !== "POST") return methodNotAllowed(res, "GET, POST");
       const session = authenticate(req, res);
       if (!session) return true;
+      if (!ensureMechanicAccess(session.user.id, session.device.id, res)) return true;
       const limit = hitRateLimit(`app-jobs:${session.user.id}`, JOB_CREATE_RATE_MAX, RATE_WINDOW_MS);
       if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
       const body = await readJsonBody(req, appJobMaxBodyBytes());
@@ -417,6 +467,7 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
       if (req.method !== "POST") return methodNotAllowed(res, "POST");
       const session = authenticate(req, res);
       if (!session) return true;
+      if (!ensureMechanicAccess(session.user.id, session.device.id, res)) return true;
       const limit = hitRateLimit(`app-jobs:${session.user.id}`, JOB_CREATE_RATE_MAX, RATE_WINDOW_MS);
       if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
       const jobId = decodeURIComponent(jobRetryMatch[1] ?? "");

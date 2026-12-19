@@ -235,10 +235,96 @@ export function getDb(): any {
       UNIQUE (user_id, device_id)
     );
     CREATE INDEX IF NOT EXISTS idx_app_push_user ON app_push_subscriptions(user_id);
+    CREATE TABLE IF NOT EXISTS app_plans (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      duration_days INTEGER NOT NULL,
+      max_devices INTEGER NOT NULL,
+      price_rub INTEGER NOT NULL DEFAULT 0,
+      active INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS app_license_codes (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code_hash TEXT NOT NULL UNIQUE,
+      code_hint TEXT NOT NULL,
+      plan_id TEXT NOT NULL,
+      duration_days INTEGER NOT NULL,
+      max_devices INTEGER NOT NULL,
+      amount_rub INTEGER NOT NULL DEFAULT 0,
+      payment_note TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'unused',
+      created_by TEXT NOT NULL DEFAULT 'owner',
+      created_at INTEGER NOT NULL,
+      activated_at INTEGER,
+      activated_by_user_id INTEGER,
+      revoked_at INTEGER,
+      revoked_by TEXT,
+      revoke_reason TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_license_codes_status ON app_license_codes(status, created_at);
+    CREATE TABLE IF NOT EXISTS app_entitlements (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL,
+      plan_id TEXT NOT NULL,
+      source TEXT NOT NULL DEFAULT 'license_code',
+      license_code_id INTEGER,
+      starts_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL,
+      max_devices INTEGER NOT NULL DEFAULT 1,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at INTEGER NOT NULL,
+      revoked_at INTEGER,
+      revoked_by TEXT,
+      revoke_reason TEXT NOT NULL DEFAULT ''
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_entitlements_user ON app_entitlements(user_id, status, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_app_entitlements_code ON app_entitlements(license_code_id);
+    CREATE TABLE IF NOT EXISTS app_entitlement_devices (
+      entitlement_id INTEGER NOT NULL,
+      device_id TEXT NOT NULL,
+      bound_at INTEGER NOT NULL,
+      PRIMARY KEY (entitlement_id, device_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_entitlement_devices_device ON app_entitlement_devices(device_id);
+    CREATE TABLE IF NOT EXISTS app_license_audit (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      code_id INTEGER,
+      entitlement_id INTEGER,
+      user_id INTEGER,
+      action TEXT NOT NULL,
+      actor TEXT NOT NULL DEFAULT 'system',
+      detail TEXT NOT NULL DEFAULT '',
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_app_license_audit_code ON app_license_audit(code_id, created_at);
+    CREATE TABLE IF NOT EXISTS app_signing_keys (
+      id INTEGER PRIMARY KEY,
+      public_key_pem TEXT NOT NULL,
+      private_key_pem TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    INSERT OR IGNORE INTO app_plans (id, title, description, duration_days, max_devices, price_rub, active, created_at)
+    VALUES ('team', 'Команда', 'Один пользователь, все сотрудники и отчёты', 30, 2, 4900, 1, 0);
   `);
   migrateAccounts(db);
   migrateClientsJson();
+  migrateLicensingDefaults(db);
   return db;
+}
+
+function migrateLicensingDefaults(db: any): void {
+  try {
+    const row = db.prepare("SELECT id FROM app_plans WHERE id = 'team'").get();
+    if (!row) {
+      db.prepare(
+        "INSERT OR IGNORE INTO app_plans (id, title, description, duration_days, max_devices, price_rub, active, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      ).run("team", "Команда", "Один пользователь, все сотрудники и отчёты", 30, 2, 4900, 1, Date.now());
+    }
+  } catch (err) {
+    console.error(`[db] licensing defaults: ${(err as Error).message}`);
+  }
 }
 
 function tableColumns(db: any, table: string): Set<string> {

@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { BackButton } from "@/components/ui/BackButton";
@@ -35,6 +35,7 @@ import {
 import {
   appApi,
   errorMessage,
+  isAccessDeniedError,
   isUnauthorizedError,
   type AppJobKind,
   type StudioResponse,
@@ -107,6 +108,7 @@ export default function NewRunScreen() {
   const [input, setInput] = useState("");
   const [dossier, setDossier] = useState<Record<string, string>>({});
   const [formError, setFormError] = useState<string | null>(null);
+  const [accessError, setAccessError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const kind = kindParam;
@@ -122,28 +124,38 @@ export default function NewRunScreen() {
   const loadCatalog = useCallback(async () => {
     if (!token) return;
     setCatalogError(null);
+    setAccessError(null);
     try {
       const next = await appApi.studio(token);
       setCatalog(next);
       if (paramPreset && next.presets.some((preset) => preset.id === paramPreset)) {
         setPresetId(paramPreset);
-      } else if (!next.presets.some((preset) => preset.id === presetId)) {
-        setPresetId(next.default_preset);
+      } else {
+        setPresetId((current) =>
+          next.presets.some((preset) => preset.id === current)
+            ? current
+            : next.default_preset,
+        );
       }
     } catch (cause) {
       if (isUnauthorizedError(cause)) {
         await handleUnauthorized();
         return;
       }
+      if (isAccessDeniedError(cause)) {
+        setAccessError(errorMessage(cause));
+        setCatalogError(null);
+        return;
+      }
       setCatalogError(errorMessage(cause));
     }
-  }, [handleUnauthorized, paramPreset, presetId, token]);
+  }, [handleUnauthorized, paramPreset, token]);
 
-  useEffect(() => {
-    void loadCatalog();
-    // справочник загружается один раз; смена пресета не должна повторять запрос
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadCatalog();
+    }, [loadCatalog]),
+  );
 
   useEffect(() => {
     if (loading || selectedClientId !== null) return;
@@ -252,6 +264,10 @@ export default function NewRunScreen() {
         await handleUnauthorized();
         return;
       }
+      if (isAccessDeniedError(cause)) {
+        setAccessError(errorMessage(cause));
+        return;
+      }
       setFormError(errorMessage(cause));
     } finally {
       setBusy(false);
@@ -307,6 +323,18 @@ export default function NewRunScreen() {
       {formError ? (
         <View style={styles.notice}>
           <Notice tone="danger">{formError}</Notice>
+        </View>
+      ) : null}
+
+      {accessError ? (
+        <View style={styles.notice}>
+          <Notice tone="warning">{accessError}</Notice>
+          <Button
+            title="Открыть доступ"
+            small
+            onPress={() => router.push("/access")}
+            testID="run-open-access"
+          />
         </View>
       ) : null}
 

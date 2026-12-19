@@ -27,6 +27,12 @@ import { slotsOverview } from "./llm.ts";
 import { recentTaskRuns, recordTaskEvent } from "./task-events.ts";
 import { APP_VERSION, BUILD_COMMIT, STARTED_AT } from "./version.ts";
 import { handleAppApi } from "./app-api.ts";
+import {
+  AppLicenseError,
+  generateLicenseCode,
+  listLicenseOverview,
+  revokeLicenseCode,
+} from "./app-licenses.ts";
 
 interface TgUser { id: number; first_name?: string; last_name?: string; username?: string }
 
@@ -754,6 +760,34 @@ export function startMiniAppServer(): ReturnType<typeof createServer> {
         const applied = applyRun(String(body.label ?? ""));
         if (!applied.ok) return sendJson(res, 400, { error: "invalid", detail: applied.reason });
         return sendJson(res, 200, { order: applied.order, changed: applied.changed });
+      }
+      if (url.pathname === "/api/admin/app/licenses" && req.method === "GET") {
+        return sendJson(res, 200, listLicenseOverview());
+      }
+      if (url.pathname === "/api/admin/app/licenses/generate" && req.method === "POST") {
+        try {
+          const body = await readJsonBody(req);
+          const created = generateLicenseCode({ ...body, actor: `tg:${user.id}` });
+          return sendJson(res, 201, created);
+        } catch (err) {
+          if (err instanceof AppLicenseError) return sendJson(res, err.status, { error: err.code });
+          throw err;
+        }
+      }
+      const adminLicenseRevoke = /^\/api\/admin\/app\/licenses\/(\d+)\/revoke$/.exec(url.pathname);
+      if (adminLicenseRevoke && req.method === "POST") {
+        try {
+          const body: Record<string, unknown> = await readJsonBody(req).catch(() => ({}));
+          const revoked = revokeLicenseCode(
+            Number(adminLicenseRevoke[1]),
+            `tg:${user.id}`,
+            typeof body.reason === "string" ? body.reason : "",
+          );
+          return sendJson(res, 200, revoked);
+        } catch (err) {
+          if (err instanceof AppLicenseError) return sendJson(res, err.status, { error: err.code });
+          throw err;
+        }
       }
       if (url.pathname === "/api/admin/clients" && req.method === "GET") {
         return sendJson(res, 200, { clients: dashboardData().clients });

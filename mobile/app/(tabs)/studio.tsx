@@ -7,7 +7,7 @@ import {
   View,
 } from "react-native";
 import { Feather } from "@expo/vector-icons";
-import { useLocalSearchParams, useRouter } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/Button";
@@ -21,7 +21,14 @@ import {
   Panel,
 } from "@/components/ui/Surface";
 import { useLocalData } from "@/db/LocalDataProvider";
-import { appApi, errorMessage, isUnauthorizedError, type StudioEmployee, type StudioResponse } from "@/lib/api";
+import {
+  appApi,
+  errorMessage,
+  isAccessDeniedError,
+  isUnauthorizedError,
+  type StudioEmployee,
+  type StudioResponse,
+} from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
 
 const EMPLOYEE_ICONS: Record<string, React.ComponentProps<typeof Feather>["name"]> = {
@@ -45,6 +52,7 @@ export default function StudioScreen() {
   const [catalog, setCatalog] = useState<StudioResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [accessBlocked, setAccessBlocked] = useState(false);
 
   const paramClientId = firstParam(params.clientId);
   const paramProjectId = firstParam(params.projectId);
@@ -65,6 +73,7 @@ export default function StudioScreen() {
     }
     setLoading(true);
     setError(null);
+    setAccessBlocked(false);
     try {
       setCatalog(await appApi.studio(token));
     } catch (cause) {
@@ -72,15 +81,18 @@ export default function StudioScreen() {
         await handleUnauthorized();
         return;
       }
+      if (isAccessDeniedError(cause)) setAccessBlocked(true);
       setError(errorMessage(cause));
     } finally {
       setLoading(false);
     }
   }, [handleUnauthorized, token]);
 
-  useEffect(() => {
-    void loadCatalog();
-  }, [loadCatalog]);
+  useFocusEffect(
+    useCallback(() => {
+      void loadCatalog();
+    }, [loadCatalog]),
+  );
 
   const launch = (kind: string, presetId?: string) => {
     router.push({
@@ -123,6 +135,14 @@ export default function StudioScreen() {
       {error ? (
         <View style={styles.notice}>
           <Notice tone="danger">{error}</Notice>
+          {accessBlocked ? (
+            <Button
+              title="Открыть доступ"
+              small
+              onPress={() => router.push("/access")}
+              testID="studio-open-access"
+            />
+          ) : null}
           <Button
             title="Повторить"
             variant="secondary"

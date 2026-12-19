@@ -340,6 +340,24 @@ export default function SettingsScreen() {
         <Notice tone="success">{profileNotice}</Notice>
       ) : null}
 
+      <Text style={styles.sectionTitle}>Доступ</Text>
+      <Panel style={styles.panel}>
+        <Pressable
+          onPress={() => router.push("/access")}
+          accessibilityRole="button"
+          accessibilityLabel="Открыть доступ и тариф"
+          testID="settings-access"
+          style={styles.accessRow}
+        >
+          <Feather name="key" size={16} color={colors.accent} />
+          <View style={styles.accessText}>
+            <Text style={styles.body}>Тариф и код доступа</Text>
+            <Text style={styles.hint}>Срок, устройства и активация кода</Text>
+          </View>
+          <Feather name="chevron-right" size={16} color={colors.muted} />
+        </Pressable>
+      </Panel>
+
       <Text style={styles.sectionTitle}>Аккаунт</Text>
       <Panel style={styles.panel}>
         <Row label="Логин" value={currentUser?.login ? `@${currentUser.login}` : "—"} />
@@ -640,6 +658,16 @@ const styles = StyleSheet.create({
   },
   panel: {
     marginBottom: spacing.sm,
+    gap: 2,
+  },
+  accessRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingVertical: 2,
+  },
+  accessText: {
+    flex: 1,
     gap: 2,
   },
   metaRow: {

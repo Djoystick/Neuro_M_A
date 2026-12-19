@@ -90,6 +90,37 @@ export type DevicesResponse = {
   devices: AppDevice[];
 };
 
+export type AppEntitlement = {
+  id: number;
+  plan_id: string;
+  plan_title: string;
+  source: string;
+  status: "active" | "expired" | "revoked";
+  starts_at: string;
+  expires_at: string;
+  max_devices: number;
+  devices_used: number;
+  current_device: boolean;
+};
+
+export type AppAccess = {
+  mode: string;
+  allowed: boolean;
+  unlimited: boolean;
+  reason: string;
+  plan: { id: string; title: string; description: string } | null;
+  expires_at: string | null;
+  entitlements: AppEntitlement[];
+  token: string | null;
+  token_expires_at: string | null;
+  public_key: string;
+  server_time: string;
+};
+
+export type AccessResponse = {
+  access: AppAccess;
+};
+
 export type HealthResponse = {
   ok: boolean;
   service?: string;
@@ -323,6 +354,20 @@ export const appApi = {
     return request<DevicesResponse>("/api/app/devices", { token });
   },
 
+  access(token: string): Promise<AccessResponse> {
+    return request<AccessResponse>("/api/app/access", { token });
+  },
+
+  activateAccess(
+    token: string,
+    code: string,
+  ): Promise<{ ok: boolean; access: AppAccess }> {
+    return request<{ ok: boolean; access: AppAccess }>(
+      "/api/app/access/activate",
+      { method: "POST", token, body: { code } },
+    );
+  },
+
   extractDossier(
     token: string,
     body: DossierExtractRequest,
@@ -426,6 +471,16 @@ export const appApi = {
   },
 };
 
+export function isAccessDeniedError(error: unknown): boolean {
+  return (
+    error instanceof ApiError &&
+    (error.status === 402 ||
+      error.code === "license_required" ||
+      error.code === "device_limit" ||
+      error.code === "license_code_revoked")
+  );
+}
+
 export function isUnauthorizedError(error: unknown): boolean {
   return (
     error instanceof ApiError &&
@@ -485,6 +540,20 @@ export function errorMessage(error: unknown): string {
         return "Не удалось разобрать документ. Попробуйте ещё раз или загрузите другой файл.";
       case "payload_too_large":
         return "Документ слишком большой для обработки";
+      case "license_required":
+        return "Нужен код доступа. Активируйте его в разделе «Доступ».";
+      case "device_limit":
+        return "Достигнут лимит устройств. Отключите лишнее устройство в настройках или активируйте доступ на другом устройстве.";
+      case "invalid_license_code":
+        return "Код не найден. Проверьте раскладку и символы.";
+      case "license_code_used":
+        return "Этот код уже активирован.";
+      case "license_code_revoked":
+        return "Этот код отозван.";
+      case "device_not_found":
+        return "Устройство не найдено. Войдите в аккаунт заново.";
+      case "invalid_plan":
+        return "Этот тариф сейчас недоступен.";
       default:
         return error.status >= 500
           ? "Сервер временно недоступен. Попробуйте позже."
