@@ -371,7 +371,19 @@ export default function OnboardingScreen() {
       footer={
         <View style={styles.footer}>
           <Button
+            title="Создать клиента"
+            onPress={() =>
+              router.push({
+                pathname: "/client/new",
+                params: { onboarding: "1" },
+              })
+            }
+            disabled={busy}
+            testID="onboarding-create"
+          />
+          <Button
             title="Посмотреть на демо-клиенте"
+            variant="secondary"
             onPress={() => void openDemo()}
             loading={busy}
             disabled={busy}
@@ -383,17 +395,6 @@ export default function OnboardingScreen() {
             onPress={() => void importFirstDocument()}
             disabled={busy}
             testID="onboarding-import"
-          />
-          <Button
-            title="Создать своего клиента"
-            variant="secondary"
-            onPress={() =>
-              router.push({
-                pathname: "/client/new",
-                params: { onboarding: "1" },
-              })
-            }
-            disabled={busy}
           />
           <Button
             title="Пропустить"
@@ -421,17 +422,18 @@ export default function OnboardingScreen() {
         <Kicker>Первый клиент</Kicker>
         <Heading>С чего начнём?</Heading>
         <Lead>
-          Демо-клиент уже с двумя проектами — можно посмотреть, как устроено
-          дерево. Или импортируйте готовый документ: HTML, Word или Excel
-          разберутся на телефоне, и вы увидите, что прочитано.
+          Создайте клиента: вставьте сайт или «Название, Город» — Тимлид сам
+          заполнит досье и предложит конкурентов. Демо-клиент покажет, как
+          устроено дерево. Импорт документа — необязательный источник.
         </Lead>
       </View>
 
       {formError ? <Notice tone="danger">{formError}</Notice> : null}
 
-      <Notice tone="info" title="Импорт на телефоне">
-        Файл до 20 МБ разбирается локально. До отправки в досье можно
-        исключить лишние блоки.
+      <Notice tone="info" title="Документ необязателен">
+        HTML, Word и Excel до 20 МБ разбираются локально — это альтернативный
+        источник истины. Досье можно собрать и без файлов: по сайту, вопросами
+        или вручную.
       </Notice>
     </Screen>
   );

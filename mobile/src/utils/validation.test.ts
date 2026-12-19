@@ -47,9 +47,9 @@ test("client and project validation trims names and bounds optional fields", () 
   assert.equal(validateClientName(" "), "Введите название клиента");
   assert.equal(validateClientName("Кофейня"), null);
   assert.equal(validateClientName("x".repeat(81)), "Название: максимум 80 символов");
-  assert.equal(validateClientIndustry("x".repeat(81)), "Сфера: максимум 80 символов");
+  assert.equal(validateClientIndustry("x".repeat(241)), "Сфера: максимум 240 символов");
   assert.equal(validateClientIndustry("Кофейня"), null);
-  assert.equal(validateClientCity("x".repeat(61)), "Город: максимум 60 символов");
+  assert.equal(validateClientCity("x".repeat(121)), "Город: максимум 120 символов");
   assert.equal(validateClientCity("Москва"), null);
   assert.equal(validateClientNotes("x".repeat(1001)), "Заметки: максимум 1000 символов");
   assert.equal(validateClientNotes("Важное"), null);

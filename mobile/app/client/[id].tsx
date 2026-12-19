@@ -289,8 +289,9 @@ export default function ClientDetailScreen() {
             <Feather name="briefcase" size={14} color={colors.muted} />
           </View>
           <Text style={styles.emptyProjects}>
-            Соберите факты о клиенте: из документа, вопросами или вручную.
-            Тимлид передаст их сотрудникам.
+            Соберите факты о клиенте автоматически по сайту, вопросами или
+            вручную. Документ — необязательный источник. Тимлид передаст данные
+            сотрудникам.
           </Text>
           <Button
             title="Открыть досье"
@@ -432,8 +433,9 @@ export default function ClientDetailScreen() {
           </Panel>
         ) : (
           <Text style={styles.emptyProjects}>
-            Документов пока нет. Импортируйте HTML, Word или Excel — файл
-            разберётся на телефоне, и вы увидите, что прочитано.
+            Документов пока нет. Это необязательный источник: можно собрать
+            досье по сайту или вопросами. HTML, Word и Excel разбираются на
+            телефоне.
           </Text>
         )}
         <Button

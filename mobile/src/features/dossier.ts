@@ -104,6 +104,7 @@ export type DossierValues = Partial<Record<DossierField, string>>;
 export type DossierSource =
   | { kind: "manual" }
   | { kind: "interview"; at: number }
+  | { kind: "prefill"; at: number }
   | {
       kind: "document";
       fileName: string;
@@ -303,6 +304,15 @@ export function decodeDossierSource(raw: string): DossierSource {
               : 0,
         };
       }
+      if (record.kind === "prefill") {
+        return {
+          kind: "prefill",
+          at:
+            typeof record.at === "number" && Number.isFinite(record.at)
+              ? record.at
+              : 0,
+        };
+      }
       if (record.kind === "document") {
         const blocks = Array.isArray(record.blocks)
           ? record.blocks
@@ -333,6 +343,7 @@ export function decodeDossierSource(raw: string): DossierSource {
 export function dossierSourceLabel(source: DossierSource): string {
   if (source.kind === "document") return `Из документа · ${source.fileName}`;
   if (source.kind === "interview") return "Из ответа Тимлида";
+  if (source.kind === "prefill") return "Собрано автоматически";
   return "Вручную";
 }
 

@@ -4,6 +4,8 @@ import { Feather } from "@expo/vector-icons";
 import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
+import { CompetitorFinder } from "@/components/CompetitorFinder";
+import { PrefillCard } from "@/components/PrefillCard";
 import { BackButton } from "@/components/ui/BackButton";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -20,6 +22,10 @@ import {
 } from "@/components/ui/Surface";
 import { TextField } from "@/components/ui/TextField";
 import { useLocalData } from "@/db/LocalDataProvider";
+import {
+  appendCompetitorLines,
+  extractedFieldsFromPrefill,
+} from "@/features/client-prefill";
 import {
   DOSSIER_FIELDS,
   DOSSIER_META,
@@ -40,7 +46,12 @@ import {
   type DossierValues,
 } from "@/features/dossier";
 import type { LocalImportedDocument } from "@/features/documents";
-import { appApi, errorMessage } from "@/lib/api";
+import {
+  appApi,
+  errorMessage,
+  type CompetitorCandidate,
+  type PrefillClientResponse,
+} from "@/lib/api";
 import { colors, fonts, radius, spacing } from "@/theme";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
@@ -101,6 +112,10 @@ export default function DossierScreen() {
   >("overview");
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reviewSource, setReviewSource] = useState<"document" | "prefill">(
+    "document",
+  );
+  const [prefillOpen, setPrefillOpen] = useState(false);
 
   const [document, setDocument] = useState<LocalImportedDocument | null>(null);
   const [extracting, setExtracting] = useState(Boolean(documentId));
@@ -114,7 +129,6 @@ export default function DossierScreen() {
   const [draft, setDraft] = useState<DossierValues>({});
 
   const extractStarted = useRef(false);
-  const onboardingStarted = useRef(false);
 
   const values = useMemo(
     () =>
@@ -229,6 +243,7 @@ export default function DossierScreen() {
         payload.sourceMap,
       );
       const items = buildDossierDiff(current, fields);
+      setReviewSource("document");
       setDiff(items);
       setExtractTruncated(response.truncated || payload.truncatedLocally);
       if (items.length > 0) {
@@ -291,28 +306,6 @@ export default function DossierScreen() {
     [],
   );
 
-  useEffect(() => {
-    if (
-      onboardingStarted.current ||
-      !answersReady ||
-      !client ||
-      documentId ||
-      !onboarding
-    ) {
-      return;
-    }
-    onboardingStarted.current = true;
-    startInterview(values);
-  }, [
-    answersReady,
-    client,
-    documentId,
-    onboarding,
-    onboardingStarted,
-    startInterview,
-    values,
-  ]);
-
   if (loading || (!answersReady && clientId)) {
     return <LoadingScreen label="Открываем досье" />;
   }
@@ -349,11 +342,21 @@ export default function DossierScreen() {
   };
 
   const applyDiff = async () => {
-    if (saving || !document) return;
-    const chosen = selectedDossierAnswers(diff, {
-      fileName: document.fileName,
-      sha256: document.sha256,
-    });
+    if (saving) return;
+    if (reviewSource === "document" && !document) return;
+    const chosen =
+      reviewSource === "prefill"
+        ? diff
+            .filter((item) => item.selected)
+            .map<DossierAnswerInput>((item) => ({
+              field: item.field,
+              value: item.proposed,
+              source: { kind: "prefill", at: Date.now() },
+            }))
+        : selectedDossierAnswers(diff, {
+            fileName: document?.fileName ?? "",
+            sha256: document?.sha256 ?? "",
+          });
     if (chosen.length === 0) return;
     setSaving(true);
     setNotice(null);
@@ -369,6 +372,47 @@ export default function DossierScreen() {
     } finally {
       setSaving(false);
     }
+  };
+
+  const applyPrefillResult = (response: PrefillClientResponse) => {
+    const extracted = extractedFieldsFromPrefill(response);
+    const items = buildDossierDiff(values, extracted);
+    setReviewSource("prefill");
+    setExtractError(null);
+    setExtractTruncated(false);
+    setPrefillOpen(false);
+    setNotice(null);
+    setDiff(items);
+    if (items.length > 0) {
+      setMode("review");
+    } else {
+      setMode("overview");
+      setNotice("Новых данных не найдено — поля досье уже заполнены.");
+    }
+  };
+
+  const addCompetitorsFromSearch = (candidates: CompetitorCandidate[]) => {
+    void (async () => {
+      const current = values.competitors ?? "";
+      const next = appendCompetitorLines(current, candidates);
+      if (next === current.trim()) return;
+      setSaving(true);
+      setNotice(null);
+      try {
+        await saveAnswers([
+          {
+            field: "competitors",
+            value: next,
+            source: { kind: "prefill", at: Date.now() },
+          },
+        ]);
+        setNotice(`Добавлено конкурентов: ${candidates.length}.`);
+      } catch (cause) {
+        setNotice(errorMessage(cause));
+      } finally {
+        setSaving(false);
+      }
+    })();
   };
 
   const openManual = () => {
@@ -641,10 +685,41 @@ export default function DossierScreen() {
               testID="dossier-interview"
             />
             <Button
+              title="Собрать по сайту"
+              variant="secondary"
+              onPress={() => setPrefillOpen((previous) => !previous)}
+              testID="dossier-prefill-toggle"
+            />
+            <Button
               title="Изменить поля"
               variant="ghost"
               onPress={openManual}
               testID="dossier-edit"
+            />
+          </View>
+
+          {prefillOpen ? (
+            <View style={styles.prefillBlock}>
+              <PrefillCard
+                token={token}
+                onResult={applyPrefillResult}
+                testID="dossier-prefill"
+              />
+            </View>
+          ) : null}
+
+          <View style={styles.competitorsBlock}>
+            <CompetitorFinder
+              token={token}
+              input={{
+                name: values.name ?? client.name,
+                business: values.business ?? client.industry,
+                region: values.region ?? client.city,
+                site: values.site ?? "",
+              }}
+              onAdd={addCompetitorsFromSearch}
+              disabled={saving}
+              testID="dossier-competitors"
             />
           </View>
 
@@ -724,12 +799,18 @@ export default function DossierScreen() {
       {mode === "review" ? (
         <>
           <View style={styles.header}>
-            <Kicker>Разбор документа</Kicker>
-            <Heading>Что добавить в досье?</Heading>
+            <Kicker>
+              {reviewSource === "document" ? "Разбор документа" : "Автозаполнение"}
+            </Kicker>
+            <Heading>
+              {reviewSource === "document"
+                ? "Что добавить в досье?"
+                : "Что добавить из сайта?"}
+            </Heading>
             <Lead>
-              {document ? `${document.fileName}. ` : ""}
-              Новые поля отмечены заранее. Замены отмечены отдельно — отметьте
-              только те, которые точно верны.
+              {reviewSource === "document"
+                ? `${document ? `${document.fileName}. ` : ""}Новые поля отмечены заранее. Замены отмечены отдельно — отметьте только те, которые точно верны.`
+                : "Данные собраны из сайта и открытых источников. Новые поля отмечены заранее, замены — отдельно."}
             </Lead>
           </View>
 
@@ -816,6 +897,12 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  prefillBlock: {
+    marginTop: spacing.md,
+  },
+  competitorsBlock: {
     marginTop: spacing.md,
   },
   fieldsPanel: {

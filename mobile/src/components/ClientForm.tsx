@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { StyleSheet, View } from "react-native";
 
 import { Button } from "@/components/ui/Button";
@@ -24,6 +24,7 @@ type Props = {
   submitLabel: string;
   onSubmit: (values: ClientFormValues) => Promise<void>;
   onCancel?: () => void;
+  onChange?: (values: ClientFormValues) => void;
 };
 
 type FieldErrors = Partial<Record<keyof ClientFormValues, string | null>>;
@@ -33,6 +34,7 @@ export function ClientForm({
   submitLabel,
   onSubmit,
   onCancel,
+  onChange,
 }: Props) {
   const [name, setName] = useState(initial?.name ?? "");
   const [industry, setIndustry] = useState(initial?.industry ?? "");
@@ -41,6 +43,12 @@ export function ClientForm({
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+
+  useEffect(() => {
+    onChangeRef.current?.({ name, industry, city, notes });
+  }, [name, industry, city, notes]);
 
   const submit = async () => {
     if (saving) return;
@@ -127,6 +135,7 @@ export function ClientForm({
         placeholder="Особенности, цели, договорённости"
         multiline
         numberOfLines={4}
+        maxLength={1000}
         inputStyle={styles.notesInput}
       />
 

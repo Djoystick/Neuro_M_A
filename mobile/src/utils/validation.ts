@@ -52,12 +52,12 @@ export function validateClientName(raw: string): string | null {
 }
 
 export function validateClientIndustry(raw: string): string | null {
-  if (raw.trim().length > 80) return "Сфера: максимум 80 символов";
+  if (raw.trim().length > 240) return "Сфера: максимум 240 символов";
   return null;
 }
 
 export function validateClientCity(raw: string): string | null {
-  if (raw.trim().length > 60) return "Город: максимум 60 символов";
+  if (raw.trim().length > 120) return "Город: максимум 120 символов";
   return null;
 }
 

@@ -7,6 +7,8 @@ import {
   ExtractionFailedError,
   ExtractionInputError,
 } from "./dossier-extract.ts";
+import { discoverCompetitors } from "./competitors.ts";
+import { prefillDossier } from "./prefill.ts";
 import {
   billingMode,
   clearRateLimit,
@@ -35,6 +37,8 @@ const LOGIN_RATE_MAX = 10;
 const RECOVER_RATE_MAX = 10;
 const REGISTER_RATE_MAX = 10;
 const EXTRACT_RATE_MAX = 10;
+const PREFILL_RATE_MAX = 10;
+const COMPETITORS_RATE_MAX = 20;
 
 class HttpError extends Error {
   status: number;
@@ -281,6 +285,52 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
         billing_mode: billingMode(),
         registration_open: registrationOpen(),
       });
+      return true;
+    }
+
+    if (path === "/api/app/clients/prefill") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(`app-prefill:${session.user.id}`, PREFILL_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const body = await readJsonBody(req);
+      const query = typeof body.query === "string" ? body.query.trim() : "";
+      try {
+        const result = await prefillDossier(query);
+        if (!result.ok) {
+          sendJson(res, 400, { error: "invalid_query", detail: result.reason });
+          return true;
+        }
+        sendJson(res, 200, { ...result.payload, cached: result.cached });
+      } catch (err) {
+        console.error(`[app-api] prefill user=${session.user.id}: ${(err as Error).message}`);
+        sendJson(res, 502, { error: "prefill_failed" });
+      }
+      return true;
+    }
+
+    if (path === "/api/app/clients/competitors") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(`app-competitors:${session.user.id}`, COMPETITORS_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const body = await readJsonBody(req);
+      const field = (key: string, max: number): string =>
+        typeof body[key] === "string" ? body[key].trim().slice(0, max) : "";
+      try {
+        const candidates = await discoverCompetitors({
+          name: field("name", 80),
+          business: field("business", 240),
+          region: field("region", 120),
+          site: field("site", 200),
+        });
+        sendJson(res, 200, { candidates });
+      } catch (err) {
+        console.error(`[app-api] competitors user=${session.user.id}: ${(err as Error).message}`);
+        sendJson(res, 502, { error: "competitors_failed" });
+      }
       return true;
     }
 

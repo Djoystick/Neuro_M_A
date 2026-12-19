@@ -8,6 +8,47 @@ export type ExtractDossierResponse = {
   truncated: boolean;
 };
 
+export type PrefillDossier = {
+  name?: string;
+  business?: string;
+  region?: string;
+  site?: string;
+  contacts?: string;
+  smm_platforms?: string;
+  smm_topics?: string;
+  smm_frequency?: string;
+  tone?: string;
+  notes?: string;
+  competitors?: string;
+};
+
+export type PrefillClientResponse = {
+  dossier: PrefillDossier;
+  confidence: Record<string, number>;
+  sources: string[];
+  socials: unknown[];
+  cached?: boolean;
+};
+
+export type CompetitorCandidate = {
+  name: string;
+  url: string;
+  platform: string;
+  score?: number;
+  reasons: string[];
+};
+
+export type CompetitorsResponse = {
+  candidates: CompetitorCandidate[];
+};
+
+export type CompetitorSearchInput = {
+  name?: string;
+  business?: string;
+  region?: string;
+  site?: string;
+};
+
 export type AppUser = {
   id: number;
   login: string;
@@ -74,16 +115,22 @@ const BASE_URL = (
 ).replace(/\/+$/, "");
 
 const REQUEST_TIMEOUT_MS = 12_000;
+const PREFILL_TIMEOUT_MS = 75_000;
+const COMPETITORS_TIMEOUT_MS = 30_000;
 
 type RequestOptions = {
   method?: "GET" | "POST" | "DELETE";
   body?: Record<string, unknown>;
   token?: string;
+  timeoutMs?: number;
 };
 
 async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    options.timeoutMs ?? REQUEST_TIMEOUT_MS,
+  );
   const headers: Record<string, string> = { Accept: "application/json" };
   if (options.body) headers["Content-Type"] = "application/json";
   if (options.token) headers.Authorization = `Bearer ${options.token}`;
@@ -196,6 +243,35 @@ export const appApi = {
     });
   },
 
+  prefillClient(
+    token: string,
+    query: string,
+  ): Promise<PrefillClientResponse> {
+    return request<PrefillClientResponse>("/api/app/clients/prefill", {
+      method: "POST",
+      token,
+      body: { query },
+      timeoutMs: PREFILL_TIMEOUT_MS,
+    });
+  },
+
+  findCompetitors(
+    token: string,
+    input: CompetitorSearchInput,
+  ): Promise<CompetitorsResponse> {
+    return request<CompetitorsResponse>("/api/app/clients/competitors", {
+      method: "POST",
+      token,
+      body: {
+        name: input.name ?? "",
+        business: input.business ?? "",
+        region: input.region ?? "",
+        site: input.site ?? "",
+      },
+      timeoutMs: COMPETITORS_TIMEOUT_MS,
+    });
+  },
+
   revokeDevice(token: string, deviceId: number): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>(`/api/app/devices/${deviceId}`, {
       method: "DELETE",
@@ -232,7 +308,15 @@ export function errorMessage(error: unknown): string {
       case "invalid_request":
         return "Проверьте заполненные поля";
       case "network":
-        return "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.";
+        return error.message === "Сервер не ответил вовремя"
+          ? "Сервер не ответил вовремя. Попробуйте ещё раз."
+          : "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.";
+      case "invalid_query":
+        return "Пришлите ссылку на сайт или «Название, Город»";
+      case "prefill_failed":
+        return "Не удалось собрать досье. Попробуйте ещё раз или заполните вручную.";
+      case "competitors_failed":
+        return "Не удалось найти конкурентов. Попробуйте позже.";
     case "not_found":
       return "Устройство не найдено";
     case "empty_document":

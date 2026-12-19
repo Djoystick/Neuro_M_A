@@ -49,8 +49,6 @@ export default function HomeScreen() {
     if (!active) return;
     if (id === "dossier") {
       router.push(`/dossier/${active.id}`);
-    } else if (id === "document") {
-      router.push(`/client/${active.id}`);
     }
   };
 
