@@ -16,6 +16,7 @@ permissions:
 
 jobs:
   android:
+    if: ${{ !contains(github.event.head_commit.message || '', '[skip-apk]') }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     defaults:
@@ -31,6 +32,15 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: mobile/package-lock.json
+
+      - name: Check version sync
+        run: |
+          APP_VERSION=$(node -p "require('./app.json').expo.version")
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ "$APP_VERSION" != "$PKG_VERSION" ]; then
+            echo "::error::Версия в app.json ($APP_VERSION) не совпадает с package.json ($PKG_VERSION)"
+            exit 1
+          fi
 
       - name: Setup Java
         uses: actions/setup-java@v4
@@ -146,7 +156,7 @@ jobs:
             echo "Telegram delivery secrets are missing" >&2
             exit 1
           fi
-          VERSION=$(node -p "require('./package.json').version")
+          VERSION=$(node -p "require('./app.json').expo.version")
           SHORT="${GITHUB_SHA:0:7}"
           SHA=$(sha256sum "$APK" | cut -d' ' -f1 | cut -c1-16)
           CAPTION=$(printf 'Маркетолог.AI · обновление %s\nСборка %s · APK arm64 · %s' "$VERSION" "$SHORT" "$SHA")
