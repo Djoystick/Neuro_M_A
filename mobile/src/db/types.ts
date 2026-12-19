@@ -3,6 +3,10 @@ import type {
   LocalImportedDocument,
   NormalizedDocument,
 } from "@/features/documents";
+import type {
+  DossierAnswer,
+  DossierAnswerInput,
+} from "@/features/dossier";
 import type { OnboardingSnapshot } from "@/features/onboarding";
 
 export type LocalProfile = {
@@ -83,6 +87,12 @@ export interface LocalStore {
   createImportedDocument(input: CreateDocumentInput): Promise<LocalImportedDocument>;
   updateDocumentExclusions(id: string, excludedBlockIds: string[]): Promise<void>;
   deleteImportedDocument(id: string): Promise<void>;
+  linkImportedDocument(id: string, clientId: string): Promise<void>;
+  getDossierAnswers(clientId: string): Promise<DossierAnswer[]>;
+  saveDossierAnswers(
+    clientId: string,
+    answers: DossierAnswerInput[],
+  ): Promise<void>;
   getChecklist(): Promise<LocalChecklist>;
   close(): Promise<void>;
 }

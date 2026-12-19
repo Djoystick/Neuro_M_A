@@ -3,6 +3,11 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { APP_VERSION } from "./version.ts";
 import {
+  extractDossier,
+  ExtractionFailedError,
+  ExtractionInputError,
+} from "./dossier-extract.ts";
+import {
   billingMode,
   clearRateLimit,
   findSessionByToken,
@@ -24,10 +29,12 @@ import {
 } from "./app-auth.ts";
 
 const MAX_BODY_BYTES = 16 * 1024;
+const MAX_EXTRACT_BODY_BYTES = 4 * 1024 * 1024;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
 const LOGIN_RATE_MAX = 10;
 const RECOVER_RATE_MAX = 10;
 const REGISTER_RATE_MAX = 10;
+const EXTRACT_RATE_MAX = 10;
 
 class HttpError extends Error {
   status: number;
@@ -51,7 +58,7 @@ function sendJson(res: ServerResponse, status: number, data: unknown, headers: R
   res.end(JSON.stringify(data));
 }
 
-function bodyToString(req: IncomingMessage): Promise<string> {
+function bodyToString(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<string> {
   return new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
     let size = 0;
@@ -74,7 +81,7 @@ function bodyToString(req: IncomingMessage): Promise<string> {
     const onData = (chunk: Buffer | string) => {
       const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buf.length;
-      if (size > MAX_BODY_BYTES) {
+      if (size > maxBytes) {
         fail(new HttpError(413, "payload_too_large"));
         return;
       }
@@ -96,7 +103,7 @@ function bodyToString(req: IncomingMessage): Promise<string> {
     };
 
     const declared = Number(req.headers["content-length"] ?? "");
-    if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
+    if (Number.isFinite(declared) && declared > maxBytes) {
       fail(new HttpError(413, "payload_too_large"));
       return;
     }
@@ -107,8 +114,8 @@ function bodyToString(req: IncomingMessage): Promise<string> {
   });
 }
 
-async function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
-  const text = (await bodyToString(req)).trim();
+async function readJsonBody(req: IncomingMessage, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
+  const text = (await bodyToString(req, maxBytes)).trim();
   if (!text) throw new HttpError(400, "invalid_json");
   let parsed: unknown;
   try {
@@ -274,6 +281,31 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
         billing_mode: billingMode(),
         registration_open: registrationOpen(),
       });
+      return true;
+    }
+
+    if (path === "/api/app/dossier/extract") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(`dossier-extract:${session.user.id}`, EXTRACT_RATE_MAX, RATE_WINDOW_MS);
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const body = await readJsonBody(req, MAX_EXTRACT_BODY_BYTES);
+      try {
+        const result = await extractDossier(body);
+        sendJson(res, 200, { fields: result.fields, truncated: result.truncated });
+      } catch (err) {
+        if (err instanceof ExtractionInputError) {
+          sendJson(res, err.status, { error: err.code });
+          return true;
+        }
+        if (err instanceof ExtractionFailedError) {
+          console.error(`[app-api] dossier extract user=${session.user.id}: ${err.message}`);
+          sendJson(res, 502, { error: "extraction_failed" });
+          return true;
+        }
+        throw err;
+      }
       return true;
     }
 

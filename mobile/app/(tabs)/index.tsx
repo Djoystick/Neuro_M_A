@@ -22,7 +22,7 @@ import { colors, fonts, spacing } from "@/theme";
 export default function HomeScreen() {
   const router = useRouter();
   const { user } = useAuth();
-  const { profile, checklist, encrypted } = useLocalData();
+  const { profile, checklist, encrypted, clients } = useLocalData();
 
   const displayName = profile?.displayName?.trim();
   const role = profile?.role?.trim();
@@ -36,7 +36,22 @@ export default function HomeScreen() {
   const doneCount = items.filter((item) => item.done).length;
 
   const openChecklistItem = (id: ChecklistItemId) => {
-    if (id === "client") router.push("/client/new");
+    if (id === "client") {
+      router.push("/client/new");
+      return;
+    }
+    const active = clients.reduce<
+      (typeof clients)[number] | undefined
+    >((best, client) => {
+      if (!best) return client;
+      return client.updatedAt > best.updatedAt ? client : best;
+    }, undefined);
+    if (!active) return;
+    if (id === "dossier") {
+      router.push(`/dossier/${active.id}`);
+    } else if (id === "document") {
+      router.push(`/client/${active.id}`);
+    }
   };
 
   return (

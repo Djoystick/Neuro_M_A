@@ -5,6 +5,14 @@ import {
   DEMO_PROJECT_SOCIAL_ID,
   EMPTY_CHECKLIST,
 } from "@/features/clients";
+import {
+  decodeDossierSource,
+  encodeDossierSource,
+  isDossierField,
+  normalizeDossierValue,
+  type DossierAnswer,
+  type DossierAnswerInput,
+} from "@/features/dossier";
 import type {
   ImportedDocumentSummary,
   LocalImportedDocument,
@@ -31,12 +39,22 @@ import type {
  */
 const STORAGE_KEY = "marketologai.web-preview.v1";
 
+type PreviewDossierAnswer = {
+  id: string;
+  clientId: string;
+  question: string;
+  answer: string;
+  source: string;
+  updatedAt: number;
+};
+
 type PreviewState = {
   onboarding: OnboardingSnapshot;
   profile: LocalProfile | null;
   clients: LocalClient[];
   projects: LocalProject[];
   documents: LocalImportedDocument[];
+  dossierAnswers: PreviewDossierAnswer[];
 };
 
 type WebStorage = {
@@ -56,6 +74,7 @@ function emptyState(): PreviewState {
     clients: [],
     projects: [],
     documents: [],
+    dossierAnswers: [],
   };
 }
 
@@ -67,10 +86,13 @@ function loadState(): PreviewState {
     return {
       onboarding: normalizeOnboarding(parsed.onboarding),
       profile: parsed.profile ?? null,
-      clients: Array.isArray(parsed.clients) ? parsed.clients : [],
-      projects: Array.isArray(parsed.projects) ? parsed.projects : [],
-      documents: Array.isArray(parsed.documents) ? parsed.documents : [],
-    };
+    clients: Array.isArray(parsed.clients) ? parsed.clients : [],
+    projects: Array.isArray(parsed.projects) ? parsed.projects : [],
+    documents: Array.isArray(parsed.documents) ? parsed.documents : [],
+    dossierAnswers: Array.isArray(parsed.dossierAnswers)
+      ? parsed.dossierAnswers
+      : [],
+  };
   } catch {
     return emptyState();
   }
@@ -199,6 +221,9 @@ async function createWebStore(): Promise<LocalStore> {
               ? null
               : document.projectId,
         })),
+        dossierAnswers: state.dossierAnswers.filter(
+          (answer) => answer.clientId !== id,
+        ),
       });
     },
 
@@ -347,11 +372,82 @@ async function createWebStore(): Promise<LocalStore> {
       });
     },
 
+    async linkImportedDocument(id, clientId) {
+      const state = loadState();
+      if (!state.clients.some((client) => client.id === clientId)) {
+        throw new Error("Клиент не найден");
+      }
+      if (!state.documents.some((document) => document.id === id)) {
+        throw new Error("Документ не найден");
+      }
+      saveState({
+        ...state,
+        documents: state.documents.map((document) =>
+          document.id === id
+            ? { ...document, clientId, updatedAt: Date.now() }
+            : document,
+        ),
+      });
+    },
+
+    async getDossierAnswers(clientId): Promise<DossierAnswer[]> {
+      const state = loadState();
+      return state.dossierAnswers.flatMap((row) => {
+        if (row.clientId !== clientId || !isDossierField(row.question)) {
+          return [];
+        }
+        return [
+          {
+            field: row.question,
+            value: row.answer,
+            source: decodeDossierSource(row.source),
+            updatedAt: row.updatedAt,
+          },
+        ];
+      });
+    },
+
+    async saveDossierAnswers(
+      clientId: string,
+      answers: DossierAnswerInput[],
+    ): Promise<void> {
+      const state = loadState();
+      if (!state.clients.some((client) => client.id === clientId)) {
+        throw new Error("Клиент не найден");
+      }
+      const next = [...state.dossierAnswers];
+      const now = Date.now();
+      for (const answer of answers) {
+        if (!isDossierField(answer.field)) continue;
+        const value = normalizeDossierValue(answer.field, answer.value);
+        const index = next.findIndex(
+          (row) =>
+            row.clientId === clientId && row.question === answer.field,
+        );
+        if (!value) {
+          if (index >= 0) next.splice(index, 1);
+          continue;
+        }
+        const row: PreviewDossierAnswer = {
+          id: `${clientId}:${answer.field}`,
+          clientId,
+          question: answer.field,
+          answer: value,
+          source: encodeDossierSource(answer.source),
+          updatedAt: now,
+        };
+        if (index >= 0) next[index] = row;
+        else next.push(row);
+      }
+      saveState({ ...state, dossierAnswers: next });
+    },
+
     async getChecklist(): Promise<LocalChecklist> {
       const state = loadState();
       return {
         ...EMPTY_CHECKLIST,
         hasClient: state.clients.length > 0,
+        hasDossier: state.dossierAnswers.length > 0,
         hasDocument: state.documents.some((document) => document.status === "parsed"),
       };
     },

@@ -236,6 +236,36 @@ export default function DocumentPreviewScreen() {
     const ok = await persist();
     if (ok) goBack();
   };
+  const openDossier = async () => {
+    if (!document) return;
+    const remaining = document.document.blocks.filter(
+      (block) => !excluded.includes(block.id),
+    ).length;
+    if (remaining === 0) {
+      setSaveError("Оставьте хотя бы один блок для разбора в досье");
+      return;
+    }
+    const ok = await persist();
+    if (!ok) return;
+    const linkedClientId = document.clientId ?? clientId;
+    if (linkedClientId) {
+      router.push({
+        pathname: "/dossier/[id]",
+        params: {
+          id: linkedClientId,
+          documentId: document.id,
+        },
+      });
+      return;
+    }
+    router.push({
+      pathname: "/client/new",
+      params: {
+        documentId: document.id,
+        ...(from === "onboarding" ? { onboarding: "1" } : {}),
+      },
+    });
+  };
 
   if (loading) {
     return <LoadingScreen label="Открываем документ" />;
@@ -291,13 +321,33 @@ export default function DocumentPreviewScreen() {
               {source.blocks.length} блоков.
             </Notice>
           ) : null}
-          <Button
-            title={from ? "Сохранить и продолжить" : "Сохранить выбор"}
-            onPress={() => void finish()}
-            loading={busy}
-            disabled={busy}
-            testID="document-save"
-          />
+          {from === "onboarding" ? (
+            <Button
+              title="Разобрать в досье"
+              onPress={() => void openDossier()}
+              loading={busy}
+              disabled={busy}
+              testID="document-dossier"
+            />
+          ) : (
+            <>
+              <Button
+                title="Сохранить и продолжить"
+                onPress={() => void finish()}
+                loading={busy}
+                disabled={busy}
+                testID="document-save"
+              />
+              <Button
+                title="Разобрать в досье"
+                variant="secondary"
+                onPress={() => void openDossier()}
+                loading={busy}
+                disabled={busy}
+                testID="document-dossier"
+              />
+            </>
+          )}
           {dirty ? (
             <Button
               title="Отменить изменения"

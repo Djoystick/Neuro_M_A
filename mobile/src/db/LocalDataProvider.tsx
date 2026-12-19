@@ -20,6 +20,10 @@ import type {
   LocalStore,
 } from "@/db/types";
 import { EMPTY_CHECKLIST } from "@/features/clients";
+import type {
+  DossierAnswer,
+  DossierAnswerInput,
+} from "@/features/dossier";
 import {
   pickAndParseDocument,
   type ImportedDocumentSummary,
@@ -57,6 +61,12 @@ type LocalDataContextValue = LocalDataState & {
   getDocument: (id: string) => Promise<LocalImportedDocument | null>;
   saveDocumentExclusions: (id: string, excludedBlockIds: string[]) => Promise<void>;
   deleteDocument: (id: string) => Promise<void>;
+  linkDocument: (id: string, clientId: string) => Promise<void>;
+  getDossierAnswers: (clientId: string) => Promise<DossierAnswer[]>;
+  saveDossierAnswers: (
+    clientId: string,
+    answers: DossierAnswerInput[],
+  ) => Promise<void>;
 };
 
 function localDataErrorMessage(error: unknown): string {
@@ -282,6 +292,29 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     [reloadClients, requireStore],
   );
 
+  const linkDocument = useCallback(
+    async (id: string, clientId: string) => {
+      const store = requireStore();
+      await store.linkImportedDocument(id, clientId);
+      await reloadClients(store);
+    },
+    [reloadClients, requireStore],
+  );
+
+  const getDossierAnswers = useCallback(
+    async (clientId: string) => requireStore().getDossierAnswers(clientId),
+    [requireStore],
+  );
+
+  const saveDossierAnswers = useCallback(
+    async (clientId: string, answers: DossierAnswerInput[]) => {
+      const store = requireStore();
+      await store.saveDossierAnswers(clientId, answers);
+      await reloadClients(store);
+    },
+    [reloadClients, requireStore],
+  );
+
   const value = useMemo<LocalDataContextValue>(
     () => ({
       ...state,
@@ -300,6 +333,9 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       getDocument,
       saveDocumentExclusions,
       deleteDocument,
+      linkDocument,
+      getDossierAnswers,
+      saveDossierAnswers,
     }),
     [
       createClient,
@@ -309,11 +345,14 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       deleteDocument,
       deleteProject,
       getDocument,
+      getDossierAnswers,
       importDocument,
+      linkDocument,
       listDocuments,
       resetOnboarding,
       retry,
       saveDocumentExclusions,
+      saveDossierAnswers,
       saveOnboarding,
       saveProfile,
       state,

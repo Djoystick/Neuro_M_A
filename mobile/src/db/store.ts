@@ -3,6 +3,14 @@ import { drizzle } from "drizzle-orm/op-sqlite";
 import * as Crypto from "expo-crypto";
 import { isSQLCipher, open } from "@op-engineering/op-sqlite";
 import {
+  decodeDossierSource,
+  encodeDossierSource,
+  isDossierField,
+  normalizeDossierValue,
+  type DossierAnswer,
+  type DossierAnswerInput,
+} from "@/features/dossier";
+import {
   buildClientTree,
   DEMO_CLIENT_ID,
   DEMO_PROJECT_SITE_ID,
@@ -59,6 +67,7 @@ function newId(prefix: string): string {
 type ClientRow = typeof clients.$inferSelect;
 type ProjectRow = typeof projects.$inferSelect;
 type DocumentRow = typeof importedDocuments.$inferSelect;
+type DossierRow = typeof dossierAnswers.$inferSelect;
 function mapClient(row: ClientRow): LocalClient {
   return { ...row, isDemo: row.id === DEMO_CLIENT_ID };
 }
@@ -90,6 +99,15 @@ function mapDocumentSummary(row: DocumentRow): ImportedDocumentSummary {
     status: row.status,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt || row.createdAt,
+  };
+}
+function mapDossierAnswer(row: DossierRow): DossierAnswer | null {
+  if (!isDossierField(row.question)) return null;
+  return {
+    field: row.question,
+    value: row.answer,
+    source: decodeDossierSource(row.source),
+    updatedAt: row.updatedAt,
   };
 }
 function mapDocument(row: DocumentRow): LocalImportedDocument {
@@ -416,6 +434,88 @@ async function createNativeStore(): Promise<LocalStore> {
 
     async deleteImportedDocument(id: string): Promise<void> {
       await db.delete(importedDocuments).where(eq(importedDocuments.id, id));
+    },
+
+    async linkImportedDocument(id: string, clientId: string): Promise<void> {
+      const [documentRow, clientRow] = await Promise.all([
+        db
+          .select({ id: importedDocuments.id })
+          .from(importedDocuments)
+          .where(eq(importedDocuments.id, id))
+          .get(),
+        db
+          .select({ id: clients.id })
+          .from(clients)
+          .where(eq(clients.id, clientId))
+          .get(),
+      ]);
+      if (!clientRow) throw new Error("Клиент не найден");
+      if (!documentRow) throw new Error("Документ не найден");
+      await db
+        .update(importedDocuments)
+        .set({ clientId, updatedAt: Date.now() })
+        .where(eq(importedDocuments.id, id));
+    },
+
+    async getDossierAnswers(clientId: string): Promise<DossierAnswer[]> {
+      const rows = await db
+        .select()
+        .from(dossierAnswers)
+        .where(eq(dossierAnswers.clientId, clientId));
+      return rows
+        .map(mapDossierAnswer)
+        .filter((answer): answer is DossierAnswer => answer !== null);
+    },
+
+    async saveDossierAnswers(
+      clientId: string,
+      answers: DossierAnswerInput[],
+    ): Promise<void> {
+      const clientRow = await db
+        .select({ id: clients.id })
+        .from(clients)
+        .where(eq(clients.id, clientId))
+        .get();
+      if (!clientRow) throw new Error("Клиент не найден");
+      const now = Date.now();
+      for (const answer of answers) {
+        if (!isDossierField(answer.field)) continue;
+        const value = normalizeDossierValue(answer.field, answer.value);
+        const existing = await db
+          .select({ id: dossierAnswers.id })
+          .from(dossierAnswers)
+          .where(
+            and(
+              eq(dossierAnswers.clientId, clientId),
+              eq(dossierAnswers.question, answer.field),
+            ),
+          )
+          .get();
+        if (!value) {
+          if (existing) {
+            await db
+              .delete(dossierAnswers)
+              .where(eq(dossierAnswers.id, existing.id));
+          }
+          continue;
+        }
+        const source = encodeDossierSource(answer.source);
+        if (existing) {
+          await db
+            .update(dossierAnswers)
+            .set({ answer: value, source, updatedAt: now })
+            .where(eq(dossierAnswers.id, existing.id));
+        } else {
+          await db.insert(dossierAnswers).values({
+            id: `${clientId}:${answer.field}`,
+            clientId,
+            question: answer.field,
+            answer: value,
+            source,
+            updatedAt: now,
+          });
+        }
+      }
     },
 
     async getChecklist(): Promise<LocalChecklist> {

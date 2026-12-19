@@ -24,7 +24,8 @@ export default function RootLayout() {
           <Stack.Screen name="client/new" />
           <Stack.Screen name="client/[id]" />
           <Stack.Screen name="project/[id]" />
-        <Stack.Screen name="import/[id]" />
+          <Stack.Screen name="import/[id]" />
+          <Stack.Screen name="dossier/[id]" />
         </Stack>
       </LocalDataProvider>
     </AuthProvider>

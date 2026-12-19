@@ -282,6 +282,26 @@ export default function ClientDetailScreen() {
         </>
       )}
 
+      {!editing ? (
+        <View style={[styles.section, styles.dossierSection]}>
+          <View style={styles.sectionHead}>
+            <Kicker>Досье</Kicker>
+            <Feather name="briefcase" size={14} color={colors.muted} />
+          </View>
+          <Text style={styles.emptyProjects}>
+            Соберите факты о клиенте: из документа, вопросами или вручную.
+            Тимлид передаст их сотрудникам.
+          </Text>
+          <Button
+            title="Открыть досье"
+            variant="secondary"
+            small
+            onPress={() => router.push(`/dossier/${client.id}`)}
+            testID="client-dossier"
+          />
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         <View style={styles.sectionHead}>
           <Kicker>Проекты</Kicker>
@@ -464,6 +484,9 @@ const styles = StyleSheet.create({
   },
   section: {
     gap: spacing.sm,
+  },
+  dossierSection: {
+    marginBottom: spacing.lg,
   },
   sectionHead: {
     flexDirection: "row",

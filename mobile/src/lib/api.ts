@@ -1,3 +1,13 @@
+import type {
+  DossierExtractRequest,
+  ExtractedDossierFieldRaw,
+} from "@/features/dossier";
+
+export type ExtractDossierResponse = {
+  fields: ExtractedDossierFieldRaw[];
+  truncated: boolean;
+};
+
 export type AppUser = {
   id: number;
   login: string;
@@ -175,6 +185,17 @@ export const appApi = {
     return request<DevicesResponse>("/api/app/devices", { token });
   },
 
+  extractDossier(
+    token: string,
+    body: DossierExtractRequest,
+  ): Promise<ExtractDossierResponse> {
+    return request<ExtractDossierResponse>("/api/app/dossier/extract", {
+      method: "POST",
+      token,
+      body,
+    });
+  },
+
   revokeDevice(token: string, deviceId: number): Promise<{ ok: boolean }> {
     return request<{ ok: boolean }>(`/api/app/devices/${deviceId}`, {
       method: "DELETE",
@@ -212,8 +233,14 @@ export function errorMessage(error: unknown): string {
         return "Проверьте заполненные поля";
       case "network":
         return "Нет связи с сервером. Проверьте интернет и попробуйте ещё раз.";
-      case "not_found":
-        return "Устройство не найдено";
+    case "not_found":
+      return "Устройство не найдено";
+    case "empty_document":
+      return "В выбранных блоках нет текста для досье";
+    case "extraction_failed":
+      return "Не удалось разобрать документ. Попробуйте ещё раз или загрузите другой файл.";
+    case "payload_too_large":
+      return "Документ слишком большой для обработки";
       default:
         return error.status >= 500
           ? "Сервер временно недоступен. Попробуйте позже."

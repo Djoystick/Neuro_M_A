@@ -73,13 +73,13 @@ export function buildChecklist(state: LocalChecklist): ChecklistItem[] {
       id: "dossier",
       title: "Заполнить досье",
       done: state.hasDossier,
-      available: false,
+      available: state.hasClient,
     },
     {
       id: "document",
       title: "Импортировать документ",
       done: state.hasDocument,
-      available: false,
+      available: state.hasClient,
     },
     {
       id: "run",

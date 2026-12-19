@@ -12,16 +12,38 @@ import { spacing } from "@/theme";
 
 export default function NewClientScreen() {
   const router = useRouter();
-  const params = useLocalSearchParams<{ onboarding?: string }>();
+  const params = useLocalSearchParams<{
+    onboarding?: string;
+    documentId?: string;
+  }>();
   const onboarding = Array.isArray(params.onboarding)
     ? params.onboarding[0]
     : params.onboarding;
-  const { createClient, snapshot, saveOnboarding } = useLocalData();
+  const documentId = Array.isArray(params.documentId)
+    ? params.documentId[0]
+    : params.documentId;
+  const { createClient, linkDocument, snapshot, saveOnboarding } =
+    useLocalData();
 
   const create = async (values: ClientFormValues) => {
     const client = await createClient(values);
+    if (documentId) {
+      await linkDocument(documentId, client.id);
+    }
     if (onboarding === "1" && snapshot) {
       await saveOnboarding(completeOnboardingStep(snapshot, "first_client"));
+    }
+    if (onboarding === "1") {
+      router.replace({
+        pathname: "/dossier/[id]",
+        params: {
+          id: client.id,
+          ...(documentId
+            ? { documentId, onboarding: "1" }
+            : { onboarding: "1" }),
+        },
+      });
+      return;
     }
     router.replace(`/client/${client.id}`);
   };
