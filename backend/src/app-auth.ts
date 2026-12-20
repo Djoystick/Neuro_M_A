@@ -54,6 +54,7 @@ export interface PublicDevice {
 export type ServiceErrorCode =
   | "invalid_login"
   | "invalid_password"
+  | "invalid_current_password"
   | "login_taken"
   | "registration_closed"
   | "invalid_credentials"
@@ -376,6 +377,38 @@ export function recoverAppUser(input: Record<string, unknown>): ServiceResult<Re
   const userRow = db.prepare(`SELECT * FROM app_users WHERE id = ?`).get(user.id) as AppUserRow;
   const deviceRow = db.prepare(`SELECT * FROM app_devices WHERE id = ?`).get(deviceId) as AppDeviceRow;
   return { ok: true, token, user: publicUser(userRow), device: publicDevice(deviceRow, true), recovery_codes: recoveryCodes };
+}
+
+export function countUnusedRecoveryCodes(userId: number): number {
+  const row = getDb()
+    .prepare(`SELECT COUNT(*) AS count FROM app_recovery_codes WHERE user_id = ? AND used_at IS NULL`)
+    .get(userId) as { count: number | bigint } | undefined;
+  return Number(row?.count ?? 0);
+}
+
+export function rotateRecoveryCodes(
+  userId: number,
+  passwordInput: unknown,
+): ServiceResult<{ recovery_codes: string[] }> {
+  const password = typeof passwordInput === "string" ? passwordInput : "";
+  const db = getDb();
+  const user = db.prepare(`SELECT * FROM app_users WHERE id = ?`).get(userId) as AppUserRow | undefined;
+  if (!user) return { ok: false, status: 404, error: "not_found" };
+  if (user.status !== "active") return { ok: false, status: 403, error: "account_blocked" };
+  if (!password || !verifyPassword(password, user.password_hash)) {
+    return { ok: false, status: 403, error: "invalid_current_password" };
+  }
+  const recoveryCodes = generateRecoveryCodes(8);
+  const recoveryHashes = recoveryCodes.map((code) => hashRecoveryCode(code));
+  const now = Date.now();
+  withTransaction(() => {
+    db.prepare(`DELETE FROM app_recovery_codes WHERE user_id = ?`).run(userId);
+    const insertCode = db.prepare(
+      `INSERT INTO app_recovery_codes (user_id, code_hash, created_at, used_at) VALUES (?, ?, ?, NULL)`,
+    );
+    for (const codeHash of recoveryHashes) insertCode.run(userId, codeHash, now);
+  });
+  return { ok: true, recovery_codes: recoveryCodes };
 }
 
 export function touchDevice(deviceId: string, at = Date.now()): number {

@@ -13,6 +13,7 @@ import { Feather } from "@expo/vector-icons";
 import { useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
+import { useAppLock } from "@/auth/LockProvider";
 import { Button } from "@/components/ui/Button";
 import { Screen } from "@/components/ui/Screen";
 import {
@@ -32,7 +33,6 @@ import {
   appApi,
   errorMessage,
   isUnauthorizedError,
-  type AppDevice,
   type MeResponse,
   type PushState,
 } from "@/lib/api";
@@ -58,6 +58,37 @@ function Row({ label, value }: { label: string; value: string }) {
   );
 }
 
+function MenuRow({
+  icon,
+  title,
+  hint,
+  onPress,
+  testID,
+}: {
+  icon: React.ComponentProps<typeof Feather>["name"];
+  title: string;
+  hint: string;
+  onPress: () => void;
+  testID: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={title}
+      testID={testID}
+      style={styles.accessRow}
+    >
+      <Feather name={icon} size={16} color={colors.accent} />
+      <View style={styles.accessText}>
+        <Text style={styles.body}>{title}</Text>
+        <Text style={styles.hint}>{hint}</Text>
+      </View>
+      <Feather name="chevron-right" size={16} color={colors.muted} />
+    </Pressable>
+  );
+}
+
 export default function SettingsScreen() {
   const router = useRouter();
   const {
@@ -73,12 +104,10 @@ export default function SettingsScreen() {
     saveProfile,
     resetOnboarding,
   } = useLocalData();
+  const { enabled: lockEnabled, biometricEnabled, biometryLabel } = useAppLock();
 
   const [serverInfo, setServerInfo] = useState<MeResponse | null>(null);
-  const [devices, setDevices] = useState<AppDevice[]>([]);
-  const [devicesLoading, setDevicesLoading] = useState(true);
-  const [devicesError, setDevicesError] = useState<string | null>(null);
-  const [busyDeviceId, setBusyDeviceId] = useState<number | null>(null);
+  const [accountError, setAccountError] = useState<string | null>(null);
   const [pushState, setPushState] = useState<PushState | null>(null);
   const [pushLoading, setPushLoading] = useState(true);
   const [pushBusy, setPushBusy] = useState(false);
@@ -101,31 +130,23 @@ export default function SettingsScreen() {
     }
   }, [editing, profile]);
 
-  const loadDevices = useCallback(async () => {
+  const loadServerInfo = useCallback(async () => {
     if (!token) return;
-    setDevicesLoading(true);
-    setDevicesError(null);
+    setAccountError(null);
     try {
-      const [me, list] = await Promise.all([
-        appApi.me(token),
-        appApi.devices(token),
-      ]);
-      setServerInfo(me);
-      setDevices(list.devices);
+      setServerInfo(await appApi.me(token));
     } catch (error) {
       if (isUnauthorizedError(error)) {
         await handleUnauthorized();
         return;
       }
-      setDevicesError(errorMessage(error));
-    } finally {
-      setDevicesLoading(false);
+      setAccountError(errorMessage(error));
     }
   }, [handleUnauthorized, token]);
 
   useEffect(() => {
-    void loadDevices();
-  }, [loadDevices]);
+    void loadServerInfo();
+  }, [loadServerInfo]);
 
   const loadPush = useCallback(async () => {
     if (!token) return;
@@ -249,44 +270,6 @@ export default function SettingsScreen() {
     );
   };
 
-  const revoke = (item: AppDevice, isCurrent: boolean) => {
-    Alert.alert(
-      "Отключить устройство?",
-      `${item.name} потеряет доступ к аккаунту.`,
-      [
-        { text: "Отмена", style: "cancel" },
-        {
-          text: "Отключить",
-          style: "destructive",
-          onPress: () => {
-            void (async () => {
-              if (!token || busyDeviceId !== null) return;
-              setBusyDeviceId(item.id);
-              setDevicesError(null);
-              try {
-                await appApi.revokeDevice(token, item.id);
-                if (isCurrent) {
-                  await handleUnauthorized();
-                  return;
-                }
-                const list = await appApi.devices(token);
-                setDevices(list.devices);
-              } catch (error) {
-                if (isUnauthorizedError(error)) {
-                  await handleUnauthorized();
-                } else {
-                  setDevicesError(errorMessage(error));
-                }
-              } finally {
-                setBusyDeviceId(null);
-              }
-            })();
-          },
-        },
-      ],
-    );
-  };
-
   const confirmResetWizard = () => {
     Alert.alert(
       "Пройти визард заново?",
@@ -342,24 +325,51 @@ export default function SettingsScreen() {
 
       <Text style={styles.sectionTitle}>Доступ</Text>
       <Panel style={styles.panel}>
-        <Pressable
+        <MenuRow
+          icon="key"
+          title="Тариф и код доступа"
+          hint="Срок, устройства и активация кода"
           onPress={() => router.push("/access")}
-          accessibilityRole="button"
-          accessibilityLabel="Открыть доступ и тариф"
           testID="settings-access"
-          style={styles.accessRow}
-        >
-          <Feather name="key" size={16} color={colors.accent} />
-          <View style={styles.accessText}>
-            <Text style={styles.body}>Тариф и код доступа</Text>
-            <Text style={styles.hint}>Срок, устройства и активация кода</Text>
-          </View>
-          <Feather name="chevron-right" size={16} color={colors.muted} />
-        </Pressable>
+        />
+      </Panel>
+
+      <Text style={styles.sectionTitle}>Безопасность</Text>
+      <Panel style={styles.panel}>
+        <MenuRow
+          icon="shield"
+          title="Защита входа"
+          hint={
+            lockEnabled
+              ? biometricEnabled
+                ? `PIN и вход ${biometryLabel}`
+                : "PIN включён · биометрия выключена"
+              : "PIN и биометрия выключены"
+          }
+          onPress={() => router.push("/security")}
+          testID="settings-security"
+        />
+        <Divider />
+        <MenuRow
+          icon="refresh-cw"
+          title="Коды восстановления"
+          hint="Остаток и перевыпуск кодов"
+          onPress={() => router.push("/recovery-codes")}
+          testID="settings-recovery-codes"
+        />
+        <Divider />
+        <MenuRow
+          icon="smartphone"
+          title="Устройства"
+          hint="Активные сеансы и отключение"
+          onPress={() => router.push("/devices")}
+          testID="settings-devices"
+        />
       </Panel>
 
       <Text style={styles.sectionTitle}>Аккаунт</Text>
       <Panel style={styles.panel}>
+        {accountError ? <Notice tone="danger">{accountError}</Notice> : null}
         <Row label="Логин" value={currentUser?.login ? `@${currentUser.login}` : "—"} />
         <Divider />
         <Row label="Создан" value={formatDate(currentUser?.created_at)} />
@@ -568,69 +578,6 @@ export default function SettingsScreen() {
         )}
       </Panel>
 
-      <View style={styles.devicesHeader}>
-        <Text style={styles.sectionTitle}>Устройства</Text>
-        <Pressable
-          onPress={() => void loadDevices()}
-          disabled={devicesLoading}
-          hitSlop={8}
-          accessibilityRole="button"
-          accessibilityLabel="Обновить список устройств"
-          style={styles.refresh}
-        >
-          <Feather name="refresh-cw" size={13} color={colors.muted} />
-          <Text style={styles.refreshText}>Обновить</Text>
-        </Pressable>
-      </View>
-      <Panel style={styles.panel}>
-        {devicesError ? (
-          <Notice tone="danger">
-            {devicesError}
-          </Notice>
-        ) : null}
-        {devicesLoading && devices.length === 0 ? (
-          <View style={styles.loadingDevices}>
-            <ActivityIndicator color={colors.accent} size="small" />
-            <Text style={styles.hint}>Загружаем устройства…</Text>
-          </View>
-        ) : null}
-        {!devicesLoading && devices.length === 0 && !devicesError ? (
-          <Text style={styles.hint}>Активных устройств нет.</Text>
-        ) : null}
-        {devices.map((item, index) => {
-          const isCurrent =
-            item.id === currentDevice?.id ||
-            item.id === device?.id ||
-            item.current === true;
-          return (
-            <View key={item.id}>
-              {index > 0 ? <Divider /> : null}
-              <View style={styles.deviceRow}>
-                <View style={styles.deviceInfo}>
-                  <View style={styles.deviceNameRow}>
-                    <Text style={styles.deviceName}>{item.name}</Text>
-                    {isCurrent ? <Badge label="Это устройство" tone="accent" /> : null}
-                  </View>
-                  <Text style={styles.hint}>
-                    {platformLabel(item.platform)} · активность{" "}
-                    {formatDate(item.last_seen_at)}
-                  </Text>
-                </View>
-                {!isCurrent ? (
-                  <Button
-                    title={busyDeviceId === item.id ? "…" : "Отключить"}
-                    variant="danger"
-                    small
-                    disabled={busyDeviceId !== null}
-                    onPress={() => revoke(item, false)}
-                  />
-                ) : null}
-              </View>
-            </View>
-          );
-        })}
-      </Panel>
-
       <View style={styles.footer}>
         <Wordmark size="sm" />
         <Text style={styles.version}>Версия {appVersion}</Text>
@@ -718,25 +665,6 @@ const styles = StyleSheet.create({
     lineHeight: 17,
     color: colors.muted,
   },
-  devicesHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  refresh: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.xs,
-    marginBottom: spacing.xs,
-    marginTop: spacing.md,
-  },
-  refreshText: {
-    fontFamily: fonts.mono,
-    fontSize: 9,
-    letterSpacing: 0.8,
-    textTransform: "uppercase",
-    color: colors.muted,
-  },
   loadingDevices: {
     flexDirection: "row",
     alignItems: "center",
@@ -748,29 +676,6 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     gap: spacing.sm,
     marginTop: spacing.xs,
-  },
-  deviceRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    paddingVertical: 6,
-  },
-  deviceInfo: {
-    flex: 1,
-    gap: 2,
-  },
-  deviceNameRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    flexWrap: "wrap",
-  },
-  deviceName: {
-    fontFamily: fonts.sans,
-    fontSize: 14,
-    fontWeight: "700",
-    color: colors.ink,
   },
   footer: {
     marginTop: spacing.md,

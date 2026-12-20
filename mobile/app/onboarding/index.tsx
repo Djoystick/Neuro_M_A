@@ -72,7 +72,7 @@ const TOUR_POINTS = [
   {
     index: "05",
     title: "Настройки",
-    text: "Профиль, уведомления, устройства и зашифрованная резервная копия.",
+    text: "Профиль, защита входа, устройства, уведомления и зашифрованная резервная копия.",
   },
 ];
 
@@ -470,6 +470,23 @@ export default function OnboardingScreen() {
       <Notice tone="info" title="Хранится локально">
         Профиль и досье клиентов остаются в зашифрованной базе на телефоне.
       </Notice>
+
+      <Panel style={styles.securityPanel}>
+        <View style={styles.securityText}>
+          <Text style={styles.pointTitle}>Защита входа</Text>
+          <Text style={styles.pointDesc}>
+            PIN и биометрия при запуске приложения и возврате из фона. Можно
+            настроить сейчас или позже в «Настройках».
+          </Text>
+        </View>
+        <Button
+          title="Настроить защиту"
+          variant="secondary"
+          small
+          onPress={() => router.push("/security")}
+          testID="onboarding-security"
+        />
+      </Panel>
     </Screen>
     );
   }
@@ -822,5 +839,12 @@ const styles = StyleSheet.create({
   form: {
     gap: spacing.md,
     marginBottom: spacing.md,
+  },
+  securityPanel: {
+    gap: spacing.sm,
+    marginTop: spacing.md,
+  },
+  securityText: {
+    gap: 2,
   },
 });

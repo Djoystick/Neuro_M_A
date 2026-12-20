@@ -294,6 +294,60 @@ test("recover: меняет пароль, отзывает старые устр
   assert.equal(currentDevices.json.devices.every((d: { id: string }) => d.id !== reg.json.device.id), true);
 });
 
+test("recovery codes: статус и перевыпуск по паролю", async () => {
+  const reg = await api("/api/app/auth/register", {
+    method: "POST",
+    body: { login: "rotate_user", password: "oldpassword1", device_name: "Телефон", platform: "android" },
+  });
+  assert.equal(reg.status, 201);
+  const token = reg.json.token;
+  const oldCodes = reg.json.recovery_codes as string[];
+
+  const unauth = await api("/api/app/auth/recovery-codes");
+  assert.equal(unauth.status, 401);
+  const statusBefore = await api("/api/app/auth/recovery-codes", { token });
+  assert.equal(statusBefore.status, 200);
+  assert.equal(statusBefore.json.remaining, 8);
+
+  const wrong = await api("/api/app/auth/recovery-codes/rotate", {
+    method: "POST",
+    token,
+    body: { password: "wrongpassword" },
+  });
+  assert.equal(wrong.status, 403);
+  assert.equal(wrong.json.error, "invalid_current_password");
+  const statusAfterWrong = await api("/api/app/auth/recovery-codes", { token });
+  assert.equal(statusAfterWrong.json.remaining, 8);
+
+  const rotated = await api("/api/app/auth/recovery-codes/rotate", {
+    method: "POST",
+    token,
+    body: { password: "oldpassword1" },
+  });
+  assert.equal(rotated.status, 200);
+  assert.equal(rotated.json.recovery_codes.length, 8);
+  assert.equal(rotated.json.remaining, 8);
+  assert.equal(rotated.json.recovery_codes.every((code: string) => /^[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}$/.test(code)), true);
+
+  const stillAuthed = await api("/api/app/me", { token });
+  assert.equal(stillAuthed.status, 200);
+
+  const oldCode = await api("/api/app/auth/recover", {
+    method: "POST",
+    body: { login: "rotate_user", recovery_code: oldCodes[0], new_password: "newpassword2" },
+  });
+  assert.equal(oldCode.status, 401);
+  assert.equal(oldCode.json.error, "invalid_recovery_code");
+
+  const newCode = await api("/api/app/auth/recover", {
+    method: "POST",
+    body: { login: "rotate_user", recovery_code: rotated.json.recovery_codes[0], new_password: "newpassword2" },
+  });
+  assert.equal(newCode.status, 200);
+  assert.equal(newCode.json.recovery_codes.length, 8);
+  assert.equal(newCode.json.device.current, true);
+});
+
 test("ошибки тела, метода и неизвестных путей", async () => {
   const malformed = await api("/api/app/auth/login", { method: "POST", rawBody: "{not-json" });
   assert.equal(malformed.status, 400);

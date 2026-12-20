@@ -58,7 +58,7 @@ export type AppUser = {
 };
 
 export type AppDevice = {
-  id: number;
+  id: string;
   name: string;
   platform: string;
   created_at: string | number;
@@ -88,6 +88,15 @@ export type MeResponse = {
 
 export type DevicesResponse = {
   devices: AppDevice[];
+};
+
+export type RecoveryCodesStatusResponse = {
+  remaining: number;
+};
+
+export type RotateRecoveryCodesResponse = {
+  recovery_codes: string[];
+  remaining: number;
 };
 
 export type AppEntitlement = {
@@ -350,6 +359,23 @@ export const appApi = {
     return request<MeResponse>("/api/app/me", { token });
   },
 
+  recoveryCodesStatus(token: string): Promise<RecoveryCodesStatusResponse> {
+    return request<RecoveryCodesStatusResponse>(
+      "/api/app/auth/recovery-codes",
+      { token },
+    );
+  },
+
+  rotateRecoveryCodes(
+    token: string,
+    password: string,
+  ): Promise<RotateRecoveryCodesResponse> {
+    return request<RotateRecoveryCodesResponse>(
+      "/api/app/auth/recovery-codes/rotate",
+      { method: "POST", token, body: { password } },
+    );
+  },
+
   devices(token: string): Promise<DevicesResponse> {
     return request<DevicesResponse>("/api/app/devices", { token });
   },
@@ -408,11 +434,14 @@ export const appApi = {
     });
   },
 
-  revokeDevice(token: string, deviceId: number): Promise<{ ok: boolean }> {
-    return request<{ ok: boolean }>(`/api/app/devices/${deviceId}`, {
-      method: "DELETE",
-      token,
-    });
+  revokeDevice(token: string, deviceId: string): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>(
+      `/api/app/devices/${encodeURIComponent(deviceId)}`,
+      {
+        method: "DELETE",
+        token,
+      },
+    );
   },
 
   studio(token: string): Promise<StudioResponse> {
@@ -498,6 +527,8 @@ export function errorMessage(error: unknown): string {
         return "Этот логин уже занят";
       case "invalid_credentials":
         return "Неверный логин или пароль";
+      case "invalid_current_password":
+        return "Неверный пароль";
       case "account_blocked":
         return "Аккаунт заблокирован";
       case "registration_closed":

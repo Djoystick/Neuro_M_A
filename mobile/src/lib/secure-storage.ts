@@ -53,4 +53,5 @@ export const SECURE_KEYS = {
   authToken: "marketologai.auth.token",
   authUser: "marketologai.auth.user",
   authDevice: "marketologai.auth.device",
+  lockConfig: "marketologai.lock.config",
 } as const;

@@ -34,6 +34,7 @@ import {
 import {
   billingMode,
   clearRateLimit,
+  countUnusedRecoveryCodes,
   findSessionByToken,
   hitRateLimit,
   isValidPassword,
@@ -47,6 +48,7 @@ import {
   registerAppUser,
   registrationOpen,
   revokeAppDevice,
+  rotateRecoveryCodes,
   touchDevice,
   type AppDeviceRow,
   type AppUserRow,
@@ -63,6 +65,7 @@ const PREFILL_RATE_MAX = 10;
 const COMPETITORS_RATE_MAX = 20;
 const JOB_CREATE_RATE_MAX = 60;
 const LICENSE_ACTIVATE_RATE_MAX = 10;
+const RECOVERY_ROTATE_RATE_MAX = 10;
 
 class HttpError extends Error {
   status: number;
@@ -300,6 +303,37 @@ export async function handleAppApi(req: IncomingMessage, res: ServerResponse, ur
         user: result.user,
         device: result.device,
         recovery_codes: result.recovery_codes,
+      });
+      return true;
+    }
+
+    if (path === "/api/app/auth/recovery-codes") {
+      if (req.method !== "GET") return methodNotAllowed(res, "GET");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      sendJson(res, 200, { remaining: countUnusedRecoveryCodes(session.user.id) });
+      return true;
+    }
+
+    if (path === "/api/app/auth/recovery-codes/rotate") {
+      if (req.method !== "POST") return methodNotAllowed(res, "POST");
+      const session = authenticate(req, res);
+      if (!session) return true;
+      const limit = hitRateLimit(
+        `recovery-rotate:${session.user.id}`,
+        RECOVERY_ROTATE_RATE_MAX,
+        RATE_WINDOW_MS,
+      );
+      if (!limit.allowed) return rateLimited(res, limit.retryAfterSec);
+      const body = await readJsonBody(req);
+      const result = rotateRecoveryCodes(session.user.id, body.password);
+      if (!result.ok) {
+        sendJson(res, result.status, { error: result.error });
+        return true;
+      }
+      sendJson(res, 200, {
+        recovery_codes: result.recovery_codes,
+        remaining: result.recovery_codes.length,
       });
       return true;
     }
