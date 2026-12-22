@@ -93,7 +93,7 @@ export function buildReportPayload(
   const document = readSavedReport(report?.json)?.document;
   let fullText = run.fullText || null;
   if (document) {
-    const posts = document.publications.map((post) =>
+    const posts = document.publications.map((post: ReportDocument["publications"][number]) =>
       `### №${post.id} · ${post.topic}\n\n${[post.week, post.day, post.platform].filter(Boolean).join(" · ")}\n\n${post.body}`,
     );
     fullText = [run.fullText, "## Тексты для публикации", ...posts].filter(Boolean).join("\n\n");

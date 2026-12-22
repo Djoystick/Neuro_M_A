@@ -137,7 +137,7 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
           <Text style={styles.meta}>Отметки сохраняются на этом устройстве.</Text>
           {reviewError ? <Notice tone="danger">Не удалось сохранить отметку. Попробуйте ещё раз.</Notice> : null}
           <Panel padded={false}>
-            {manualChecks.map((text, index) => {
+            {manualChecks.map((text: string, index: number) => {
               const done = checked.includes(index);
               return (
                 <React.Fragment key={index}>

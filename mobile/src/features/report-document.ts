@@ -1,6 +1,25 @@
-import type { ReportDocument, SmmPublication } from "../../../backend/src/report-document";
+/** Wire-контракт отчёта приложения. Сервер и приложение проверяют одну и ту же форму
+ * независимо: мобильная сборка не должна импортировать серверный исходник. */
+export type SmmPublication = {
+  id: number;
+  week: string;
+  day: string;
+  platform: string;
+  rubric: string;
+  topic: string;
+  format: string;
+  cta: string;
+  body: string;
+  review: string[];
+};
 
-export type { ReportDocument, SmmPublication };
+export type ReportDocument = {
+  version: 1;
+  kind: "smm";
+  title: string;
+  publications: SmmPublication[];
+  manualChecks: string[];
+};
 
 export type SavedReport = {
   document: ReportDocument;
