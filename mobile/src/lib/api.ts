@@ -2,6 +2,7 @@ import type {
   DossierExtractRequest,
   ExtractedDossierFieldRaw,
 } from "@/features/dossier";
+import type { ReportDocument } from "@/features/report-document";
 
 export type ExtractDossierResponse = {
   fields: ExtractedDossierFieldRaw[];
@@ -186,6 +187,7 @@ export type AppJobResult = {
   full_text: string;
   html?: string;
   filename?: string;
+  report_document?: ReportDocument;
   manual_checks: string[];
   failed: boolean;
 };
@@ -216,17 +218,15 @@ export type CreateJobInput = {
 };
 
 export type PushSubscription = {
-  provider: "ntfy";
-  topic: string;
-  subscribe_url: string;
-  app_url: string;
+  provider: "fcm";
+  updated_at: number;
+  token_ready: boolean;
 };
 
 export type PushState = {
   available: boolean;
-  provider: "ntfy";
+  provider: "fcm";
   subscription: PushSubscription | null;
-  base_url: string | null;
 };
 
 export class ApiError extends Error {
@@ -474,22 +474,35 @@ export const appApi = {
     );
   },
 
-  getPush(token: string): Promise<PushState> {
-    return request<PushState>("/api/app/push", { token });
+  async getPush(token: string): Promise<PushState> {
+    const state = await request<PushState | null>("/api/app/push", { token });
+    if (state?.provider !== "fcm") throw new ApiError("unsupported_provider", 0);
+    return state;
   },
 
   registerPush(
     token: string,
-    topic?: string,
+    deviceToken: string,
   ): Promise<{ subscription: PushSubscription; available: boolean }> {
     return request<{ subscription: PushSubscription; available: boolean }>(
       "/api/app/push/register",
       {
         method: "POST",
         token,
-        body: { provider: "ntfy", ...(topic ? { topic } : {}) },
+        body: { provider: "fcm", token: deviceToken },
       },
     );
+  },
+
+  refreshPush(
+    token: string,
+    deviceToken: string,
+  ): Promise<PushState> {
+    return request<PushState>("/api/app/push/refresh", {
+      method: "POST",
+      token,
+      body: { provider: "fcm", token: deviceToken },
+    });
   },
 
   unregisterPush(token: string): Promise<{ ok: boolean }> {
@@ -562,9 +575,11 @@ export function errorMessage(error: unknown): string {
       case "input_too_long":
         return "Слишком длинная задача — сократите текст";
       case "unsupported_provider":
-        return "Этот способ уведомлений не поддерживается";
-      case "invalid_topic":
-        return "Некорректная тема уведомлений";
+        return "Сервер пока не поддерживает системные уведомления Android. Результат задания доступен в «Прогонах».";
+      case "invalid_push_token":
+        return "Не удалось зарегистрировать уведомления. Попробуйте подключить их ещё раз.";
+      case "invalid_device":
+        return "Системные уведомления можно подключить только на активном Android-устройстве.";
       case "empty_document":
         return "В выбранных блоках нет текста для досье";
       case "extraction_failed":

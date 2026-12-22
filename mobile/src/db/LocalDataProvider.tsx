@@ -81,6 +81,7 @@ type LocalDataContextValue = LocalDataState & {
     runId: string,
     input: { title: string; kind: string; html: string; json: string },
   ) => Promise<LocalReport>;
+  updateReportJson: (id: string, json: string) => Promise<void>;
   getReports: () => Promise<LocalReport[]>;
   getReportByRun: (runId: string) => Promise<LocalReport | null>;
   exportBackupData: () => Promise<LocalBackupData>;
@@ -384,6 +385,11 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
     [reloadChecklist, requireStore],
   );
 
+  const updateReportJson = useCallback(
+    (id: string, json: string) => requireStore().updateReportJson(id, json),
+    [requireStore],
+  );
+
   const getReports = useCallback(
     async () => requireStore().getReports(),
     [requireStore],
@@ -447,6 +453,7 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       getRun,
       updateRun,
       saveRunReport,
+      updateReportJson,
       getReports,
       getReportByRun,
       exportBackupData,
@@ -477,6 +484,7 @@ export function LocalDataProvider({ children }: { children: React.ReactNode }) {
       getRun,
       updateRun,
       saveRunReport,
+      updateReportJson,
       getReports,
       getReportByRun,
       exportBackupData,

@@ -692,6 +692,10 @@ async function createNativeStore(): Promise<LocalStore> {
       return mapReport(row);
     },
 
+    async updateReportJson(id: string, json: string): Promise<void> {
+      await db.update(reports).set({ json }).where(eq(reports.id, id));
+    },
+
     async getReports(): Promise<LocalReport[]> {
       const rows = await db.select().from(reports).orderBy(desc(reports.createdAt));
       return rows.map(mapReport);

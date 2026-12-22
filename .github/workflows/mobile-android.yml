@@ -26,6 +26,35 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Configure Firebase Android app
+        env:
+          ANDROID_GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.ANDROID_GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$ANDROID_GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Set ANDROID_GOOGLE_SERVICES_JSON_BASE64 to the base64-encoded Android google-services.json"
+            exit 1
+          fi
+          package=$(jq -er '.expo.android.package' app.json)
+          config=$(mktemp "$RUNNER_TEMP/firebase-android.XXXXXX")
+          trap 'rm -f "$config"' EXIT
+          if ! printf '%s' "$ANDROID_GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > "$config" 2>/dev/null ||
+             ! jq -es --arg package "$package" '
+               def nonempty: type == "string" and length > 0;
+               length == 1 and (.[0] |
+                 (has("private_key") | not)
+                 and (.project_info.project_number | nonempty)
+                 and (.project_info.project_id | nonempty)
+                 and any(.client[]?;
+                   .client_info.android_client_info.package_name == $package
+                   and (.client_info.mobilesdk_app_id | nonempty)
+                   and any(.api_key[]?; .current_key | nonempty)))
+             ' "$config" >/dev/null 2>&1; then
+            echo "::error::Expected Android google-services.json for $package; never use a service account key here"
+            exit 1
+          fi
+          mv "$config" google-services.json
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
@@ -146,19 +175,3 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      - name: Send APK to Telegram
-        env:
-          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
-          TG_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
-        run: |
-          APK=android/app/build/outputs/apk/release/marketologai-android-arm64.apk
-          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
-            echo "Telegram delivery secrets are missing" >&2
-            exit 1
-          fi
-          VERSION=$(node -p "require('./app.json').expo.version")
-          SHORT="${GITHUB_SHA:0:7}"
-          SHA=$(sha256sum "$APK" | cut -d' ' -f1 | cut -c1-16)
-          CAPTION=$(printf 'Маркетолог.AI · обновление %s\nСборка %s · APK arm64 · %s' "$VERSION" "$SHORT" "$SHA")
-          curl -sS --fail -F chat_id="$TG_CHAT_ID" -F document=@"$APK" -F caption="$CAPTION" "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument" -o /tmp/tg.json
-          jq -e '.ok == true' /tmp/tg.json >/dev/null

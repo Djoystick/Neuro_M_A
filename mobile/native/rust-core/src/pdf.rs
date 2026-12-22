@@ -413,6 +413,7 @@ mod tests {
             ),
             manual_checks: vec!["Проверить адрес".to_string()],
             html: None,
+            document: None,
         };
         let bytes = render_pdf(&payload).unwrap();
         assert!(bytes.starts_with(b"%PDF-1.4"));

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 
@@ -6,10 +6,15 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { LockProvider } from "@/auth/LockProvider";
 import { RunWatcher } from "@/components/RunWatcher";
 import { LocalDataProvider } from "@/db/LocalDataProvider";
+import { configureNotifications } from "@/lib/notifications";
 import { AppLockGate } from "@/security/AppLockGate";
 import { colors } from "@/theme";
 
 export default function RootLayout() {
+  useEffect(() => {
+    void configureNotifications().catch(() => undefined);
+  }, []);
+
   return (
     <AuthProvider>
       <LockProvider>

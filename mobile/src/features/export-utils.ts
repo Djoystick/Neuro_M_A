@@ -1,4 +1,5 @@
 import type { LocalReport, LocalRun } from "@/db/types";
+import { readSavedReport, type ReportDocument } from "./report-document";
 import { runKindTitle } from "./runs";
 
 export type ReportExportFormat = "html" | "pdf" | "docx" | "xlsx" | "json";
@@ -12,6 +13,7 @@ export type ReportExportPayload = {
   fullText: string | null;
   manualChecks: string[];
   html: string | null;
+  document?: ReportDocument;
 };
 
 export class ReportExportError extends Error {
@@ -88,15 +90,24 @@ export function buildReportPayload(
   report: LocalReport | null,
   clientName: string | null,
 ): ReportExportPayload {
+  const document = readSavedReport(report?.json)?.document;
+  let fullText = run.fullText || null;
+  if (document) {
+    const posts = document.publications.map((post) =>
+      `### №${post.id} · ${post.topic}\n\n${[post.week, post.day, post.platform].filter(Boolean).join(" · ")}\n\n${post.body}`,
+    );
+    fullText = [run.fullText, "## Тексты для публикации", ...posts].filter(Boolean).join("\n\n");
+  }
   return {
-    title: report?.title?.trim() || runKindTitle(run.kind),
+    title: document?.title || report?.title?.trim() || runKindTitle(run.kind),
     client: clientName?.trim() || null,
     kind: runKindTitle(run.kind),
     createdAt: reportDateLabel(run.finishedAt ?? run.createdAt),
     text: run.resultText || "",
-    fullText: run.fullText || null,
-    manualChecks: run.manualChecks,
+    fullText,
+    manualChecks: document?.manualChecks ?? run.manualChecks,
     html: report?.html || null,
+    ...(document ? { document } : {}),
   };
 }
 

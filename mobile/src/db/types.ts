@@ -183,6 +183,7 @@ export interface LocalStore {
     runId: string,
     input: { title: string; kind: string; html: string; json: string },
   ): Promise<LocalReport>;
+  updateReportJson(id: string, json: string): Promise<void>;
   getReports(): Promise<LocalReport[]>;
   getReportByRun(runId: string): Promise<LocalReport | null>;
   exportBackupData(): Promise<LocalBackupData>;

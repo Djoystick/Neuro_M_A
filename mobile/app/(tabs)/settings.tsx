@@ -1,8 +1,10 @@
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
+  AppState,
   Linking,
+  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -10,7 +12,7 @@ import {
 } from "react-native";
 import Constants from "expo-constants";
 import { Feather } from "@expo/vector-icons";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { useAppLock } from "@/auth/LockProvider";
@@ -38,6 +40,10 @@ import {
 } from "@/lib/api";
 import { formatDate, platformLabel } from "@/lib/format";
 import { coreVersion } from "@/lib/rust-core";
+import {
+  getDevicePushToken,
+  getNotificationPermission,
+} from "@/lib/notifications";
 import { colors, fonts, spacing } from "@/theme";
 import {
   validateProfileName,
@@ -109,8 +115,10 @@ export default function SettingsScreen() {
   const [serverInfo, setServerInfo] = useState<MeResponse | null>(null);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [pushState, setPushState] = useState<PushState | null>(null);
+  const [pushPermission, setPushPermission] = useState<boolean | null>(null);
   const [pushLoading, setPushLoading] = useState(true);
   const [pushBusy, setPushBusy] = useState(false);
+  const pushMutation = useRef(false);
   const [pushError, setPushError] = useState<string | null>(null);
   const [pushNotice, setPushNotice] = useState<string | null>(null);
 
@@ -148,39 +156,68 @@ export default function SettingsScreen() {
     void loadServerInfo();
   }, [loadServerInfo]);
 
-  const loadPush = useCallback(async () => {
-    if (!token) return;
-    setPushLoading(true);
-    setPushError(null);
-    try {
-      setPushState(await appApi.getPush(token));
-    } catch (error) {
-      if (isUnauthorizedError(error)) {
-        await handleUnauthorized();
-        return;
+  useFocusEffect(useCallback(() => {
+    if (Platform.OS !== "android" || !token) return;
+    let cancelled = false;
+    let request = 0;
+    const loadPush = async () => {
+      if (pushMutation.current) return;
+      const id = ++request;
+      setPushLoading(true);
+      setPushError(null);
+      try {
+        const [state, permission] = await Promise.all([
+          appApi.getPush(token),
+          getNotificationPermission(),
+        ]);
+        if (cancelled || id !== request) return;
+        setPushState(state);
+        setPushPermission(permission);
+      } catch (error) {
+        if (cancelled || id !== request) return;
+        if (isUnauthorizedError(error)) {
+          await handleUnauthorized();
+          return;
+        }
+        setPushState(null);
+        setPushNotice(null);
+        setPushError(errorMessage(error));
+      } finally {
+        if (!cancelled && id === request) setPushLoading(false);
       }
-      setPushError(errorMessage(error));
-    } finally {
-      setPushLoading(false);
-    }
-  }, [handleUnauthorized, token]);
-
-  useEffect(() => {
+    };
     void loadPush();
-  }, [loadPush]);
+    const subscription = AppState.addEventListener("change", (state) => {
+      if (state === "active") void loadPush();
+    });
+    return () => {
+      cancelled = true;
+      subscription.remove();
+    };
+  }, [handleUnauthorized, token]));
 
-  const togglePush = async () => {
-    if (!token || pushBusy || !pushState) return;
+  const updatePush = async (enable: boolean) => {
+    if (!token || pushLoading || pushMutation.current || !pushState) return;
+    pushMutation.current = true;
     setPushBusy(true);
     setPushError(null);
     setPushNotice(null);
     try {
-      if (pushState.subscription) {
+      if (!enable) {
         await appApi.unregisterPush(token);
         setPushState({ ...pushState, subscription: null });
         setPushNotice("Уведомления отключены для этого устройства");
       } else {
-        const result = await appApi.registerPush(token);
+        const deviceToken = await getDevicePushToken();
+        const permission = await getNotificationPermission();
+        setPushPermission(permission);
+        if (!deviceToken) {
+          setPushError(permission
+            ? "Не удалось подключить уведомления. Проверьте сеть и наличие сервисов Google Play."
+            : "Разрешите уведомления и включите канал «Статус заданий» в настройках Android.");
+          return;
+        }
+        const result = await appApi.registerPush(token, deviceToken);
         setPushState({
           ...pushState,
           available: result.available,
@@ -188,8 +225,8 @@ export default function SettingsScreen() {
         });
         setPushNotice(
           result.available
-            ? "Уведомления подключены. Откройте ссылку в приложении ntfy, чтобы получать их при закрытом приложении."
-            : "Сервер уведомлений недоступен — уведомления будут только внутри приложения.",
+            ? "Системные уведомления подключены для этого устройства."
+            : "Устройство зарегистрировано; серверная доставка пока не настроена.",
         );
       }
     } catch (error) {
@@ -199,18 +236,8 @@ export default function SettingsScreen() {
       }
       setPushError(errorMessage(error));
     } finally {
+      pushMutation.current = false;
       setPushBusy(false);
-    }
-  };
-
-  const openNtfy = async () => {
-    const link = pushState?.subscription?.app_url;
-    if (!link) return;
-    setPushError(null);
-    try {
-      await Linking.openURL(link);
-    } catch {
-      setPushError("Не удалось открыть ntfy. Установите приложение ntfy и откройте ссылку вручную.");
     }
   };
 
@@ -520,7 +547,9 @@ export default function SettingsScreen() {
       <Panel style={styles.panel}>
         {pushError ? <Notice tone="danger">{pushError}</Notice> : null}
         {pushNotice ? <Notice tone="success">{pushNotice}</Notice> : null}
-        {pushLoading && !pushState ? (
+        {Platform.OS !== "android" ? (
+          <Text style={styles.hint}>Системные уведомления доступны в приложении для Android.</Text>
+        ) : pushLoading && !pushState ? (
           <View style={styles.loadingDevices}>
             <ActivityIndicator color={colors.accent} size="small" />
             <Text style={styles.hint}>Проверяем уведомления…</Text>
@@ -530,47 +559,65 @@ export default function SettingsScreen() {
             <View style={styles.rowBetween}>
               <Text style={styles.body}>Уведомления о готовности</Text>
               <Badge
-                label={pushState?.subscription ? "Включены" : "Выключены"}
-                tone={pushState?.subscription ? "success" : "muted"}
+                label={
+                  pushState?.subscription
+                    ? pushPermission === false
+                      ? "Нет разрешения"
+                      : !pushState.available
+                        ? "Доставка не настроена"
+                        : pushState.subscription.token_ready
+                          ? "Включены"
+                          : "Нужно восстановить"
+                    : pushState ? "Выключены" : "Нет данных"
+                }
+                tone={
+                  pushState?.subscription?.token_ready &&
+                  pushPermission &&
+                  pushState.available
+                    ? "success"
+                    : "muted"
+                }
               />
             </View>
             <Text style={styles.hint}>
-              Работают без Google и FCM через ntfy: в сообщении только номер и
-              статус задания, без данных досье. Для закрытого приложения нужен
-              ntfy на телефоне.
+              Android сообщит о готовности или ошибке задания, даже если
+              приложение закрыто. Нажмите на уведомление, чтобы открыть прогон.
             </Text>
-            {pushState?.subscription ? (
-              <Text style={styles.hint}>
-                Тема: {pushState.subscription.topic}
-              </Text>
-            ) : null}
             {pushState && !pushState.available ? (
               <Notice tone="info">
-                Сервер ntfy не настроен. Пока приложение открыто, прогресс и
-                готовность приходят локально.
+                Серверная доставка ещё не настроена. Пока приложение открыто,
+                прогресс и готовность видны здесь.
               </Notice>
             ) : null}
             <View style={styles.pushActions}>
-              <Button
-                title={
-                  pushState?.subscription
-                    ? "Отключить уведомления"
-                    : "Подключить уведомления"
-                }
-                variant={pushState?.subscription ? "secondary" : "primary"}
-                small
-                onPress={() => void togglePush()}
-                loading={pushBusy}
-                disabled={pushBusy || !pushState}
-                testID="settings-push-toggle"
-              />
+              {pushState && !pushState.subscription?.token_ready ? (
+                <Button
+                  title={pushState.subscription ? "Восстановить подключение" : "Подключить уведомления"}
+                  small
+                  onPress={() => void updatePush(true)}
+                  loading={pushBusy}
+                  disabled={pushLoading || pushBusy}
+                  testID="settings-push-enable"
+                />
+              ) : null}
               {pushState?.subscription ? (
                 <Button
-                  title="Открыть в ntfy"
+                  title="Отключить уведомления"
                   variant="secondary"
                   small
-                  onPress={() => void openNtfy()}
-                  testID="settings-push-open"
+                  onPress={() => void updatePush(false)}
+                  loading={pushBusy}
+                  disabled={pushLoading || pushBusy}
+                  testID="settings-push-disable"
+                />
+              ) : null}
+              {pushPermission === false ? (
+                <Button
+                  title="Настройки Android"
+                  variant="secondary"
+                  small
+                  onPress={() => void Linking.openSettings()}
+                  testID="settings-push-os-settings"
                 />
               ) : null}
             </View>

@@ -28,6 +28,8 @@ pub struct ExportPayload {
     pub manual_checks: Vec<String>,
     #[serde(default)]
     pub html: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub document: Option<serde_json::Value>,
 }
 
 impl ExportPayload {
@@ -863,6 +865,7 @@ mod tests {
             ),
             manual_checks: vec!["Проверить цены".to_string(), "Согласовать тон".to_string()],
             html: None,
+            document: Some(serde_json::json!({"version": 1, "kind": "smm", "publications": [{"body": "Полный текст поста"}]})),
         }
     }
 
@@ -889,6 +892,7 @@ mod tests {
         let json = bytes_of("json");
         let parsed: serde_json::Value = serde_json::from_slice(&json).unwrap();
         assert_eq!(parsed["title"], "Контент-план для кофейни");
+        assert_eq!(parsed["document"]["publications"][0]["body"], "Полный текст поста");
         assert_eq!(response("json")["fileName"], "kontent-plan-dlya-kofeyni.json");
     }
 

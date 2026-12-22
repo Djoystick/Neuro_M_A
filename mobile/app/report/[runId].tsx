@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import { WebView } from "react-native-webview";
 import { useLocalSearchParams, useRouter } from "expo-router";
+import { SmmReport } from "@/components/SmmReport";
 
 import { BackButton } from "@/components/ui/BackButton";
 import { Button } from "@/components/ui/Button";
@@ -18,6 +19,7 @@ import {
 } from "@/components/ui/Surface";
 import { useLocalData } from "@/db/LocalDataProvider";
 import type { LocalReport, LocalRun } from "@/db/types";
+import { readSavedReport } from "@/features/report-document";
 import {
   buildReportPayload,
   exportErrorMessage,
@@ -36,7 +38,7 @@ export default function ReportScreen() {
   const router = useRouter();
   const params = useLocalSearchParams<{ runId?: string | string[] }>();
   const runId = firstParam(params.runId);
-  const { loading, clients, runsVersion, getRun, getReportByRun } = useLocalData();
+  const { loading, clients, runsVersion, getRun, getReportByRun, updateReportJson } = useLocalData();
 
   const [run, setRun] = useState<LocalRun | null>(null);
   const [report, setReport] = useState<LocalReport | null>(null);
@@ -78,6 +80,8 @@ export default function ReportScreen() {
     () => clients.find((item) => item.id === run?.clientId)?.name ?? null,
     [clients, run?.clientId],
   );
+
+  const saved = useMemo(() => readSavedReport(report?.json), [report?.json]);
 
   const share = async (
     format: ReportExportFormat,
@@ -137,9 +141,73 @@ export default function ReportScreen() {
     );
   }
 
-  const title = report?.title?.trim() || runKindTitle(run.kind);
+  const title = saved?.document.title || report?.title?.trim() || runKindTitle(run.kind);
   const html = report?.html?.trim() || "";
-  const resultText = displayRunText(run);
+  const exportPanel = (
+    <View>
+      {exportError ? (
+        <Notice tone="danger" style={styles.notice}>
+          {exportError}
+        </Notice>
+      ) : null}
+      {exportNotice ? (
+        <Notice tone="success" style={styles.notice}>
+          {exportNotice}
+        </Notice>
+      ) : null}
+
+      <Panel padded={false} style={styles.exportPanel}>
+        {REPORT_EXPORT_FORMATS.map((item, index) => (
+          <View key={item.format}>
+            {index > 0 ? <Divider /> : null}
+            <View style={styles.formatRow}>
+              <View style={styles.formatInfo}>
+                <Text style={styles.formatLabel}>{item.label}</Text>
+                <Text style={styles.formatHint}>{item.hint}</Text>
+              </View>
+              <Button
+                title={busyFormat === item.format ? "Готовим…" : "Поделиться"}
+                variant="secondary"
+                small
+                onPress={() => void share(item.format, item.label)}
+                loading={busyFormat === item.format}
+                disabled={busyFormat !== null}
+                testID={`export-${item.format}`}
+              />
+            </View>
+          </View>
+        ))}
+      </Panel>
+
+      <Notice tone="info" title="Файл уйдёт в меню «Поделиться»">
+        Оттуда его можно отправить в мессенджер или сохранить в «Файлы».
+        HTML, PDF, Word, Excel и JSON собираются локально в Rust-ядре.
+      </Notice>
+    </View>
+  );
+
+  if (report && saved) {
+    return (
+      <Screen testID="smm-report">
+        <BackButton label="Прогон" onPress={() => router.back()} />
+        <View style={styles.header}>
+          <Kicker>Студия / SMM-контент</Kicker>
+          <Heading>{title}</Heading>
+          <Lead>{runTimestamp(run.finishedAt ?? run.createdAt)} · доступно офлайн</Lead>
+        </View>
+        <SmmReport
+          key={report.id}
+          report={saved}
+          saveChecks={async (checked) => {
+            const json = JSON.stringify({ document: saved.document, checked });
+            await updateReportJson(report.id, json);
+            setReport((current) => current?.id === report.id ? { ...current, json } : current);
+          }}
+          exportPanel={exportPanel}
+        />
+      </Screen>
+    );
+  }
 
   return (
     <Screen>
@@ -194,7 +262,7 @@ export default function ReportScreen() {
           </Notice>
           <Panel style={styles.textPanel}>
             <Text style={styles.resultText} selectable>
-              {resultText || "Текст результата пуст"}
+              {displayRunText(run) || "Текст результата пуст"}
             </Text>
           </Panel>
         </>
@@ -203,45 +271,7 @@ export default function ReportScreen() {
       <View style={styles.sectionHead}>
         <Kicker>Экспорт</Kicker>
       </View>
-
-      {exportError ? (
-        <Notice tone="danger" style={styles.notice}>
-          {exportError}
-        </Notice>
-      ) : null}
-      {exportNotice ? (
-        <Notice tone="success" style={styles.notice}>
-          {exportNotice}
-        </Notice>
-      ) : null}
-
-      <Panel padded={false} style={styles.exportPanel}>
-        {REPORT_EXPORT_FORMATS.map((item, index) => (
-          <View key={item.format}>
-            {index > 0 ? <Divider /> : null}
-            <View style={styles.formatRow}>
-              <View style={styles.formatInfo}>
-                <Text style={styles.formatLabel}>{item.label}</Text>
-                <Text style={styles.formatHint}>{item.hint}</Text>
-              </View>
-              <Button
-                title={busyFormat === item.format ? "Готовим…" : "Поделиться"}
-                variant="secondary"
-                small
-                onPress={() => void share(item.format, item.label)}
-                loading={busyFormat === item.format}
-                disabled={busyFormat !== null}
-                testID={`export-${item.format}`}
-              />
-            </View>
-          </View>
-        ))}
-      </Panel>
-
-      <Notice tone="info" title="Файл уйдёт в меню «Поделиться»">
-        Оттуда его можно отправить в мессенджер или сохранить в «Файлы».
-        HTML, PDF, Word, Excel и JSON собираются локально в Rust-ядре.
-      </Notice>
+      {exportPanel}
     </Screen>
   );
 }

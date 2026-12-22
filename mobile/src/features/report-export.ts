@@ -63,7 +63,10 @@ export async function generateReportFile(
   payload: ReportExportPayload,
 ): Promise<{ uri: string; fileName: string; mimeType: string; bytes: number }> {
   requireNativePlatform();
-  const raw = await exportReportJson(format, JSON.stringify(payload));
+  const raw = await exportReportJson(
+    format,
+    JSON.stringify(format === "json" || !payload.document ? payload : { ...payload, document: undefined }),
+  );
   const response = parseJson<RustExportResponse>(
     raw,
     "Ядро вернуло некорректный ответ экспорта",

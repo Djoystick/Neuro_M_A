@@ -27,6 +27,7 @@ import {
 import { useLocalData } from "@/db/LocalDataProvider";
 import type { LocalRun, LocalRunStep, LocalReport } from "@/db/types";
 import { completeOnboardingStep } from "@/features/onboarding";
+import { readSavedReport } from "@/features/report-document";
 import {
   displayRunText,
   runKindTitle,
@@ -104,6 +105,11 @@ export default function RunDetailScreen() {
   const client = useMemo(
     () => clients.find((item) => item.id === run?.clientId) ?? null,
     [clients, run?.clientId],
+  );
+
+  const hasSmmReport = useMemo(
+    () => Boolean(readSavedReport(report?.json)),
+    [report?.json],
   );
 
   const onboardingActive = Boolean(
@@ -206,7 +212,7 @@ export default function RunDetailScreen() {
 
   const title = runKindTitle(run.kind);
   const active = run.status === "queued" || run.status === "running";
-  const resultText = displayRunText(run);
+  const resultText = hasSmmReport ? "" : displayRunText(run);
   const percent = Math.max(0, Math.min(100, run.progressPercent));
   const statusLabel = runStatusLabel(run.status);
 
@@ -303,8 +309,8 @@ export default function RunDetailScreen() {
       {active ? (
         <Notice tone="info" style={styles.notice}>
           Задание выполняется на сервере. Прогресс обновляется автоматически;
-          можно свернуть приложение — уведомление придёт через ntfy, если оно
-          подключено в Настройках.
+          можно свернуть приложение — Android пришлёт системное уведомление,
+          если уведомления подключены в Настройках.
         </Notice>
       ) : null}
 
@@ -314,7 +320,15 @@ export default function RunDetailScreen() {
         </Notice>
       ) : null}
 
-      {resultText ? (
+      {hasSmmReport && run.status === "done" ? (
+        <Panel style={styles.resultWrap}>
+          <Button
+            title="Открыть контент-план"
+            onPress={() => router.push(`/report/${run.id}`)}
+            testID="run-open-report"
+          />
+        </Panel>
+      ) : resultText ? (
         <View style={styles.resultWrap}>
           <View style={styles.sectionHead}>
             <Kicker>Результат</Kicker>
@@ -341,7 +355,7 @@ export default function RunDetailScreen() {
         </View>
       ) : null}
 
-      {run.manualChecks.length > 0 ? (
+      {!hasSmmReport && run.manualChecks.length > 0 ? (
         <View style={styles.resultWrap}>
           <Kicker>Что проверить вручную</Kicker>
           <Panel style={styles.checksPanel}>

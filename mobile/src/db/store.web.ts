@@ -539,6 +539,14 @@ async function createWebStore(): Promise<LocalStore> {
       return report;
     },
 
+    async updateReportJson(id: string, json: string): Promise<void> {
+      const state = loadState();
+      saveState({
+        ...state,
+        reports: state.reports.map((report) => report.id === id ? { ...report, json } : report),
+      });
+    },
+
     async getReports(): Promise<LocalReport[]> {
       return [...loadState().reports].sort((a, b) => b.createdAt - a.createdAt);
     },

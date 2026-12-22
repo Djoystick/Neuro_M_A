@@ -1,6 +1,6 @@
 {
   "name": "marketologai-mobile",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "main": "expo-router/entry",
   "dependencies": {
     "@expo/metro-runtime": "~58.0.19",
@@ -8,6 +8,7 @@
     "@op-engineering/op-sqlite": "19.0.8",
     "drizzle-orm": "0.45.4",
     "expo": "~58.1.4",
+    "expo-clipboard": "~58.0.4",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
     "expo-document-picker": "~58.0.5",
@@ -15,6 +16,7 @@
     "expo-linking": "~58.0.17",
     "expo-local-authentication": "~58.0.3",
     "expo-modules-core": "^58.2.3",
+    "expo-notifications": "~58.1.12",
     "expo-router": "~58.1.1",
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.24",
@@ -41,7 +43,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/features/onboarding.test.ts src/features/clients.test.ts src/features/dossier.test.ts src/features/client-prefill.test.ts src/features/backup.test.ts src/features/export-utils.test.ts src/features/lock.test.ts src/utils/validation.test.ts src/db/migrator.test.ts src/db/drizzle-client.test.ts",
+    "test": "node --import tsx --test src/features/onboarding.test.ts src/features/clients.test.ts src/features/dossier.test.ts src/features/client-prefill.test.ts src/features/backup.test.ts src/features/export-utils.test.ts src/features/lock.test.ts src/features/notifications.test.ts src/utils/validation.test.ts src/db/migrator.test.ts src/db/drizzle-client.test.ts",
     "db:generate": "drizzle-kit generate && node scripts/build-migrations.mjs"
   },
   "op-sqlite": {

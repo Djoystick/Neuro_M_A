@@ -3,7 +3,7 @@
     "name": "Маркетолог.AI",
     "slug": "marketologai",
     "scheme": "marketologai",
-    "version": "0.2.0",
+    "version": "0.2.1",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
@@ -14,7 +14,7 @@
     },
     "android": {
       "package": "com.marketologai.app",
-      "versionCode": 10,
+      "versionCode": 11,
       "adaptiveIcon": {
         "backgroundColor": "#06090a",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -31,6 +31,12 @@
       "expo-router",
       "expo-secure-store",
       "expo-sharing",
+      [
+        "expo-notifications",
+        {
+          "defaultChannel": "job-status"
+        }
+      ],
       [
         "expo-local-authentication",
         {
