@@ -133,6 +133,10 @@ tbody tr:hover td{background:rgba(217,230,227,.03)}
 .copy-btn{align-self:flex-start;border:1px solid var(--line-strong);background:transparent;color:var(--muted);padding:6px 12px;font:600 10.5px/1 var(--mono);letter-spacing:.1em;text-transform:uppercase;cursor:pointer}
 .copy-btn:hover{border-color:var(--accent);color:var(--accent)}
 .copy-btn.copied{border-color:var(--data);color:var(--data)}
+.verbatim,.report-checks li,.lead{white-space:pre-wrap;overflow-wrap:anywhere}
+.smm-posts{display:grid;gap:14px;overflow-wrap:anywhere}
+.smm-posts article,.sect{scroll-margin-top:116px}
+.smm-posts .copy-btn{margin:4px 0}
 footer{margin:40px 0 0;padding-top:18px;border-top:1px solid var(--line);font:500 10.5px/1.6 var(--mono);color:var(--muted);letter-spacing:.04em}
 .kw-summary span{background:var(--panel-2)!important;color:var(--ink-dim)!important;border:1px solid var(--line)}
 .kw-summary .kw-risk{background:rgba(255,194,75,.12)!important;color:var(--warn)!important;border-color:rgba(255,194,75,.35)}
@@ -150,7 +154,8 @@ footer{margin:40px 0 0;padding-top:18px;border-top:1px solid var(--line);font:50
  .plate__rows>div{border-right:0;border-bottom:1px solid var(--line)}
  .plate__rows>div:last-child{border-bottom:0}
  table{display:block;overflow-x:auto}
- .toc{top:53px}
+ .toc{top:53px;flex-wrap:wrap;overflow-x:visible;gap:4px;padding:8px 0}
+ .toc a{padding:6px 8px;font-size:10px;letter-spacing:.05em}
 }
 
 /* Простой вид: та же разметка, светлая «редакционная» кожа. Переключается кнопкой в шапке. */
@@ -224,9 +229,13 @@ footer{margin:40px 0 0;padding-top:18px;border-top:1px solid var(--line);font:50
 [data-view="simple"] .check-item input{border-radius:3px;border-color:#c9bfab}
 [data-view="simple"] .check-item input:checked{background:#b45309;border-color:#b45309}
 [data-view="simple"] .check-progress{border-radius:999px;font-family:-apple-system,sans-serif;text-transform:none;letter-spacing:0;font-size:12px;color:#6f675e}
-[data-view="simple"] footer{font-family:-apple-system,sans-serif;letter-spacing:0;color:#6f675e;border-top-color:#ddd5c7}
+ [data-view="simple"] footer{font-family:-apple-system,sans-serif;letter-spacing:0;color:#6f675e;border-top-color:#ddd5c7}
+@media(max-width:760px){
+ [data-view="simple"] .toc{gap:4px;padding:8px 0}
+ [data-view="simple"] .toc a{font-size:12px;padding:5px 9px}
+}
 
-@media(prefers-reduced-motion:reduce){
+ @media(prefers-reduced-motion:reduce){
  .reveal{opacity:1;transform:none;transition:none}
  .bar-fill,.chart-col{animation:none;transform:none}
 }
@@ -243,6 +252,8 @@ footer{margin:40px 0 0;padding-top:18px;border-top:1px solid var(--line);font:50
  .reveal{opacity:1!important;transform:none!important}
  a{color:inherit;border-bottom:0}
  .post-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .smm-posts{display:block}.smm-posts article{display:block;margin-bottom:12px}
+ .post-body{color:#222;background:#fff}
  pre{background:#f6f6f6;color:#222;border-color:#ddd}
  .plate{break-inside:avoid}
 }
@@ -263,7 +274,7 @@ export function reportGlance(items: { value: number; label: string }[]): string 
   if (!shown.length) return "";
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
   return `<div class="plate"><div class="plate__bar"><span>Сводка отчёта</span><span>факты из данных</span></div><dl class="plate__rows">${shown
-    .map((i) => `<div><dt>${esc(i.label)}</dt><dd><span class="glance-num" data-count="${Math.round(i.value)}">0</span><span class="glance-label">ед.</span></dd></div>`)
+    .map((i) => `<div><dt>${esc(i.label)}</dt><dd><span class="glance-num" data-count="${Math.round(i.value)}">${Math.round(i.value)}</span><span class="glance-label">ед.</span></dd></div>`)
     .join("")}</dl></div>`;
 }
 
@@ -271,7 +282,7 @@ export function reportGlance(items: { value: number; label: string }[]): string 
 export function reportBars(stats: { label: string; value: number }[]): string {
   const total = stats.reduce((s, x) => s + Math.max(0, x.value), 0);
   if (!stats.length || total <= 0) return "";
-  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const rows = stats
     .map((s, i) => {
       const share = Math.round((Math.max(0, s.value) / total) * 100);
@@ -309,7 +320,7 @@ export const REPORT_JS = `
   var savedTheme=null;try{savedTheme=localStorage.getItem('report-theme');}catch(e){}
   if(savedTheme==='mono')d.documentElement.dataset.theme='mono';
   if(themeBtn){
-    function label(){themeBtn.textContent=d.documentElement.dataset.theme==='mono'?'Original':'Mono';}
+    function label(){themeBtn.textContent=d.documentElement.dataset.theme==='mono'?'Цвет':'Моно';}
     label();
     themeBtn.addEventListener('click',function(){
       var mono=d.documentElement.dataset.theme!=='mono';
@@ -319,11 +330,6 @@ export const REPORT_JS = `
     });
   }
   var reduce=window.matchMedia&&window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if(!reduce)d.querySelectorAll('[data-count]').forEach(function(el){
-    var target=parseFloat(el.getAttribute('data-count'))||0,t0=null;
-    function step(t){if(t0===null)t0=t;var p=Math.min(1,(t-t0)/650);el.textContent=String(Math.round(target*(1-Math.pow(1-p,3))));if(p<1)requestAnimationFrame(step);}
-    requestAnimationFrame(step);
-  });else d.querySelectorAll('[data-count]').forEach(function(el){el.textContent=el.getAttribute('data-count');});
   if(!reduce&&'IntersectionObserver' in window){
     var io=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target);}});},{rootMargin:'0px 0px -8% 0px'});
     d.querySelectorAll('.card').forEach(function(el){el.classList.add('reveal');io.observe(el);});
@@ -339,12 +345,13 @@ export const REPORT_JS = `
     var made=[];
     card.querySelectorAll('h2,h3,h4').forEach(function(h){
       if(!/чек|подтвердить|проверить/i.test(h.textContent))return;
-      var el=h.nextElementSibling;
+      var el=h.nextElementSibling || (h.tagName==='H2' && card.querySelector('.report-checks'));
       while(el&&!/^H[234]$/.test(el.tagName)){
         if(el.tagName==='UL')el.querySelectorAll('li').forEach(function(li,i){
           li.classList.add('check-item');
           var cb=d.createElement('input');cb.type='checkbox';
-          var id=h.textContent+'-'+(made.length)+'-'+i;
+          var id=h.textContent+'-'+(made.length)+'-'+li.textContent;
+          cb.setAttribute('aria-label',li.textContent);
           cb.checked=!!saved[id];if(cb.checked)li.classList.add('done');
           cb.addEventListener('change',function(){saved[id]=cb.checked;try{localStorage.setItem(key,JSON.stringify(saved));}catch(e){}li.classList.toggle('done',cb.checked);update();});
           li.prepend(cb);made.push(id);
@@ -361,9 +368,9 @@ export const REPORT_JS = `
   d.querySelectorAll('.copy-btn').forEach(function(btn){
     btn.addEventListener('click',function(){
       var el=d.getElementById(btn.getAttribute('data-copy'));if(!el)return;
-      var text=el.value;
+      var text=typeof el.value==='string'?el.value:el.textContent;
       function ok(){var old=btn.textContent;btn.textContent='Скопировано';btn.classList.add('copied');setTimeout(function(){btn.textContent=old;btn.classList.remove('copied');},1600);}
-      function fallback(){var ta=d.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';d.body.appendChild(ta);ta.focus();ta.select();try{d.execCommand('copy');}catch(e){}ta.remove();ok();}
+      function fallback(){var ta=d.createElement('textarea');ta.value=text;ta.style.position='fixed';ta.style.opacity='0';d.body.appendChild(ta);ta.focus();ta.select();var copied=false;try{copied=d.execCommand('copy');}catch(e){}ta.remove();btn.focus();if(copied)ok();else btn.textContent='Не удалось скопировать';}
       if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(text).then(ok).catch(fallback);else fallback();
     });
   });

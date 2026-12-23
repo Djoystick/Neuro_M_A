@@ -19,6 +19,7 @@ import {
   staffPreset,
   type StaffPreset,
 } from "./staff.ts";
+import type { ReportDocument } from "./report-document.ts";
 import type { CommandResult } from "./router.ts";
 import type { ThreadContext } from "./context.ts";
 
@@ -67,6 +68,7 @@ export interface AppJobResult {
   full_text: string;
   html?: string;
   filename?: string;
+  report_document?: ReportDocument;
   manual_checks: string[];
   failed: boolean;
 }
@@ -96,6 +98,7 @@ export interface AppJobView {
 interface InternalJob {
   id: string;
   userId: number;
+  deviceId: string;
   runId: string;
   request: AppJobRequest;
   status: AppJobStatus;
@@ -384,8 +387,8 @@ function deriveProgress(job: InternalJob): { steps: AppJobStep[]; percent: numbe
   const total = Math.max(steps.length, 1 + planned.length);
   const done = steps.filter((s) => s.status === "done").length + (planned.length ? 1 : 0);
   let percent = 10 + Math.round((75 * Math.min(done, total)) / total);
-  if (job.status === "done" || job.status === "failed") percent = 100;
   percent = Math.max(5, Math.min(95, percent));
+  if (job.status === "done" || job.status === "failed") percent = 100;
   const running = [...steps].reverse().find((s) => s.status === "running");
   const label =
     job.status === "done"
@@ -422,6 +425,7 @@ function toAppResult(output: CommandResult): AppJobResult {
     full_text: output.fullText ?? output.text,
     ...(attachment?.html ? { html: attachment.html } : {}),
     ...(attachment?.filename ? { filename: attachment.filename } : {}),
+    ...(output.reportDocument ? { report_document: output.reportDocument } : {}),
     manual_checks: output.manualChecks ?? [],
     failed: Boolean(output.failed),
   };
@@ -437,7 +441,7 @@ async function runJob(job: InternalJob): Promise<void> {
     job.error = "Не удалось подготовить рабочий аккаунт";
     job.finishedAt = Date.now();
     console.error(`[app-jobs] account ${job.id}: ${(err as Error).message}`);
-    void notifyJobFinished(job.userId, job.id, "failed");
+    void notifyJobFinished(job.userId, job.deviceId, job.id, "failed");
     return;
   }
   const threadId = nextThreadId();
@@ -483,17 +487,18 @@ async function runJob(job: InternalJob): Promise<void> {
     job.finishedAt = Date.now();
     // События выполнения могли записаться после завершения; TTL входа/выхода остаётся 24 часа.
     cleanupJobRuntime(ctx, clientId, clientId, entitlementId);
-    void notifyJobFinished(job.userId, job.id, job.status === "done" ? "done" : "failed");
+    void notifyJobFinished(job.userId, job.deviceId, job.id, job.status === "done" ? "done" : "failed");
   }
 }
 
-export function createAppJob(userId: number, request: AppJobRequest): AppJobView {
+export function createAppJob(userId: number, deviceId: string, request: AppJobRequest): AppJobView {
   ensureCleanupTimer();
   cleanupExpiredJobs();
   const now = Date.now();
   const job: InternalJob = {
     id: randomUUID(),
     userId,
+    deviceId,
     runId: newRunId(),
     request,
     status: "queued",
@@ -522,12 +527,12 @@ export function listAppJobs(userId: number): AppJobView[] {
     .map(publicJob);
 }
 
-export function retryAppJob(userId: number, jobId: string): AppJobView | null {
+export function retryAppJob(userId: number, deviceId: string, jobId: string): AppJobView | null {
   ensureCleanupTimer();
   cleanupExpiredJobs();
   const old = jobs.get(jobId);
   if (!old || old.userId !== userId) return null;
-  return createAppJob(userId, old.request);
+  return createAppJob(userId, deviceId, old.request);
 }
 
 // Для тестов: не ждать реальный LLM-вызов и не оставлять задания между тестами.

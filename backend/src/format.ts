@@ -5,7 +5,8 @@ import { renderKeywordMapHtml, KEYWORD_MAP_CSS } from "./keyword-map.ts";
 import { balanceTableRows } from "./cleanup.ts";
 // и полноценный HTML-отчёт (карточки, таблицы, SVG-графики) одним файлом.
 import { APP_VERSION, BUILD_COMMIT } from "./version.ts";
-import { renderContentPlanHtml, renderContentPlanTelegram, replaceContentPlanTableWithSummary } from "./content-plan.ts";
+import type { SmmPublication, SmmSource } from "./report-document.ts";
+import { platformSlug, renderContentPlanHtml, renderContentPlanTelegram, replaceContentPlanTableWithSummary } from "./content-plan.ts";
 
 const escHtml = (s: string): string => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -236,11 +237,56 @@ export function mdToHtml(md: string, posts?: Map<number, string>): string {
 }
 
 
-export interface ReportSection {
-  label: string;
-  markdown: string;
-  /** Готовые посты по номерам публикаций: карточки календаря получают текст для копипаста. */
-  posts?: Map<number, string>;
+export type ReportSection = { label: string } & (
+  | { markdown: string; posts?: Map<number, string> }
+  | { text: string }
+  | { checks: readonly string[] }
+  | { calendar: readonly SmmPublication[] }
+  | { publications: readonly SmmPublication[] }
+  | { sources: readonly SmmSource[] }
+);
+
+function sectionBody(section: ReportSection): string {
+  if ("markdown" in section) return mdToHtml(section.markdown, section.posts);
+  if ("text" in section) return `<p class="verbatim">${escHtml(section.text)}</p>`;
+  if ("checks" in section) return `<ul class="report-checks">${section.checks.map(check => `<li>${escHtml(check)}</li>`).join("")}</ul>`;
+  if ("sources" in section) {
+    if (!section.sources.length) return "<p>Источники не указаны.</p>";
+    const kinds = { dossier: "Досье клиента", page: "Страница сайта", search: "Поисковый фрагмент", vk: "Публикации ВКонтакте" };
+    const sources = section.sources.map(source => {
+      let link = "";
+      if (source.url) {
+        try {
+          const url = new URL(source.url);
+          if (["https:", "http:"].includes(url.protocol) && !url.username && !url.password) {
+            link = ` · <a href="${escHtml(url.href)}" rel="noreferrer">${escHtml(source.url)}</a>`;
+          }
+        } catch { /* Адрес остаётся текстом, а не активной ссылкой. */ }
+        if (!link) link = ` · Адрес без ссылки: ${escHtml(source.url)}`;
+      }
+      return `<li><strong>${kinds[source.kind]}</strong> · ${escHtml(source.label)}${link}</li>`;
+    });
+    return `<p>Материалы использованы для задания в целом. Они не подтверждают автоматически факты отдельных постов.</p><ul>${sources.join("")}</ul>`;
+  }
+  if ("calendar" in section) {
+    return `<table><thead><tr><th>Когда</th><th>Площадка</th><th>Публикация</th><th>Проверка</th></tr></thead><tbody>${section.calendar.map(post =>
+      `<tr><td>${escHtml([post.week, post.day].filter(Boolean).join(" · ") || "Не указано")}</td><td>${escHtml(post.platform || "Не указана")}</td><td><a href="#post-${post.id}">№${post.id} · ${escHtml(post.topic)}</a></td><td>${post.review.length ? "Нужно уточнить" : "Без пометок"}</td></tr>`).join("")}</tbody></table>`;
+  }
+  return `<div class="smm-posts">${section.publications.map(post => {
+    const number = post.id;
+    const review = post.review.length
+      ? `<div class="post-warning"><strong>Нужно уточнить перед публикацией</strong><ul>${post.review.map(question => `<li>${escHtml(question)}</li>`).join("")}</ul></div>`
+      : '<p class="post-meta">Без пометок. Факты нужно сверить перед публикацией.</p>';
+    return `<article class="post-card" id="post-${number}" data-platform="${platformSlug(post.platform)}">`
+      + `<div class="post-top"><span class="post-day">№${number} · ${escHtml([post.week, post.day].filter(Boolean).join(" · ") || "Дата не указана")}</span><span class="platform-badge">${escHtml(post.platform || "Площадка не указана")}</span></div>`
+      + `<h3 class="post-topic">${escHtml(post.topic)}</h3>`
+      + `<p class="post-rubric">Рубрика: ${escHtml(post.rubric || "Не указана")} · Формат: ${escHtml(post.format || "Не указан")}</p>`
+      + `<p class="post-cta"><b>Призыв к действию (CTA):</b> ${escHtml(post.cta || "Не указан")}</p>${review}`
+      + `<h4>Текст публикации</h4>`
+      + `<button class="copy-btn" type="button" data-copy="body-${number}">${post.review.length ? "Скопировать черновик" : "Скопировать текст"}</button>`
+      + `<div class="post-body verbatim" id="body-${number}">${escHtml(post.body)}</div>`
+      + `</article>`;
+  }).join("")}</div>`;
 }
 
 const SELF_INTRO = /^(?:Я\s*[—–-]\s*)?(?:DeepSeek|GPT(?:-\d[\w.]*)?|Claude|Gemini|Kimi|GLM|Qwen|Llama|Grok|MiniMax)(?:[\s\w.()\-·]{0,60})?[.:\n]\s*/i;
@@ -302,6 +348,7 @@ export function buildReport(opts: {
   subtitle?: string;
   plan?: string[];
   sections: ReportSection[];
+  glance?: { value: number; label: string }[];
   stats?: { label: string; value: number }[];
   /** Проверенные графики: см. charts.ts (share/series/compare/gauge). */
   charts?: ChartSpec[];
@@ -310,42 +357,40 @@ export function buildReport(opts: {
   manualChecks?: readonly string[];
 }): string {
   const steps = opts.plan ?? [];
-  const checks = normalizeManualChecks(opts.manualChecks);
   const sections = opts.sections.some((s) => /что проверить вручную/i.test(s.label))
     ? opts.sections
-    : [...opts.sections, { label: "Что проверить вручную", markdown: manualChecksMarkdown(checks) }];
+    : [...opts.sections, { label: "Что проверить вручную", checks: normalizeManualChecks(opts.manualChecks) }];
   const sectionsHtml = sections
-    .map((s, i) => `<section class="card sect" id="sec-${i}"><header class="sect__head"><span class="sect__no">${String(i + 1).padStart(2, "0")}</span><h2>${escHtml(s.label)}</h2></header><div class="body">${mdToHtml(s.markdown, s.posts)}</div></section>`)
+    .map((s, i) => `<section class="card sect" id="sec-${i}"><header class="sect__head"><span class="sect__no">${String(i + 1).padStart(2, "0")}</span><h2>${escHtml(s.label)}</h2></header><div class="body">${sectionBody(s)}</div></section>`)
     .join("\n");
   const statsTotal = opts.stats?.reduce((sum, s) => sum + Math.max(0, s.value), 0) ?? 0;
   const statsHtml = opts.stats?.length && statsTotal > 0
     ? `<section class="card" id="stats"><header class="sect__head"><span class="sect__no">Σ</span><h2>Распределение</h2></header>${reportBars(opts.stats)}</section>`
     : "";
   const chartsHtml = renderCharts(opts.charts);
-  const posts = (sectionsHtml.match(/class="post-card"/g) ?? []).length;
-  const glance = reportGlance([
+  const glance = reportGlance(opts.glance ?? [
     { value: sections.length, label: sections.length === 1 ? "раздел" : "разделов" },
-    { value: posts, label: "публикаций в плане" },
+    { value: (sectionsHtml.match(/class="post-card"/g) ?? []).length, label: "публикаций в плане" },
     { value: statsTotal, label: "ключевых запросов" },
     { value: steps.length, label: "шагов цепочки" },
   ]);
   const tocHtml = sections.length > 1 || statsTotal > 0 || chartsHtml
     ? `<nav class="toc">${chartsHtml ? '<a href="#charts">Графики</a>' : ""}${statsTotal > 0 ? '<a href="#stats">Распределение</a>' : ""}${sections.map((s, i) => `<a href="#sec-${i}">${escHtml(s.label)}</a>`).join("")}</nav>`
     : "";
-  const footer = (opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`).replace(/</g, "&lt;");
+  const footer = escHtml(opts.footer ?? `Neuro_M_A · v${APP_VERSION} (${BUILD_COMMIT}) · сгенерировано автоматически · проверьте перед отправкой клиенту`);
   return `<!doctype html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${escHtml(opts.title)}</title>
 <style>${KEYWORD_MAP_CSS}${REPORT_CSS}</style></head><body>
 <div class="read-progress" id="read-progress"></div>
-<div class="topbar"><div class="topbar__inner"><div class="brand"><span class="brand__mark"></span><span class="brand__text">Neuro M_A<span class="brand__dim">/ отчёт</span></span></div><div class="tools"><button class="btn" id="view-btn" type="button">Простой</button><button class="btn" id="theme-btn" type="button">Mono</button><button class="btn btn--primary" id="print-btn" type="button">PDF</button></div></div></div>
+<div class="topbar"><div class="topbar__inner"><div class="brand"><span class="brand__mark"></span><span class="brand__text">Neuro M_A<span class="brand__dim">/ отчёт</span></span></div><div class="tools"><button class="btn" id="view-btn" type="button">Простой</button><button class="btn" id="theme-btn" type="button">Моно</button><button class="btn btn--primary" id="print-btn" type="button">PDF</button></div></div></div>
 <main class="wrap">
 <header class="hero">
 <span class="eyebrow">Отчёт команды · ${RU_DATE()}</span>
 <h1>${escHtml(opts.title)}</h1>
 ${opts.subtitle ? `<p class="lead">${escHtml(opts.subtitle)}</p>` : ""}
-<p class="meta">${sections.length} разделов · v${APP_VERSION} · ${BUILD_COMMIT}</p>
+<p class="meta">${sections.length} разделов · v${escHtml(APP_VERSION)} · ${escHtml(BUILD_COMMIT)}</p>
 ${reportChain(steps)}
 ${glance}
 </header>

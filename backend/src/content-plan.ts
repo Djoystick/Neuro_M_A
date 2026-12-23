@@ -1,5 +1,6 @@
 // Контент-план — отдельный тип результата, а не универсальная markdown-таблица.
 import { balanceTableRows } from "./cleanup.ts";
+import type { ReportDocument, SmmSource } from "./report-document.ts";
 // Одна модель даёт три представления: сводку в Telegram, календарь в HTML и plain-text fallback.
 
 export interface ContentPlanItem {
@@ -21,6 +22,8 @@ const cleanCell = (s: string): string => s
   .replace(/\s+/g, " ")
   .trim();
 
+const CONFIRMATION = /\[подтвердить(?=\s|:|\])\s*:?\s*([^\]\r\n]*)\]/gi;
+
 /** Таблица контент-плана → структурированные публикации. Чужие таблицы не трогаем. */
 export function parseContentPlanTable(rows: string[][]): ContentPlanItem[] | null {
   if (rows.length < 2) return null;
@@ -34,9 +37,9 @@ export function parseContentPlanTable(rows: string[][]): ContentPlanItem[] | nul
   const cta = col(/cta|призыв|действие/);
   if (date < 0 || platform < 0 || topic < 0) return null;
   const items = rows.slice(1).filter((r) => r.some((c) => cleanCell(c))).map((r) => {
-    const get = (i: number): string => (i >= 0 ? cleanCell(r[i] ?? "") : "");
-    const joined = r.join(" ");
-    const note = joined.match(/\[подтвердить(?::|\s)?([^\]]*)\]/i)?.[1]?.trim();
+    const get = (i: number): string => (i >= 0 ? cleanCell((r[i] ?? "").replace(CONFIRMATION, "")) : "");
+    const confirmations = [...r.join(" ").matchAll(CONFIRMATION)];
+    const note = confirmations.map((match) => match[1].trim()).filter(Boolean).join("; ");
     const rawDate = get(date);
     const normalizedDate = rawDate
       .replace(/^нед\.?\s*(\d+)\s*[,—-]\s*/i, "Неделя $1, ")
@@ -45,10 +48,10 @@ export function parseContentPlanTable(rows: string[][]): ContentPlanItem[] | nul
       date: normalizedDate,
       platform: get(platform),
       rubric: get(rubric),
-      topic: get(topic).replace(/\s*\[подтвердить[^\]]*\]/gi, "").trim(),
+      topic: get(topic),
       format: get(format),
       cta: get(cta),
-      needsConfirmation: /подтвердить/i.test(joined),
+      needsConfirmation: confirmations.length > 0,
       confirmNote: note || undefined,
     };
   }).filter((i) => i.topic);
@@ -61,13 +64,120 @@ function weekAndDay(date: string): { week: string; day: string } {
   return { week: "План", day: date };
 }
 
-function groupByWeek(items: ContentPlanItem[]): Array<{ week: string; items: ContentPlanItem[] }> {
-  const groups = new Map<string, ContentPlanItem[]>();
-  for (const item of items) {
-    const { week } = weekAndDay(item.date);
-    groups.set(week, [...(groups.get(week) ?? []), item]);
+function groupByWeek(items: ContentPlanItem[]) {
+  const groups = new Map<string, Array<{ item: ContentPlanItem; index: number; day: string }>>();
+  for (const [i, item] of items.entries()) {
+    const { week, day } = weekAndDay(item.date);
+    const entry = { item, index: i + 1, day };
+    const group = groups.get(week);
+    if (group) group.push(entry);
+    else groups.set(week, [entry]);
   }
-  return [...groups.entries()].map(([week, groupItems]) => ({ week, items: groupItems }));
+  return groups;
+}
+
+/** Ключ площадки для CSS, графиков и фильтров. */
+export function platformSlug(platform: string): "telegram" | "vk" | "other" {
+  if (/telegram|телеграм|телегр|(?:^|[^а-яёa-z])тг(?:[^а-яёa-z]|$)/i.test(platform)) return "telegram";
+  if (/вконтакте|vk|(?:^|[^а-яёa-z])вк(?:[^а-яёa-z]|$)/i.test(platform)) return "vk";
+  return "other";
+}
+
+export function platformLabel(platform: string): string {
+  const trimmed = platform.trim();
+  const slug = platformSlug(trimmed);
+  if (slug === "telegram") return "Telegram";
+  if (slug === "vk") return "ВКонтакте";
+  return trimmed || "Не указана";
+}
+
+const CONTACT_URL = /(?:https?:\/\/|www\.)?(?:[a-z0-9-]+\.)+(?:ru|com|net|org|su|by|kz|me|рф)(?:\/[^\s<>"']+)?/gi;
+const CONTACT_HANDLE = /(?:^|[\s(])@([a-z0-9_]{4,})/gi;
+const CONTACT_PHONE = /\+?\d[\d \t()-]{8,}\d/g;
+const TELEGRAM_MARK = /(?:telegram|телеграм|телегр|t\.me\/|(?:^|[^а-яёa-z])тг(?:[^а-яёa-z]|$))/i;
+const VK_MARK = /(?:vk\.com\/|вконтакте|(?:^|[^а-яёa-z])вк(?:[^а-яёa-z]|$))/i;
+
+function contactsIn(text: string): string[] {
+  const found = new Set<string>();
+  const add = (value: string): void => {
+    const cleaned = value.trim().replace(/[.,;:!?)»]+$/, "");
+    if (cleaned) found.add(cleaned.toLowerCase());
+  };
+  for (const m of text.matchAll(CONTACT_URL)) add(m[0].replace(/^https?:\/\//i, "").replace(/^www\./i, ""));
+  for (const m of text.matchAll(CONTACT_HANDLE)) add(`@${m[1]}`);
+  for (const m of text.matchAll(CONTACT_PHONE)) {
+    const digits = m[0].replace(/\D/g, "");
+    if (digits.length >= 10 && digits.length <= 15) add(digits);
+  }
+  return [...found];
+}
+
+function hasContact(contact: string, text: string): boolean {
+  if (/^\d+$/.test(contact)) return text.replace(/\D/g, "").includes(contact);
+  return text.toLowerCase().includes(contact);
+}
+
+/** Номер публикации относится к исходному плану, а не к порядку показа по неделям. */
+export function buildSmmReportDocument(
+  title: string,
+  items: readonly ContentPlanItem[],
+  bodies: ReadonlyMap<number, string>,
+  checks: readonly string[],
+  brief?: { goal: string; sources: SmmSource[]; notes: string },
+): ReportDocument {
+  const manualChecks = new Set<string>();
+  const publications = items.map((item, i) => {
+    const id = i + 1;
+    const body = bodies.get(id);
+    if (!body?.trim()) throw new Error(`Не готов текст публикации №${id}`);
+    const review = new Set<string>();
+    const platformKind = platformSlug(item.platform);
+    if (!item.date.trim()) review.add("Укажите дату перед публикацией.");
+    if (!item.platform.trim()) review.add("Укажите площадку перед публикацией.");
+    if (!item.rubric.trim()) review.add("Укажите рубрику перед публикацией.");
+    if (!item.format.trim()) review.add("Укажите формат публикации.");
+    if (!item.cta.trim()) review.add("Укажите CTA перед публикацией.");
+    if (item.needsConfirmation) review.add(item.confirmNote || "Сверьте факты из плана.");
+    for (const [, note] of body.matchAll(CONFIRMATION)) {
+      review.add(note.trim() || "Проверьте неподтверждённый факт в тексте.");
+    }
+    if (/\[ссылка на статью[^\]\r\n]*\]/i.test(body)) review.add("Добавьте ссылку на опубликованную статью.");
+    const postText = `${item.cta}\n${body}`;
+    if (platformKind === "vk" && TELEGRAM_MARK.test(postText)) {
+      review.add("В посте для ВКонтакте упомянут Telegram — проверьте, что CTA ведёт в канал этой площадки.");
+    }
+    if (platformKind === "telegram" && VK_MARK.test(postText)) {
+      review.add("В посте для Telegram упомянут ВКонтакте — проверьте, что CTA ведёт в канал этой площадки.");
+    }
+    const limit = platformKind === "telegram" ? 1200 : platformKind === "vk" ? 2000 : 0;
+    if (limit && body.length > limit) {
+      review.add(`Текст длиннее ${limit} знаков для «${item.platform}» — сократите или проверьте, что площадка примет объём.`);
+    }
+    if (/<\/?[a-z][^>]*>/i.test(body)) review.add("В тексте осталась HTML-разметка — удалите теги перед публикацией.");
+    for (const contact of contactsIn(item.cta)) {
+      if (!hasContact(contact, body)) {
+        review.add(`Сверьте CTA с планом: в тексте не найден контакт «${contact}».`);
+        break;
+      }
+    }
+    for (const note of review) {
+      manualChecks.add(`№${id} · ${item.topic}: ${note}`);
+    }
+    const { week, day } = weekAndDay(item.date);
+    return {
+      id, week, day, body, review: [...review],
+      platform: item.platform, rubric: item.rubric, topic: item.topic, format: item.format, cta: item.cta,
+    };
+  });
+  for (const check of checks) manualChecks.add(check);
+  return {
+    version: 1,
+    kind: "smm",
+    title,
+    publications,
+    manualChecks: [...manualChecks],
+    ...(brief ? { brief } : {}),
+  };
 }
 
 /** В чате CTA — действие, а не повтор телефона/адреса в каждой строке. Полный CTA остаётся в HTML. */
@@ -91,15 +201,14 @@ export function formatContentPlanItems(items: ContentPlanItem[], heading: boolea
   if (heading) {
     const platforms = new Map<string, number>();
     for (const i of items) platforms.set(i.platform, (platforms.get(i.platform) ?? 0) + 1);
-    const title = weeks.length > 1 ? `Контент-план на ${weeks.length} недели` : "Контент-план";
+    const title = weeks.size > 1 ? `Контент-план на ${weeks.size} недели` : "Контент-план";
     lines.push(`📱 **${title}**`);
     lines.push(`${items.length} публикаций · ${[...platforms.entries()].map(([p, n]) => `${p} — ${n}`).join(" · ")}. Готовые посты — в файле.`);
     lines.push("");
   }
-  for (const group of weeks) {
-    if (group.week !== "План") lines.push(`**${group.week}**`);
-    for (const item of group.items) {
-      const { day } = weekAndDay(item.date);
+  for (const [week, group] of weeks) {
+    if (week !== "План") lines.push(`**${week}**`);
+    for (const { item, day } of group) {
       lines.push(`**${day} · ${item.platform}${item.rubric ? ` · ${item.rubric}` : ""}**`);
       lines.push(item.topic);
       const meta = [item.format, item.cta ? `CTA: ${ctaShort(item.cta)}` : ""].filter(Boolean).join(" · ");
@@ -156,12 +265,6 @@ export function contentPlanItemsFromMarkdown(md: string): ContentPlanItem[] {
   return parseContentPlanTable(tableRowsFromMarkdown(md)) ?? [];
 }
 
-function platformSlug(platform: string): string {
-  if (/telegram|телеграм/i.test(platform)) return "telegram";
-  if (/вконтакте|vk/i.test(platform)) return "vk";
-  return "other";
-}
-
 /**
  * HTML-календарь для копипаста: каждая карточка несёт готовый текст поста,
  * кнопку копирования и метаданные площадки. Ключ поста — номер публикации в плане.
@@ -169,11 +272,8 @@ function platformSlug(platform: string): string {
 export function renderContentPlanHtml(rows: string[][], bodies?: Map<number, string>): string | null {
   const items = parseContentPlanTable(rows);
   if (!items) return null;
-  let n = 0;
-  const weeks = groupByWeek(items).map((group) => {
-    const cards = group.items.map((item) => {
-      const { day } = weekAndDay(item.date);
-      const index = ++n;
+  const weeks = Array.from(groupByWeek(items), ([week, group]) => {
+    const cards = group.map(({ item, day, index }) => {
       const body = bodies?.get(index);
       const warning = item.needsConfirmation
         ? `<p class="post-warning">⚠ Подтвердить: ${esc(item.confirmNote || "факт перед публикацией")}</p>`
@@ -192,7 +292,7 @@ export function renderContentPlanHtml(rows: string[][], bodies?: Map<number, str
         + `<footer class="post-meta">${item.format ? `<span>${esc(item.format)}</span>` : ""}${item.cta ? `<span class="post-cta">CTA: ${esc(item.cta)}</span>` : ""}</footer>`
         + `</article>`;
     }).join("");
-    return `<section class="content-week"><h3>${esc(group.week)} <span>${group.items.length} публ.</span></h3><div class="post-grid">${cards}</div></section>`;
+    return `<section class="content-week"><h3>${esc(week)} <span>${group.length} публ.</span></h3><div class="post-grid">${cards}</div></section>`;
   }).join("");
   return `<div class="content-calendar">${weeks}</div>`;
 }

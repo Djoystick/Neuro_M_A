@@ -13,6 +13,7 @@ import { withUsageContext } from "./llm.ts";
 import { newRunId, recordTaskEvent } from "./task-events.ts";
 import type { ThreadContext } from "./context.ts";
 
+import type { ReportDocument } from "./report-document.ts";
 import type { WidgetData } from "./widget.ts";
 
 export interface Attachment {
@@ -28,6 +29,7 @@ export interface CommandResult {
   /** Что пользователю проверить вручную в результате; дублируется в HTML и подписи файла. */
   manualChecks?: string[];
   report?: WidgetData; // структурированные данные — в личке бот покажет их виджетом
+  reportDocument?: ReportDocument; // нативный отчёт приложения, независимо от HTML и Telegram
   /** Inline-кнопки к ответу: выбор активного клиента и подобные действия. */
   keyboard?: Array<Array<{ text: string; callback: string }>>;
   runId?: string;

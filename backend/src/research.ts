@@ -54,8 +54,11 @@ export function dossierUrls(dossier?: { site?: string; smm_platforms?: string } 
   return out.slice(0, 5);
 }
 
-export async function gatherWebContext(queries: string[], directUrls: string[] = []): Promise<string> {
+export type GatheredWebContext = { text: string; sources: Array<{ kind: "page" | "search"; label: string; url?: string }> };
+
+export async function gatherWebContextWithSources(queries: string[], directUrls: string[] = []): Promise<GatheredWebContext> {
   const lines = ["ВЕБ-ДАННЫЕ (реальные данные из интернета, проверено сейчас — опирайся только на них, факты без источника помечай [подтвердить у клиента]):"];
+  const sources: GatheredWebContext["sources"] = [];
   const seen = new Set<string>();
   let found = 0;
   const tokensOf = (q: string): string[] => q.toLowerCase().replace('www.', '').split(/[^a-zа-яё0-9]+/i).filter((t) => t.length >= 4);
@@ -63,7 +66,7 @@ export async function gatherWebContext(queries: string[], directUrls: string[] =
     if (!url || seen.has(url)) return;
     seen.add(url);
     const txt = await fetchWebText(url);
-    if (txt) { lines.push(`- Прямой источник ${url}: ${txt.slice(0, 600)}`); found++; }
+    if (txt) { lines.push(`- Прямой источник ${url}: ${txt.slice(0, 600)}`); sources.push({ kind: "page", label: url, url }); found++; }
   };
   for (const u of directUrls) await addDirect(u);
   for (const q of queries.map((s) => s.trim()).filter(Boolean).slice(0, 3)) {
@@ -76,16 +79,21 @@ export async function gatherWebContext(queries: string[], directUrls: string[] =
       if (seen.has(r.url)) continue;
       seen.add(r.url);
       lines.push(`- ${r.title} | ${r.url} | ${r.snippet}`);
+      sources.push({ kind: "search", label: r.title || r.url, url: r.url });
       found++;
     }
     let fetched = 0;
     for (const r of relevant) {
       if (fetched >= 2) break;
       const txt = await fetchWebText(r.url);
-      if (txt) { lines.push(`  Фрагмент ${r.url}: ${txt.slice(0, 500)}`); fetched++; }
+      if (txt) { lines.push(`  Фрагмент ${r.url}: ${txt.slice(0, 500)}`); sources.push({ kind: "page", label: r.url, url: r.url }); fetched++; }
     }
     await sleep(1200);
   }
-  if (!found) return "";
-  return lines.join("\n");
+  if (!found) return { text: "", sources: [] };
+  return { text: lines.join("\n"), sources };
+}
+
+export async function gatherWebContext(queries: string[], directUrls: string[] = []): Promise<string> {
+  return (await gatherWebContextWithSources(queries, directUrls)).text;
 }
