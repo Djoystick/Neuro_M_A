@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use ttf_parser::{Face, GlyphId};
 
-use crate::export::{report_lines, ExportPayload, ReportLine};
+use crate::export::{ExportPayload, ReportLine};
 
 const FONT_BYTES: &[u8] = include_bytes!("../assets/DejaVuSans.ttf");
 const PAGE_WIDTH: f64 = 595.28;
@@ -12,10 +12,15 @@ const CONTENT_WIDTH: f64 = PAGE_WIDTH - MARGIN * 2.0;
 const BODY_COLOR: &str = "0.11 0.10 0.09";
 const MUTED_COLOR: &str = "0.42 0.40 0.38";
 const ACCENT_COLOR: &str = "0.55 0.26 0.03";
+const TABLE_FONT_SIZE: f64 = 10.0;
+const TABLE_PAD_X: f64 = 5.0;
+const TABLE_PAD_Y: f64 = 4.0;
+const PAGE_BOTTOM: f64 = MARGIN + 20.0;
 
 pub fn render_pdf(payload: &ExportPayload) -> Result<Vec<u8>, String> {
     let face = Face::parse(FONT_BYTES, 0).map_err(|_| "Не удалось загрузить шрифт PDF")?;
     let mut builder = PdfBuilder::new(face);
+    builder.literal = payload.document.is_some();
 
     builder.draw_wrapped(&payload.display_title(), 20.0, BODY_COLOR, 0.0, 1.25, 4.0);
     let meta = payload.meta_line();
@@ -24,7 +29,7 @@ pub fn render_pdf(payload: &ExportPayload) -> Result<Vec<u8>, String> {
     }
     builder.horizontal_rule();
 
-    for line in report_lines(&payload.body_text()) {
+    for line in payload.report_lines() {
         match line {
             ReportLine::Heading { level, text } => {
                 let size = match level {
@@ -50,19 +55,12 @@ pub fn render_pdf(payload: &ExportPayload) -> Result<Vec<u8>, String> {
             ReportLine::Paragraph(text) => {
                 builder.draw_wrapped(&text, 10.5, BODY_COLOR, 0.0, 1.5, 5.0);
             }
-            ReportLine::Table(rows) => {
-                for (row_index, row) in rows.iter().take(200).enumerate() {
-                    let rendered = row.join("  ·  ");
-                    let color = if row_index == 0 { BODY_COLOR } else { BODY_COLOR };
-                    builder.draw_wrapped(&rendered, 8.5, color, 8.0, 1.45, 1.5);
-                }
-                builder.y -= 5.0;
-            }
+            ReportLine::Table(rows) => builder.draw_table(&rows),
         }
     }
 
     let checks: Vec<&str> = payload
-        .manual_checks
+        .checks()
         .iter()
         .map(|item| item.trim())
         .filter(|item| !item.is_empty())
@@ -86,6 +84,7 @@ struct PdfBuilder<'a> {
     ops: String,
     y: f64,
     used: BTreeMap<u16, char>,
+    literal: bool,
 }
 
 impl<'a> PdfBuilder<'a> {
@@ -98,6 +97,7 @@ impl<'a> PdfBuilder<'a> {
             ops: String::new(),
             y: PAGE_HEIGHT - MARGIN,
             used: BTreeMap::new(),
+            literal: false,
         }
     }
 
@@ -110,13 +110,52 @@ impl<'a> PdfBuilder<'a> {
 
     fn horizontal_rule(&mut self) {
         self.ensure_space(12.0);
+        self.horizontal_rule_at(self.y, 0.6);
+        self.y -= 14.0;
+    }
+
+    fn horizontal_rule_at(&mut self, y: f64, width: f64) {
+        if y < PAGE_BOTTOM || y > PAGE_HEIGHT - MARGIN + 0.5 {
+            return;
+        }
         self.ops.push_str(&format!(
-            "0.80 0.77 0.72 RG 0.6 w {margin:.2} {y1:.2} m {x2:.2} {y1:.2} l S\n",
+            "0.80 0.77 0.72 RG {width:.1} w {margin:.2} {y:.2} m {x2:.2} {y:.2} l S\n",
             margin = MARGIN,
-            y1 = self.y,
             x2 = PAGE_WIDTH - MARGIN
         ));
-        self.y -= 14.0;
+    }
+
+    fn break_page(&mut self) {
+        if self.ops.is_empty() {
+            return;
+        }
+        self.pages.push(std::mem::take(&mut self.ops));
+        self.y = PAGE_HEIGHT - MARGIN;
+    }
+
+    fn draw_text_at(&mut self, text: &str, size: f64, color: &str, x: f64, y: f64) {
+        if text.is_empty() {
+            return;
+        }
+        // Даже если шрифт не содержит глиф, при копировании из SMM PDF
+        // сохраняется исходный символ, а не подстановочный «?».
+        let needs_actual_text =
+            self.literal && text.chars().any(|ch| self.face.glyph_index(ch).is_none());
+        let hex = self.encode_text(text);
+        if needs_actual_text {
+            let actual = text
+                .encode_utf16()
+                .map(|unit| format!("{unit:04X}"))
+                .collect::<String>();
+            self.ops
+                .push_str(&format!("/Span << /ActualText <FEFF{actual}> >> BDC\n"));
+        }
+        self.ops.push_str(&format!(
+            "BT /F1 {size:.2} Tf {color} rg 1 0 0 1 {x:.2} {y:.2} Tm <{hex}> Tj ET\n"
+        ));
+        if needs_actual_text {
+            self.ops.push_str("EMC\n");
+        }
     }
 
     fn advance(&self, ch: char) -> f64 {
@@ -141,6 +180,23 @@ impl<'a> PdfBuilder<'a> {
         let mut lines: Vec<String> = Vec::new();
         let mut current = String::new();
         let mut current_width = 0.0;
+        if self.literal {
+            for word in text.split_inclusive(char::is_whitespace) {
+                let width = self.measure(word, size);
+                if current_width + width > max_width && !current.is_empty() {
+                    lines.push(std::mem::take(&mut current));
+                    current_width = 0.0;
+                }
+                if width > max_width {
+                    (current, current_width) = self.break_long_word(word, size, max_width, &mut lines);
+                } else {
+                    current.push_str(word);
+                    current_width += width;
+                }
+            }
+            if !current.is_empty() || lines.is_empty() { lines.push(current); }
+            return lines;
+        }
         let space_width = self.char_width(' ', size);
 
         for word in text.split_whitespace() {
@@ -236,16 +292,168 @@ impl<'a> PdfBuilder<'a> {
         for line in lines {
             self.ensure_space(line_height);
             if !line.is_empty() {
-                let hex = self.encode_text(&line);
-                let x = MARGIN + x_offset;
-                self.ops.push_str(&format!(
-                    "BT /F1 {size:.2} Tf {color} rg 1 0 0 1 {x:.2} {y:.2} Tm <{hex}> Tj ET\n",
-                    y = self.y
-                ));
+                self.draw_text_at(&line, size, color, MARGIN + x_offset, self.y);
             }
             self.y -= line_height;
         }
         self.y -= space_after;
+    }
+
+    fn draw_table(&mut self, rows: &[Vec<String>]) {
+        let rows = &rows[..rows.len().min(200)];
+        if rows.is_empty() {
+            return;
+        }
+        let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+        if columns == 0 {
+            return;
+        }
+        self.ensure_space(TABLE_FONT_SIZE * 2.0 + TABLE_PAD_Y * 2.0);
+        if columns <= 3 {
+            self.draw_table_grid(rows, columns);
+        } else {
+            self.draw_table_cards(rows, columns);
+        }
+        self.y -= 5.0;
+    }
+
+    fn draw_table_grid(&mut self, rows: &[Vec<String>], columns: usize) {
+        let normalized: Vec<Vec<String>> = rows
+            .iter()
+            .map(|row| {
+                (0..columns)
+                    .map(|index| row.get(index).cloned().unwrap_or_default())
+                    .collect()
+            })
+            .collect();
+
+        let mut natural = vec![0.0_f64; columns];
+        for row in &normalized {
+            for (index, cell) in row.iter().enumerate() {
+                let width = self
+                    .measure(cell, TABLE_FONT_SIZE)
+                    .clamp(44.0, CONTENT_WIDTH * 0.55);
+                natural[index] = natural[index].max(width);
+            }
+        }
+        let inner_available = (CONTENT_WIDTH - TABLE_PAD_X * 2.0 * columns as f64).max(40.0 * columns as f64);
+        let total: f64 = natural.iter().sum();
+        let mut inner_widths: Vec<f64> = natural
+            .iter()
+            .map(|width| inner_available * width / total)
+            .collect();
+        let minimum = 36.0_f64.min(inner_available / columns as f64);
+        for width in &mut inner_widths {
+            *width = width.max(minimum);
+        }
+        let sum: f64 = inner_widths.iter().sum();
+        if sum > inner_available {
+            let scale = inner_available / sum;
+            for width in &mut inner_widths {
+                *width *= scale;
+            }
+        }
+        let cell_widths: Vec<f64> = inner_widths
+            .iter()
+            .map(|width| width + TABLE_PAD_X * 2.0)
+            .collect();
+
+        for (row_index, row) in normalized.iter().enumerate() {
+            let is_header = row_index == 0;
+            let row_size = if is_header { TABLE_FONT_SIZE - 0.5 } else { TABLE_FONT_SIZE };
+            let row_line_height = row_size * 1.35;
+            let color = if is_header { ACCENT_COLOR } else { BODY_COLOR };
+            let mut wrapped: Vec<Vec<String>> = Vec::with_capacity(columns);
+            for (column, cell) in row.iter().enumerate() {
+                let max_width = (cell_widths[column] - TABLE_PAD_X * 2.0).max(12.0);
+                wrapped.push(self.wrap_text(cell, row_size, max_width));
+            }
+            let max_lines = wrapped.iter().map(Vec::len).max().unwrap_or(1).max(1);
+            let mut line_index = 0usize;
+
+            while line_index < max_lines {
+                let available_height = self.y - PAGE_BOTTOM - TABLE_PAD_Y * 2.0;
+                let mut capacity = (available_height / row_line_height).floor() as usize;
+                if capacity == 0 {
+                    if self.ops.is_empty() && self.y >= PAGE_HEIGHT - MARGIN - 0.5 {
+                        capacity = 1;
+                    } else {
+                        self.break_page();
+                        continue;
+                    }
+                }
+                let take = (max_lines - line_index).min(capacity);
+                self.y -= TABLE_PAD_Y;
+                for offset in 0..take {
+                    let line_number = line_index + offset;
+                    let mut x = MARGIN;
+                    for (column, cell_lines) in wrapped.iter().enumerate() {
+                        if let Some(text) = cell_lines.get(line_number) {
+                            if !text.is_empty() {
+                                self.draw_text_at(
+                                    text,
+                                    row_size,
+                                    color,
+                                    x + TABLE_PAD_X,
+                                    self.y,
+                                );
+                            }
+                        }
+                        x += cell_widths[column];
+                    }
+                    self.y -= row_line_height;
+                }
+                self.y -= TABLE_PAD_Y;
+                line_index += take;
+                if line_index < max_lines {
+                    self.break_page();
+                }
+            }
+
+            let rule_width = if is_header { 0.9 } else { 0.4 };
+            self.horizontal_rule_at(self.y + 1.5, rule_width);
+        }
+    }
+
+    fn draw_table_cards(&mut self, rows: &[Vec<String>], columns: usize) {
+        let has_header = rows.len() > 1;
+        let header: Vec<&str> = if has_header {
+            (0..columns)
+                .map(|index| rows[0].get(index).map(String::as_str).unwrap_or("").trim())
+                .collect()
+        } else {
+            vec![""; columns]
+        };
+        let records = if has_header { &rows[1..] } else { rows };
+        let bottom = PAGE_BOTTOM;
+
+        for row in records {
+            self.ensure_space(14.0 * 1.4 * 1.6);
+            let mut first_field = true;
+            for (column, cell) in row.iter().enumerate() {
+                let value = cell.trim();
+                if value.is_empty() {
+                    continue;
+                }
+                let label = header.get(column).copied().unwrap_or("").trim();
+                let text = if has_header && !label.is_empty() {
+                    format!("{label}: {value}")
+                } else {
+                    value.to_string()
+                };
+                let (size, color, leading, space_after) = if first_field {
+                    (11.0, ACCENT_COLOR, 1.35, 3.0)
+                } else {
+                    (10.0, BODY_COLOR, 1.4, 2.0)
+                };
+                self.draw_wrapped(&text, size, color, 0.0, leading, space_after);
+                first_field = false;
+            }
+            if self.y > bottom + 6.0 {
+                self.horizontal_rule_at(self.y + 2.0, 0.4);
+            }
+            self.y -= 6.0;
+        }
     }
 
     fn add_footers(&mut self) {
@@ -267,7 +475,7 @@ impl<'a> PdfBuilder<'a> {
     }
 
     fn finish(mut self) -> Result<Vec<u8>, String> {
-        if self.pages.is_empty() && !self.ops.is_empty() {
+        if !self.ops.is_empty() {
             self.pages.push(std::mem::take(&mut self.ops));
         }
         if self.pages.is_empty() {
@@ -414,6 +622,7 @@ mod tests {
             manual_checks: vec!["Проверить адрес".to_string()],
             html: None,
             document: None,
+            legacy_notes: None,
         };
         let bytes = render_pdf(&payload).unwrap();
         assert!(bytes.starts_with(b"%PDF-1.4"));

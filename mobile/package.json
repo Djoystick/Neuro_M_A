@@ -21,6 +21,7 @@
     "expo-secure-store": "~58.0.4",
     "expo-sharing": "~58.0.24",
     "expo-status-bar": "~58.0.6",
+    "marked": "18.4.4",
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "react-native": "0.88.2",
@@ -43,7 +44,7 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "typecheck": "tsc --noEmit",
-    "test": "node --import tsx --test src/features/onboarding.test.ts src/features/clients.test.ts src/features/dossier.test.ts src/features/client-prefill.test.ts src/features/backup.test.ts src/features/export-utils.test.ts src/features/lock.test.ts src/features/notifications.test.ts src/utils/validation.test.ts src/db/migrator.test.ts src/db/drizzle-client.test.ts",
+    "test": "node --import tsx --test src/features/onboarding.test.ts src/features/clients.test.ts src/features/dossier.test.ts src/features/client-prefill.test.ts src/features/backup.test.ts src/features/export-utils.test.ts src/features/lock.test.ts src/features/notifications.test.ts src/features/report-document.test.ts src/utils/validation.test.ts src/db/migrator.test.ts src/db/drizzle-client.test.ts",
     "db:generate": "drizzle-kit generate && node scripts/build-migrations.mjs"
   },
   "op-sqlite": {

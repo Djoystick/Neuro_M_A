@@ -65,7 +65,7 @@ export async function generateReportFile(
   requireNativePlatform();
   const raw = await exportReportJson(
     format,
-    JSON.stringify(format === "json" || !payload.document ? payload : { ...payload, document: undefined }),
+    JSON.stringify(format === "html" || !payload.document ? payload : { ...payload, html: undefined }),
   );
   const response = parseJson<RustExportResponse>(
     raw,

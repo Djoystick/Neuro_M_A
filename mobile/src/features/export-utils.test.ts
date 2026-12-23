@@ -7,6 +7,7 @@ import {
   ReportExportError,
 } from "./export-utils";
 import type { LocalReport, LocalRun } from "@/db/types";
+import type { ReportDocument } from "./report-document";
 
 function runFixture(): LocalRun {
   return {
@@ -72,4 +73,35 @@ test("buildReportPayload uses short result when full text is missing", () => {
   const payload = buildReportPayload(run, null, null);
   assert.equal(payload.fullText, null);
   assert.equal(payload.text, "Коротко");
+});
+
+const fullBody = `Начало **поста**. ${"Много подробностей. ".repeat(240)}\n\nПоследний <абзац> & точка.`;
+const first = { id: 1, week: "Неделя 1", day: "Ср", platform: "ВКонтакте", rubric: "Советы", topic: "Задание", format: "Кейс", cta: "Сохранить", body: fullBody, review: ["Чей это опыт?"] };
+const document: ReportDocument = {
+  version: 1, kind: "smm", title: "Работа редактора", manualChecks: ["Проверьте даты"],
+  publications: [first, { ...first, id: 2, body: "Второй текст", review: [] }],
+  brief: { goal: "Объяснить процесс", notes: "Памятка <вне плана>", sources: [{ kind: "search", label: "Фрагмент", url: "https://example.org/" }] },
+};
+
+function reportWith(doc: ReportDocument): LocalReport {
+  return { id: "saved", runId: "run_1", clientId: "client_1", title: "Старое название", kind: "smm", html: "<html>Файл</html>", json: JSON.stringify({ document: doc }), createdAt: 0 };
+}
+
+test("SMM экспортирует документ со всеми полями, не подмешивая старый ответ и сводку запуска", () => {
+  const payload = buildReportPayload(runFixture(), reportWith(document), null);
+  assert.deepEqual(payload.document, document);
+  assert.equal(payload.title, document.title);
+  assert.deepEqual(payload.manualChecks, document.manualChecks);
+  assert.equal(payload.legacyNotes, undefined);
+  const wire = JSON.stringify(payload);
+  assert.ok(!wire.includes("## Полный текст") && !wire.includes("Коротко"));
+});
+
+test("SMM без брифа сохраняет дополнительные материалы из исторического запуска без второго календаря", () => {
+  const legacy = { ...document, brief: undefined };
+  const run = { ...runFixture(), fullText: "## Контент-план\n| Дата | Площадка | Тема |\n|---|---|---|\n| Пн | ВК | Устаревшая тема |\n\n## Материалы\nПримечание, которого нет в документе.\n\n## Что подтвердить у клиента\n- Проверьте даты" };
+  const payload = buildReportPayload(run, reportWith(legacy), null);
+  assert.equal(payload.legacyNotes, "## Материалы\nПримечание, которого нет в документе.");
+  assert.equal(payload.document?.publications[0].body, fullBody);
+  assert.ok(!JSON.stringify(payload).includes("Устаревшая тема"));
 });

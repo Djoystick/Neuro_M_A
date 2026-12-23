@@ -4,8 +4,9 @@ import { Feather } from "@expo/vector-icons";
 import { setStringAsync } from "expo-clipboard";
 
 import { Button } from "@/components/ui/Button";
+import { MarkdownText } from "@/components/MarkdownText";
 import { Divider, Kicker, Notice, Panel } from "@/components/ui/Surface";
-import { smmCalendar, type SavedReport, type SmmPublication } from "@/features/report-document";
+import { filterSmmPublications, smmCalendar, smmFilterValues, type SavedReport, type SmmPublication } from "@/features/report-document";
 import { colors, fonts, spacing } from "@/theme";
 
 const TABS = [
@@ -23,11 +24,17 @@ type Props = {
 export function SmmReport({ report: { document, checked }, saveChecks, exportPanel }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("calendar");
   const [channel, setChannel] = useState<string | null>(null);
+  const [rubric, setRubric] = useState<string | null>(null);
+  const [format, setFormat] = useState<string | null>(null);
   const [open, setOpen] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [reviewError, setReviewError] = useState(false);
-  const { publications, manualChecks } = document;
-  const calendar = useMemo(() => smmCalendar(publications, channel), [publications, channel]);
+  const { publications, manualChecks, brief } = document;
+  const filterValues = useMemo(() => smmFilterValues(publications), [publications]);
+  const filtered = useMemo(() => filterSmmPublications(publications, { platform: channel, rubric, format }), [publications, channel, rubric, format]);
+  const calendar = useMemo(() => smmCalendar(filtered, null), [filtered]);
+  const allCalendar = useMemo(() => smmCalendar(publications, null), [publications]);
+  const nextPost = publications.find((post) => post.review.length > 0) ?? publications[0];
 
   const toggleCheck = async (index: number) => {
     if (saving) return;
@@ -62,48 +69,48 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
       {tab === "calendar" ? (
         <>
           <Panel style={styles.overview}>
+            {brief ? (
+              <>
+                <Kicker>Цель</Kicker>
+                <Text style={styles.summaryTitle}>{brief.goal.trim() || "Цель не указана"}</Text>
+                {brief.notes.trim() ? <Text style={styles.meta}>{brief.notes}</Text> : null}
+                <Text style={styles.meta}>Источники относятся ко всему заданию, а не подтверждают каждый факт.</Text>
+                {brief.sources.length ? brief.sources.map((source, index) => (
+                  <Text key={`${source.kind}-${index}`} style={styles.meta}>Источник ({source.kind}): {source.label}{source.url ? ` · ${source.url}` : ""}</Text>
+                )) : <Text style={styles.warning}>Источники не указаны.</Text>}
+              </>
+            ) : <Text style={styles.meta}>Цель и источники для этого документа не указаны.</Text>}
             <View style={styles.summary}>
               <Text style={styles.total}>{publications.length}</Text>
               <View style={styles.summaryText}>
-                <Text style={styles.summaryTitle}>Публикации в плане</Text>
-                {calendar.needsReview > 0 ? (
-                  <Text style={styles.warning}>С пометками к проверке: {calendar.needsReview}</Text>
-                ) : (
-                  <Text style={styles.meta}>Тексты можно открыть и скопировать без сети</Text>
-                )}
+                <Text style={styles.summaryTitle}>Публикации · {allCalendar.withoutReviewFlags} без пометок, {allCalendar.needsReview} требуют проверки</Text>
+                <Text style={styles.meta}>Без пометок не означает, что сведения проверены.</Text>
+                {nextPost ? (
+                  <Pressable accessibilityRole="button" onPress={() => { setTab("calendar"); setOpen(nextPost.id); }}>
+                    <Text style={styles.link}>Следующий шаг: открыть пост №{nextPost.id} · {nextPost.topic}</Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
-            {calendar.channels.length > 1 ? (
+            {(filterValues.rubrics.length > 1 || filterValues.formats.length > 1) ? (
+              <View style={styles.filters}>
+                {filterValues.rubrics.length > 1 ? <FilterRow title="Рубрика" values={filterValues.rubrics} selected={rubric} onSelect={setRubric} /> : null}
+                {filterValues.formats.length > 1 ? <FilterRow title="Формат" values={filterValues.formats} selected={format} onSelect={setFormat} /> : null}
+              </View>
+            ) : null}
+            {calendar.weeks.length === 0 ? <Text style={styles.meta}>Нет публикаций для выбранных фильтров.</Text> : null}
+            {filterValues.platforms.length > 1 ? (
               <>
                 <Divider />
                 <View style={styles.inline}>
                   <Kicker>По площадкам</Kicker>
-                  {channel !== null ? (
-                    <Button title="Сбросить фильтр" variant="ghost" small onPress={() => setChannel(null)} />
-                  ) : null}
+                  {channel !== null ? <Button title="Сбросить фильтр" variant="ghost" small onPress={() => setChannel(null)} /> : null}
                 </View>
                 <View style={styles.channelList}>
-                  {calendar.channels.map(({ label, count }) => (
-                    <Pressable
-                      key={label}
-                      accessibilityRole="button"
-                      accessibilityLabel={label + " · " + count + " в плане"}
-                      accessibilityState={{ selected: channel === label }}
-                      onPress={() => setChannel(channel === label ? null : label)}
-                      style={({ pressed }) => [
-                        styles.channel,
-                        channel === label && styles.channelSelected,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <View style={styles.inline}>
-                        <Text style={styles.channelLabel}>{label}</Text>
-                        <Text style={styles.count}>{count}</Text>
-                      </View>
-                      <View style={styles.track}>
-                        <View style={[styles.bar, { width: `${100 * count / publications.length}%` }]} />
-                      </View>
-                    </Pressable>
+                  {allCalendar.channels.map(({ label, count }) => (
+                      <Pressable key={label} accessibilityRole="button" accessibilityLabel={label + " · " + count + " в плане"} accessibilityState={{ selected: channel === label }} onPress={() => setChannel(channel === label ? null : label)} style={({ pressed }) => [styles.channel, channel === label && styles.channelSelected, pressed && styles.pressed]}>
+                        <View style={styles.inline}><Text style={styles.channelLabel}>{label}</Text><Text style={styles.count}>{count}</Text></View>
+                      </Pressable>
                   ))}
                 </View>
               </>
@@ -135,6 +142,17 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
             <Text accessibilityLiveRegion="polite" style={styles.count}>{checked.length} из {manualChecks.length}</Text>
           </View>
           <Text style={styles.meta}>Отметки сохраняются на этом устройстве.</Text>
+          {publications.some((post) => post.review.length > 0) ? (
+            <View style={styles.reviewQueue}>
+              <Kicker>Очередь постов к проверке</Kicker>
+              {publications.filter((post) => post.review.length > 0).map((post) => (
+                <Pressable key={post.id} accessibilityRole="button" onPress={() => { setTab("calendar"); setOpen(post.id); }} style={styles.queueItem}>
+                  <Text style={styles.status}>Пост №{post.id} · {post.platform} · {post.topic}</Text>
+                  <Text style={styles.meta}>{post.review.join(" · ")}</Text>
+                </Pressable>
+              ))}
+            </View>
+          ) : <Text style={styles.meta}>Постов с пометками к проверке нет; это не означает фактологическую проверку.</Text>}
           {reviewError ? <Notice tone="danger">Не удалось сохранить отметку. Попробуйте ещё раз.</Notice> : null}
           <Panel padded={false}>
             {manualChecks.map((text: string, index: number) => {
@@ -167,6 +185,21 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
       {tab === "export" ? exportPanel : null}
     </View>
   );
+}
+
+function readablePostBody(body: string): string {
+  return body
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/blockquote)\b[^>]*>/gi, "\n")
+    .replace(/<li\b[^>]*>/gi, "• ")
+    .replace(/<[^>]*>/g, "")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function PostCard({ post, expanded, onPress }: {
@@ -203,7 +236,7 @@ function PostCard({ post, expanded, onPress }: {
           {post.rubric || post.format ? (
             <Text style={styles.meta}>{[post.rubric, post.format].filter(Boolean).join(" · ")}</Text>
           ) : null}
-          {post.review.length > 0 ? <Text style={styles.warning}>Проверить перед публикацией</Text> : null}
+            <Text style={styles.status}>{post.review.length > 0 ? "Готовый текст · требует проверки" : "Готовый текст · факты нужно сверить"}</Text>
         </View>
         <Feather name={expanded ? "chevron-up" : "chevron-down"} size={18} color={colors.inkDim} />
       </Pressable>
@@ -211,21 +244,42 @@ function PostCard({ post, expanded, onPress }: {
         <>
           <Divider />
           <View style={styles.postContent}>
+            <Text style={styles.warning}>Готовый текст для публикации. Сверьте факты и внесите правки перед размещением.</Text>
             {post.review.length > 0 ? (
               <Notice title="Требует проверки">{post.review.join("\n")}</Notice>
-            ) : null}
+            ) : <Text style={styles.meta}>Пометок нет; это не подтверждает факты в тексте.</Text>}
             <Button variant="secondary" title="Скопировать текст" onPress={() => void copy()} />
             {feedback === "copied" ? (
               <Text accessibilityLiveRegion="polite" style={styles.copied}>Текст скопирован</Text>
             ) : feedback === "error" ? (
               <Notice tone="danger">Не удалось скопировать. Выделите текст ниже вручную.</Notice>
             ) : null}
-            <Text selectable style={styles.postBody}>{post.body}</Text>
-            {post.cta ? <Text style={styles.meta}>Действие по плану: {post.cta}</Text> : null}
+            <MarkdownText selectable>{readablePostBody(post.body)}</MarkdownText>
+            {post.cta ? <Text style={styles.meta}>Действие по плану: {post.cta} · действие здесь: скопировать текст, не отправлять сообщение.</Text> : null}
           </View>
         </>
       ) : null}
     </Panel>
+  );
+}
+
+function FilterRow({ title, values, selected, onSelect }: {
+  title: string;
+  values: string[];
+  selected: string | null;
+  onSelect: (value: string | null) => void;
+}) {
+  return (
+    <View style={styles.filterRow}>
+      <Text style={styles.meta}>{title}</Text>
+      <View style={styles.filterOptions}>
+        {[{ value: null, label: "Все" }, ...values.map((value) => ({ value, label: value }))].map(({ value, label }) => (
+          <Pressable key={label} accessibilityRole="button" accessibilityState={{ selected: selected === value }} onPress={() => onSelect(selected === value ? null : value)} style={[styles.filter, selected === value && styles.channelSelected]}>
+            <Text style={styles.meta}>{label}</Text>
+          </Pressable>
+        ))}
+      </View>
+    </View>
   );
 }
 
@@ -237,6 +291,12 @@ const styles = StyleSheet.create({
   tabLabel: { fontFamily: fonts.sans, fontWeight: "600", fontSize: 13, color: colors.inkDim, textAlign: "center" },
   tabLabelSelected: { color: colors.ink },
   overview: { gap: spacing.md },
+  filters: { gap: spacing.sm },
+  filterRow: { gap: spacing.xs },
+  filterOptions: { flexDirection: "row", flexWrap: "wrap", gap: spacing.xs },
+  filter: { minHeight: 36, justifyContent: "center", paddingHorizontal: spacing.sm, borderWidth: 1, borderColor: colors.line },
+  link: { fontFamily: fonts.sans, fontSize: 13, fontWeight: "700", color: colors.accent },
+  status: { fontFamily: fonts.sans, fontSize: 12, fontWeight: "700", color: colors.inkDim },
   summary: { flexDirection: "row", gap: spacing.md, alignItems: "center" },
   summaryText: { flex: 1, gap: spacing.xs },
   total: { fontFamily: fonts.mono, fontSize: 34, color: colors.accent, fontWeight: "700" },
@@ -250,6 +310,8 @@ const styles = StyleSheet.create({
   track: { height: 4, backgroundColor: colors.line },
   bar: { height: 4, backgroundColor: colors.accent },
   week: { gap: spacing.sm },
+  reviewQueue: { gap: spacing.xs },
+  queueItem: { gap: spacing.xs, padding: spacing.sm, borderWidth: 1, borderColor: colors.line },
   sectionTitle: { flexShrink: 1, fontFamily: fonts.sans, fontWeight: "700", fontSize: 16, color: colors.ink },
   meta: { fontFamily: fonts.sans, fontSize: 12, lineHeight: 17, color: colors.inkDim },
   postHeader: { flexDirection: "row", alignItems: "center", gap: spacing.sm, padding: spacing.md },

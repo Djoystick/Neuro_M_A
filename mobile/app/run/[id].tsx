@@ -11,6 +11,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 
 import { useAuth } from "@/auth/AuthProvider";
 import { BackButton } from "@/components/ui/BackButton";
+import { MarkdownText } from "@/components/MarkdownText";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
@@ -348,9 +349,7 @@ export default function RunDetailScreen() {
             ) : null}
           </View>
           <Panel style={styles.resultPanel}>
-            <Text style={styles.resultText} selectable>
-              {resultText}
-            </Text>
+            <MarkdownText selectable>{resultText}</MarkdownText>
           </Panel>
         </View>
       ) : null}

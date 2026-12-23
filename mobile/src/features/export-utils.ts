@@ -14,6 +14,8 @@ export type ReportExportPayload = {
   manualChecks: string[];
   html: string | null;
   document?: ReportDocument;
+  /** У старого SMM отдельно храним только материалы, которых нет в документе. */
+  legacyNotes?: string;
 };
 
 export class ReportExportError extends Error {
@@ -85,29 +87,44 @@ export function reportDateLabel(value: number): string {
   }
 }
 
+function legacySmmNotes(text: string, checks: readonly string[]): string {
+  const remaining: string[] = [];
+  const lines = text.split(/\r?\n/);
+  const checklist = new Set(checks);
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (/^\s*\|.*(?:дата|день).*\|/i.test(line) && /\|[^|]*(?:площадка|канал)[^|]*\|/i.test(line)
+      && /\|[^|]*(?:тема|заголовок)[^|]*\|/i.test(line) && /^\s*\|/.test(lines[index + 1] ?? "")) {
+      while (remaining.length && !remaining.at(-1)?.trim()) remaining.pop();
+      if (/^#{1,6}\s+(?:контент[- ]план|календарь публикаций)/i.test(remaining.at(-1) ?? "")) remaining.pop();
+      while (index + 1 < lines.length && /^\s*\|/.test(lines[index + 1])) index++;
+    } else if (!checklist.has(line.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, "").trim())
+      && !/^\s*#{1,6}\s+Что (?:подтвердить у клиента|проверить вручную)\s*[:.]?\s*$/i.test(line)) {
+      remaining.push(line);
+    }
+  }
+  return remaining.join("\n").trim();
+}
+
 export function buildReportPayload(
   run: LocalRun,
   report: LocalReport | null,
   clientName: string | null,
 ): ReportExportPayload {
   const document = readSavedReport(report?.json)?.document;
-  let fullText = run.fullText || null;
-  if (document) {
-    const posts = document.publications.map((post: ReportDocument["publications"][number]) =>
-      `### №${post.id} · ${post.topic}\n\n${[post.week, post.day, post.platform].filter(Boolean).join(" · ")}\n\n${post.body}`,
-    );
-    fullText = [run.fullText, "## Тексты для публикации", ...posts].filter(Boolean).join("\n\n");
-  }
+  const legacyNotes = document && !document.brief
+    ? legacySmmNotes(run.fullText || run.resultText || "", document.manualChecks) : "";
   return {
     title: document?.title || report?.title?.trim() || runKindTitle(run.kind),
     client: clientName?.trim() || null,
     kind: runKindTitle(run.kind),
     createdAt: reportDateLabel(run.finishedAt ?? run.createdAt),
-    text: run.resultText || "",
-    fullText,
+    text: document ? "" : run.resultText || "",
+    fullText: document ? null : run.fullText || null,
     manualChecks: document?.manualChecks ?? run.manualChecks,
     html: report?.html || null,
     ...(document ? { document } : {}),
+    ...(legacyNotes ? { legacyNotes } : {}),
   };
 }
 

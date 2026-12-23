@@ -5,6 +5,7 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { SmmReport } from "@/components/SmmReport";
 
 import { BackButton } from "@/components/ui/BackButton";
+import { MarkdownText } from "@/components/MarkdownText";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
@@ -143,6 +144,12 @@ export default function ReportScreen() {
 
   const title = saved?.document.title || report?.title?.trim() || runKindTitle(run.kind);
   const html = report?.html?.trim() || "";
+  const stableHtml = html
+    ? html.replace(
+        /<head>/i,
+        '<head><style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}html,body{max-width:100%;overflow-x:clip}body{margin:0!important}img,svg,table,pre{max-width:100%;height:auto}table{table-layout:fixed;word-break:break-word}pre{white-space:pre-wrap;overflow-wrap:anywhere}.toc{flex-wrap:wrap!important;overflow-x:visible!important;gap:4px!important;padding:8px 0!important}.toc a{padding:6px 8px!important;font-size:10px!important;letter-spacing:.05em!important}[data-view="simple"] .toc a{font-size:12px!important;padding:5px 9px!important}</style>',
+      )
+    : "";
   const exportPanel = (
     <View>
       {exportError ? (
@@ -239,10 +246,12 @@ export default function ReportScreen() {
           ) : (
             <Panel padded={false} style={styles.preview}>
               <WebView
-                source={{ html }}
+                source={{ html: stableHtml }}
                 originWhitelist={["*"]}
-                javaScriptEnabled
-                domStorageEnabled
+                javaScriptEnabled={false}
+                domStorageEnabled={false}
+                scrollEnabled
+                nestedScrollEnabled
                 setSupportMultipleWindows={false}
                 style={styles.webview}
                 testID="report-webview"
@@ -250,8 +259,9 @@ export default function ReportScreen() {
             </Panel>
           )}
           <Text style={styles.hint}>
-            Отчёт открывается без интернета. Отметки в чек-листе сохраняются
-            внутри предпросмотра.
+            Отчёт открывается без интернета. Прокручивайте содержимое внутри
+            блока предпросмотра: чек-лист доступен для чтения, а файлы — в
+            разделе «Экспорт».
           </Text>
         </>
       ) : (
@@ -261,9 +271,9 @@ export default function ReportScreen() {
             Word, Excel или JSON.
           </Notice>
           <Panel style={styles.textPanel}>
-            <Text style={styles.resultText} selectable>
+            <MarkdownText selectable>
               {displayRunText(run) || "Текст результата пуст"}
-            </Text>
+            </MarkdownText>
           </Panel>
         </>
       )}
@@ -296,7 +306,7 @@ const styles = StyleSheet.create({
     color: colors.muted,
   },
   preview: {
-    height: 520,
+    height: 680,
     overflow: "hidden",
     marginBottom: spacing.xs,
   },

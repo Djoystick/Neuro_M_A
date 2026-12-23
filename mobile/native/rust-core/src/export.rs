@@ -9,6 +9,71 @@ use crate::pdf::render_pdf;
 
 pub const MAX_EXPORT_TEXT_BYTES: usize = 8 * 1024 * 1024;
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum ReportDocument {
+    Smm(SmmDocument),
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SmmDocument {
+    version: u8,
+    title: String,
+    publications: Vec<Publication>,
+    manual_checks: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    brief: Option<SmmBrief>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Publication {
+    id: u32,
+    week: String,
+    day: String,
+    platform: String,
+    rubric: String,
+    topic: String,
+    format: String,
+    cta: String,
+    body: String,
+    review: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SmmBrief {
+    goal: String,
+    sources: Vec<SmmSource>,
+    notes: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct SmmSource {
+    kind: SourceKind,
+    label: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum SourceKind { Dossier, Page, Search, Vk }
+
+impl SourceKind {
+    fn label(&self) -> &'static str {
+        match self {
+            Self::Dossier => "Досье клиента", Self::Page => "Страница сайта",
+            Self::Search => "Поисковый фрагмент", Self::Vk => "Публикации ВКонтакте",
+        }
+    }
+}
+
+impl Publication {
+    fn status(&self) -> &'static str {
+        if self.review.is_empty() { "Без пометок" } else { "Нужно уточнить" }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ExportPayload {
@@ -29,10 +94,64 @@ pub struct ExportPayload {
     #[serde(default)]
     pub html: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub document: Option<serde_json::Value>,
+    pub document: Option<ReportDocument>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub legacy_notes: Option<String>,
 }
 
 impl ExportPayload {
+    pub fn checks(&self) -> &[String] {
+        match &self.document {
+            Some(ReportDocument::Smm(doc)) => &doc.manual_checks,
+            None => &self.manual_checks,
+        }
+    }
+
+    pub fn report_lines(&self) -> Vec<ReportLine> {
+        let Some(ReportDocument::Smm(doc)) = &self.document else {
+            return report_lines(&self.body_text());
+        };
+        let mut lines = Vec::new();
+        let heading = |text: &str| ReportLine::Heading { level: 2, text: text.to_owned() };
+        let literal = |lines: &mut Vec<ReportLine>, text: &str| {
+            lines.extend(text.split('\n').map(|s| ReportLine::Paragraph(s.trim_end_matches('\r').to_owned())));
+        };
+        lines.push(heading("Цель задания"));
+        literal(&mut lines, doc.brief.as_ref().map(|b| b.goal.as_str()).filter(|g| !g.is_empty()).unwrap_or("Не указана в документе."));
+        lines.push(heading("Календарь публикаций"));
+        for p in &doc.publications {
+            lines.push(ReportLine::Heading { level: 3, text: format!("№{} · {}", p.id, p.topic) });
+            for (name, value) in [("Неделя", &p.week), ("День", &p.day), ("Площадка", &p.platform),
+                ("Рубрика", &p.rubric), ("Формат", &p.format), ("Призыв к действию (CTA)", &p.cta)] {
+                literal(&mut lines, &format!("{name}: {value}"));
+            }
+            lines.push(ReportLine::Paragraph(format!("Статус проверки: {}", p.status())));
+            for question in &p.review { literal(&mut lines, question); }
+            lines.push(heading("Текст публикации"));
+            literal(&mut lines, &p.body);
+        }
+        lines.push(heading("Источники задания"));
+        let sources = doc.brief.as_ref().map_or(&[][..], |b| b.sources.as_slice());
+        if sources.is_empty() {
+            lines.push(ReportLine::Paragraph("Источники не указаны.".into()));
+        } else {
+            lines.push(ReportLine::Paragraph("Материалы относятся к заданию в целом и не подтверждают каждый факт.".into()));
+            for s in sources {
+                literal(&mut lines, &format!("{} · {}", s.kind.label(), s.label));
+                if let Some(url) = &s.url { literal(&mut lines, url); }
+            }
+        }
+        if let Some(notes) = self.smm_notes(doc) {
+            lines.push(heading("Дополнительные материалы"));
+            literal(&mut lines, notes);
+        }
+        lines
+    }
+
+    fn smm_notes<'a>(&'a self, doc: &'a SmmDocument) -> Option<&'a str> {
+        doc.brief.as_ref().map(|b| b.notes.as_str()).or(self.legacy_notes.as_deref()).filter(|s| !s.is_empty())
+    }
+
     pub fn body_text(&self) -> String {
         if let Some(full) = &self.full_text {
             if !full.trim().is_empty() {
@@ -43,7 +162,10 @@ impl ExportPayload {
     }
 
     pub fn display_title(&self) -> String {
-        let title = self.title.trim();
+        let title = match &self.document {
+            Some(ReportDocument::Smm(doc)) => &doc.title,
+            None => &self.title,
+        }.trim();
         if title.is_empty() {
             "Отчёт".to_string()
         } else {
@@ -158,8 +280,18 @@ fn export_report_inner(
     }
     let payload: ExportPayload = serde_json::from_str(payload_json)
         .map_err(|_| ExportError::new("invalid_payload", "Не удалось прочитать данные отчёта."))?;
-    if payload.text.len() + payload.full_text.as_deref().unwrap_or("").len()
-        + payload.html.as_deref().unwrap_or("").len()
+    let document_bytes = match &payload.document {
+        Some(ReportDocument::Smm(doc)) => {
+            let posts = doc.publications.iter().map(|p| p.week.len() + p.day.len() + p.platform.len() + p.rubric.len()
+                + p.topic.len() + p.format.len() + p.cta.len() + p.body.len() + p.review.iter().map(String::len).sum::<usize>()).sum::<usize>();
+            let brief = doc.brief.as_ref().map_or(0, |b| b.goal.len() + b.notes.len() + b.sources.iter()
+                .map(|s| s.label.len() + s.url.as_ref().map_or(0, String::len)).sum::<usize>());
+            doc.title.len() + posts + brief + doc.manual_checks.iter().map(String::len).sum::<usize>()
+        }
+        None => 0,
+    };
+    if document_bytes + payload.text.len() + payload.full_text.as_deref().unwrap_or("").len()
+        + payload.legacy_notes.as_deref().unwrap_or("").len() + payload.html.as_deref().unwrap_or("").len()
         > MAX_EXPORT_TEXT_BYTES
     {
         return Err(ExportError::new(
@@ -380,7 +512,7 @@ pub fn xml_escape(text: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&apos;"),
-            '\t' | '\n' | '\r' => out.push(' '),
+            '\t' | '\n' | '\r' => out.push(ch),
             c if (c as u32) < 0x20 => {}
             c => out.push(c),
         }
@@ -479,7 +611,7 @@ fn render_html(payload: &ExportPayload) -> Vec<u8> {
     let title = payload.display_title();
     let meta = payload.meta_line();
     let mut body = String::new();
-    for line in report_lines(&payload.body_text()) {
+    for line in payload.report_lines() {
         match line {
             ReportLine::Heading { level, text } => {
                 body.push_str(&format!("<h{level}>{}</h{level}>\n", html_escape(&text)));
@@ -510,9 +642,9 @@ fn render_html(payload: &ExportPayload) -> Vec<u8> {
             }
         }
     }
-    if !payload.manual_checks.is_empty() {
+    if !payload.checks().is_empty() {
         body.push_str("<h2>Что проверить вручную</h2>\n<ul class=\"checks\">\n");
-        for check in &payload.manual_checks {
+        for check in payload.checks() {
             if !check.trim().is_empty() {
                 body.push_str(&format!("<li>☐ {}</li>\n", html_escape(check.trim())));
             }
@@ -534,13 +666,13 @@ fn render_html(payload: &ExportPayload) -> Vec<u8> {
         .into_bytes()
 }
 
-fn build_zip(entries: &[(&str, Vec<u8>)]) -> Result<Vec<u8>, ExportError> {
+fn build_zip<'a>(entries: impl IntoIterator<Item = (&'a str, &'a [u8])>) -> Result<Vec<u8>, ExportError> {
     let cursor = Cursor::new(Vec::new());
     let mut writer = ZipWriter::new(cursor);
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     for (name, data) in entries {
         writer
-            .start_file(*name, options)
+            .start_file(name, options)
             .map_err(|_| ExportError::new("zip_failed", "Не удалось собрать файл."))?;
         writer
             .write_all(data)
@@ -559,7 +691,7 @@ fn render_docx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
     if !meta.is_empty() {
         docx_paragraph(&mut body, &meta, 9, false, "666666", 0, 180);
     }
-    for line in report_lines(&payload.body_text()) {
+    for line in payload.report_lines() {
         match line {
             ReportLine::Heading { level, text } => {
                 let size = match level {
@@ -593,7 +725,7 @@ fn render_docx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
         }
     }
     let checks: Vec<&str> = payload
-        .manual_checks
+        .checks()
         .iter()
         .map(|item| item.trim())
         .filter(|item| !item.is_empty())
@@ -609,10 +741,10 @@ fn render_docx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
     );
     let content_types = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/word/document.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml\"/></Types>";
     let rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"word/document.xml\"/></Relationships>";
-    build_zip(&[
-        ("[Content_Types].xml", content_types.as_bytes().to_vec()),
-        ("_rels/.rels", rels.as_bytes().to_vec()),
-        ("word/document.xml", document.into_bytes()),
+    build_zip([
+        ("[Content_Types].xml", content_types.as_bytes()),
+        ("_rels/.rels", rels.as_bytes()),
+        ("word/document.xml", document.as_bytes()),
     ])
 }
 
@@ -688,29 +820,92 @@ fn column_name(mut index: usize) -> String {
     result
 }
 
-fn xlsx_sheet_xml(rows: &[Vec<String>]) -> Vec<u8> {
+#[derive(Clone, Copy, PartialEq)]
+enum SheetKind { Legacy, Smm, Calendar }
+
+fn xlsx_sheet_xml(rows: &[Vec<String>], kind: SheetKind) -> Vec<u8> {
     let mut xml = String::from(
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><sheetData>",
+        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">",
     );
+    if kind == SheetKind::Calendar {
+        xml.push_str("<sheetViews><sheetView workbookViewId=\"0\"><pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews><sheetFormatPr defaultColWidth=\"22\" defaultRowHeight=\"15\"/><cols><col min=\"1\" max=\"1\" width=\"7\" customWidth=\"1\"/><col min=\"6\" max=\"6\" width=\"44\" customWidth=\"1\"/><col min=\"8\" max=\"8\" width=\"36\" customWidth=\"1\"/><col min=\"10\" max=\"10\" width=\"40\" customWidth=\"1\"/><col min=\"11\" max=\"11\" width=\"70\" customWidth=\"1\"/></cols>");
+    }
+    xml.push_str("<sheetData>");
     for (row_index, row) in rows.iter().enumerate() {
         let row_number = row_index + 1;
         xml.push_str(&format!("<row r=\"{row_number}\">"));
         for (col_index, cell) in row.iter().enumerate() {
             let reference = format!("{}{}", column_name(col_index), row_number);
-            let style = if row_index == 0 { " s=\"1\"" } else { "" };
-            let value: String = cell.chars().take(32_767).collect();
+            let style = if row_index == 0 { " s=\"1\"" } else if kind != SheetKind::Legacy { " s=\"2\"" } else { "" };
+            let cell = if kind == SheetKind::Legacy && cell.len() > 32_767 {
+                &cell[..cell.char_indices().nth(32_767).map_or(cell.len(), |(i, _)| i)]
+            } else { cell.as_str() };
             xml.push_str(&format!(
                 "<c r=\"{reference}\"{style} t=\"inlineStr\"><is><t xml:space=\"preserve\">{}</t></is></c>",
-                xml_escape(&value)
+                xml_escape(cell)
             ));
         }
         xml.push_str("</row>");
     }
-    xml.push_str("</sheetData></worksheet>");
+    xml.push_str("</sheetData>");
+    if kind == SheetKind::Calendar { xml.push_str(&format!("<autoFilter ref=\"A1:K{}\"/>", rows.len())); }
+    xml.push_str("</worksheet>");
     xml.into_bytes()
 }
 
-fn render_xlsx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
+// Excel ограничивает ячейку 32 767 единицами UTF-16. Длинные поля продолжаются
+// справа за основными колонками, чтобы один пост всегда оставался одной строкой.
+fn smm_sheet(headers: &[&str], rows: Vec<Vec<String>>, calendar: bool) -> Vec<u8> {
+    let mut header: Vec<String> = headers.iter().map(|s| (*s).to_owned()).collect();
+    let mut output = vec![Vec::new()];
+    let mut continuation = std::collections::BTreeMap::new();
+    for mut row in rows {
+        for col in 0..headers.len() {
+            if row[col].len() <= 32_767 { continue; }
+            let value = std::mem::take(&mut row[col]);
+            let mut start = 0;
+            let mut units = 0;
+            let mut part = 0;
+            let mut target = col;
+            for (index, ch) in value.char_indices() {
+                if units + ch.len_utf16() > 32_767 {
+                    row[target] = value[start..index].to_owned();
+                    start = index;
+                    units = 0;
+                    part += 1;
+                    target = *continuation.entry((col, part)).or_insert_with(|| {
+                        header.push(format!("{} (продолжение {})", headers[col], part));
+                        header.len() - 1
+                    });
+                    if row.len() <= target { row.resize(target + 1, String::new()); }
+                }
+                units += ch.len_utf16();
+            }
+            row[target] = if start == 0 { value } else { value[start..].to_owned() };
+        }
+        output.push(row);
+    }
+    output[0] = header;
+    xlsx_sheet_xml(&output, if calendar { SheetKind::Calendar } else { SheetKind::Smm })
+}
+
+fn smm_sheets(payload: &ExportPayload, doc: &SmmDocument) -> Vec<(String, Vec<u8>)> {
+    let calendar = smm_sheet(&["№", "Неделя", "День", "Площадка", "Рубрика", "Тема", "Формат", "Призыв к действию (CTA)", "Статус проверки", "Что уточнить", "Текст публикации"],
+        doc.publications.iter().map(|p| vec![p.id.to_string(), p.week.clone(), p.day.clone(), p.platform.clone(), p.rubric.clone(), p.topic.clone(), p.format.clone(), p.cta.clone(), p.status().into(), p.review.join("\n"), p.body.clone()]).collect(), true);
+    let checks = smm_sheet(&["№", "Что проверить вручную", "Отметка"], doc.manual_checks.iter().enumerate()
+        .map(|(i, check)| vec![(i + 1).to_string(), check.clone(), String::new()]).collect(), false);
+    let mut brief = vec![vec!["Название".into(), doc.title.clone()]];
+    for (label, value) in [("Клиент", payload.client.as_deref()), ("Дата", payload.created_at.as_deref()),
+        ("Цель", doc.brief.as_ref().map(|b| b.goal.as_str())), ("Дополнительные материалы", payload.smm_notes(doc))] {
+        if let Some(v) = value { brief.push(vec![label.into(), v.to_owned()]); }
+    }
+    brief.push(vec!["Проверка фактов".into(), "Отсутствие пометок и наличие источников не подтверждают факты.".into()]);
+    let sources = doc.brief.iter().flat_map(|b| &b.sources).map(|s| vec![s.kind.label().into(), s.label.clone(), s.url.clone().unwrap_or_default()]).collect();
+    vec![("Календарь".into(), calendar), ("Задание".into(), smm_sheet(&["Поле", "Значение"], brief, false)),
+        ("Проверки".into(), checks), ("Источники".into(), smm_sheet(&["Вид", "Материал", "Адрес"], sources, false))]
+}
+
+fn legacy_sheets(payload: &ExportPayload) -> Vec<(String, Vec<u8>)> {
     let lines = report_lines(&payload.body_text());
     let mut report_rows: Vec<Vec<String>> = Vec::new();
     report_rows.push(vec!["Отчёт".to_string(), payload.display_title()]);
@@ -777,16 +972,24 @@ fn render_xlsx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
     }
 
     let mut sheets: Vec<(String, Vec<u8>)> = vec![
-        ("Отчёт".to_string(), xlsx_sheet_xml(&report_rows)),
-        ("Проверки".to_string(), xlsx_sheet_xml(&check_rows)),
+        ("Отчёт".to_string(), xlsx_sheet_xml(&report_rows, SheetKind::Legacy)),
+        ("Проверки".to_string(), xlsx_sheet_xml(&check_rows, SheetKind::Legacy)),
     ];
     for (index, table) in tables.iter().take(20).enumerate() {
         sheets.push((
             format!("Таблица {}", index + 1),
-            xlsx_sheet_xml(table),
+            xlsx_sheet_xml(table, SheetKind::Legacy),
         ));
     }
 
+    sheets
+}
+
+fn render_xlsx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
+    let sheets = match &payload.document {
+        Some(ReportDocument::Smm(doc)) => smm_sheets(payload, doc),
+        None => legacy_sheets(payload),
+    };
     let mut content_types = String::from(
         "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"><Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/><Default Extension=\"xml\" ContentType=\"application/xml\"/><Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/><Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>",
     );
@@ -826,7 +1029,7 @@ fn render_xlsx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
         sheets.len() + 1
     ));
 
-    let styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs></styleSheet>";
+    let styles = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\"><fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts><fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills><borders count=\"1\"><border/></borders><cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs><cellXfs count=\"3\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/><xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyAlignment=\"1\"><alignment wrapText=\"1\" vertical=\"top\"/></xf></cellXfs></styleSheet>";
     let root_rels = "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>";
 
     let mut entries: Vec<(String, Vec<u8>)> = vec![
@@ -842,11 +1045,7 @@ fn render_xlsx(payload: &ExportPayload) -> Result<Vec<u8>, ExportError> {
     for (index, (_, data)) in sheets.into_iter().enumerate() {
         entries.push((format!("xl/worksheets/sheet{}.xml", index + 1), data));
     }
-    let refs: Vec<(&str, Vec<u8>)> = entries
-        .iter()
-        .map(|(name, data)| (name.as_str(), data.clone()))
-        .collect();
-    build_zip(&refs)
+    build_zip(entries.iter().map(|(name, data)| (name.as_str(), data.as_slice())))
 }
 
 #[cfg(test)]
@@ -865,7 +1064,8 @@ mod tests {
             ),
             manual_checks: vec!["Проверить цены".to_string(), "Согласовать тон".to_string()],
             html: None,
-            document: Some(serde_json::json!({"version": 1, "kind": "smm", "publications": [{"body": "Полный текст поста"}]})),
+            document: None,
+            legacy_notes: None,
         }
     }
 
@@ -892,7 +1092,7 @@ mod tests {
         let json = bytes_of("json");
         let parsed: serde_json::Value = serde_json::from_slice(&json).unwrap();
         assert_eq!(parsed["title"], "Контент-план для кофейни");
-        assert_eq!(parsed["document"]["publications"][0]["body"], "Полный текст поста");
+        assert_eq!(parsed["fullText"], payload().full_text.unwrap());
         assert_eq!(response("json")["fileName"], "kontent-plan-dlya-kofeyni.json");
     }
 
@@ -926,6 +1126,76 @@ mod tests {
         )
         .unwrap();
         assert!(sheet.contains("Текст отчёта"));
+    }
+
+    fn smm_fixture(body: &str) -> ExportPayload {
+        let post = |id: u32, text: &str, review: Vec<&str>| serde_json::json!({
+            "id": id, "week": "Неделя 1", "day": "Пт", "platform": "ВКонтакте",
+            "rubric": "Быт", "topic": format!("Тема №{id}"), "format": "Ответ",
+            "cta": "Записать & сверить", "body": text, "review": review
+        });
+        serde_json::from_value(serde_json::json!({
+            "document": {"version": 1, "kind": "smm", "title": "Расписание",
+                "brief": {"goal": "Показать маршрут", "notes": "Решение <редактора>",
+                    "sources": [{"kind": "search", "label": "Выдача", "url": "https://example.org/?a=1&b=2"}]},
+                "publications": [post(1, body, vec!["Какой филиал?"]), post(2, "Второй пост", vec![])],
+                "manualChecks": ["Сверьте адрес"]},
+            "fullText": "Противоречащий исходник", "manualChecks": ["Устаревший список"]
+        })).unwrap()
+    }
+
+    fn zip_text(bytes: &[u8], name: &str) -> String {
+        let mut archive = zip::ZipArchive::new(Cursor::new(bytes)).unwrap();
+        let mut text = String::new();
+        std::io::Read::read_to_string(&mut archive.by_name(name).unwrap(), &mut text).unwrap();
+        text
+    }
+
+    #[test]
+    fn smm_exports_literal_docx_and_pdf_beyond_table_limit() {
+        let marker = "**раз**  __два__ `три` <&>";
+        let last = "| Финал | 201-я строка |";
+        let body = format!("{marker}\n\n🧪\n{}{last}", "| Тема | Место |\n".repeat(200));
+        let p = smm_fixture(&body);
+        let word = zip_text(&render_docx(&p).unwrap(), "word/document.xml");
+        for text in [marker, last, "Решение <редактора>", "Какой филиал?", "Поисковый фрагмент", "Сверьте адрес", "Второй пост", "Записать & сверить"] {
+            assert!(word.contains(&xml_escape(text)), "Word: {text}");
+        }
+        assert!(!word.contains("<w:tbl>") && !word.contains("Противоречащий исходник"));
+        let bytes = render_pdf(&p).unwrap();
+        let pdf = String::from_utf8_lossy(&bytes);
+        // Содержимое PDF — глифы встроенного шрифта. Проверяем именно текст страницы.
+        let face = ttf_parser::Face::parse(include_bytes!("../assets/DejaVuSans.ttf"), 0).unwrap();
+        assert!(pdf.contains("/ActualText <FEFFD83EDDEA>"));
+        for text in [marker, last, "Второй пост", "Какой филиал?"] {
+            let hex = text.chars().map(|c| format!("{:04X}", face.glyph_index(c).unwrap().0)).collect::<String>();
+            assert!(pdf.contains(&format!("<{hex}> Tj")), "PDF: {text}");
+        }
+    }
+
+    #[test]
+    fn smm_excel_has_one_row_per_post_and_no_truncated_cell() {
+        let first = format!("**Абзац**\n\n{}", "Я".repeat(32_767 - 11));
+        let body = format!("{first}😀 конец & <>");
+        let p = smm_fixture(&body);
+        let bytes = render_xlsx(&p).unwrap();
+        let calendar = zip_text(&bytes, "xl/worksheets/sheet1.xml");
+        let first_row = calendar.split("<row r=\"2\">").nth(1).unwrap().split("</row>").next().unwrap();
+        for value in ["Тема №1", "Пт", "ВКонтакте", "Быт", "Ответ", "Записать & сверить", "Нужно уточнить", "Какой филиал?", first.as_str(), "😀 конец & <>"] {
+            assert!(first_row.contains(&xml_escape(value)), "Календарь: пропущено поле");
+        }
+        let next = calendar.split("<row r=\"3\">").nth(1).unwrap();
+        assert!(next.contains("Второй пост") && next.contains("Без пометок"));
+        assert!(!calendar.contains("<row r=\"4\">") && !calendar.contains("<f>"));
+        let brief = zip_text(&bytes, "xl/worksheets/sheet2.xml");
+        assert!(brief.contains("Показать маршрут") && brief.contains("Решение &lt;редактора&gt;"));
+        assert!(zip_text(&bytes, "xl/worksheets/sheet3.xml").contains("Сверьте адрес"));
+        let sources = zip_text(&bytes, "xl/worksheets/sheet4.xml");
+        assert!(sources.contains("Поисковый фрагмент") && sources.contains("https://example.org/?a=1&amp;b=2"));
+        let (bytes, _, _) = export_report_inner("json", &serde_json::to_string(&p).unwrap()).unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["document"]["publications"][0]["body"], body);
+        assert_eq!(json["document"]["brief"]["sources"][0]["kind"], "search");
     }
 
     #[test]
