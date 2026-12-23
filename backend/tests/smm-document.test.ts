@@ -53,3 +53,25 @@ test("SMM document flags platform mismatch, contact mismatch, long text and HTML
   assert.ok(mismatch.review.some((note) => note.includes("не найден контакт «site.ru»")));
   assert.ok(document.manualChecks.some((check) => check.includes("№1") && check.includes("Telegram")));
 });
+
+test("SMM document flags concrete business claims and extra contacts for manual review", () => {
+  const item = { rubric: "Анонс", format: "Пост", needsConfirmation: false };
+  const document = buildSmmReportDocument(
+    "План",
+    [
+      { ...item, date: "Неделя 1, Пн", platform: "Telegram", topic: "Условия", cta: "Написать в Telegram @qa_coffee" },
+      { ...item, date: "Неделя 1, Ср", platform: "Telegram", topic: "Советы", cta: "Написать в Telegram @qa_coffee" },
+    ],
+    new Map([
+      [1, "Чашка кофе 250 ₽. Доставка по городу и самовывоз. Бронь столика по телефону. Работаем ежедневно с 9:00 до 21:00. Наш адрес: ул. Ленина, д. 10. В нашем меню есть круассан. Гарантируем свежесть. Закажите напиток, чтобы столик был вашим. Зарядка повысит продуктивность на 30%. Напишите @qa_coffee или @other_shop."],
+      [2, "Спросите у бариста, что из сезонного меню ближе к запросу. Выберите стол в стороне от прохода. Не гарантируем результат. Напишите @qa_coffee."],
+    ]),
+    [],
+  );
+  const [claims, neutral] = document.publications;
+  for (const phrase of ["цену или скидку", "адрес или локацию", "часы работы", "доставки или самовывоза", "условия бронирования", "меню и наличие", "обещание или превосходную степень", "продуктивности или выручке", "правило про стол или столик", "контакт «@other_shop» вне CTA"]) {
+    assert.ok(claims.review.some((note) => note.includes(phrase)), phrase);
+  }
+  assert.ok(document.manualChecks.some((check) => check.includes("№1") && check.includes("цену или скидку")));
+  assert.deepEqual(neutral.review, []);
+});
