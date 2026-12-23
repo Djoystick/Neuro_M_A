@@ -147,7 +147,7 @@ export default function ReportScreen() {
   const stableHtml = html
     ? html.replace(
         /<head>/i,
-        '<head><style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}html,body{max-width:100%;overflow-x:clip}body{margin:0!important}img,svg,table,pre{max-width:100%;height:auto}table{table-layout:fixed;word-break:break-word}pre{white-space:pre-wrap;overflow-wrap:anywhere}.toc{flex-wrap:wrap!important;overflow-x:visible!important;gap:4px!important;padding:8px 0!important}.toc a{padding:6px 8px!important;font-size:10px!important;letter-spacing:.05em!important}[data-view="simple"] .toc a{font-size:12px!important;padding:5px 9px!important}</style>',
+        '<head><style>*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}html,body{max-width:100%;overflow-x:clip}body{margin:0!important}img,svg,table,pre{max-width:100%;height:auto}table{table-layout:fixed;word-break:break-word}pre{white-space:pre-wrap;overflow-wrap:anywhere}.tools,.copy-btn{display:none!important}.toc{flex-wrap:wrap!important;overflow-x:visible!important;gap:4px!important;padding:8px 0!important}.toc a{white-space:nowrap!important;padding:6px 8px!important;font-size:10px!important;letter-spacing:.05em!important}[data-view="simple"] .toc a{font-size:12px!important;padding:5px 9px!important}</style>',
       )
     : "";
   const exportPanel = (
