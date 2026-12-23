@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, View, type ScrollViewInstance, type ViewInstance } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { setStringAsync } from "expo-clipboard";
 
@@ -19,9 +19,10 @@ type Props = {
   report: SavedReport;
   saveChecks: (checked: number[]) => Promise<void>;
   exportPanel: React.ReactNode;
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
 };
 
-export function SmmReport({ report: { document, checked }, saveChecks, exportPanel }: Props) {
+export function SmmReport({ report: { document, checked }, saveChecks, exportPanel, scrollRef }: Props) {
   const [tab, setTab] = useState<(typeof TABS)[number]["id"]>("calendar");
   const [channel, setChannel] = useState<string | null>(null);
   const [rubric, setRubric] = useState<string | null>(null);
@@ -30,12 +31,59 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
   const [saving, setSaving] = useState(false);
   const [reviewError, setReviewError] = useState(false);
   const [showMaterials, setShowMaterials] = useState(false);
+  const [pendingPost, setPendingPost] = useState<number | null>(null);
+  const postRefs = useRef<Record<number, ViewInstance | null>>({});
   const { publications, manualChecks, brief } = document;
   const filterValues = useMemo(() => smmFilterValues(publications), [publications]);
   const filtered = useMemo(() => filterSmmPublications(publications, { platform: channel, rubric, format }), [publications, channel, rubric, format]);
   const calendar = useMemo(() => smmCalendar(filtered, null), [filtered]);
   const allCalendar = useMemo(() => smmCalendar(publications, null), [publications]);
   const nextPost = publications.find((post) => post.review.length > 0) ?? publications[0];
+
+  const scrollToPost = useCallback((id: number, onDone?: () => void) => {
+    const target = postRefs.current[id];
+    const scroll = scrollRef?.current;
+    const relativeTo = scroll?.getInnerViewRef();
+    if (!target || !scroll || !relativeTo) return;
+    target.measureLayout(
+      relativeTo,
+      (_left, top) => {
+        scroll.scrollTo({ y: Math.max(0, top - spacing.md), animated: true });
+        onDone?.();
+      },
+      () => {},
+    );
+  }, [scrollRef]);
+
+  const jumpToPost = useCallback((id: number) => {
+    const visibleInCalendar = tab === "calendar" && open === id
+      && channel === null && rubric === null && format === null;
+    setChannel(null);
+    setRubric(null);
+    setFormat(null);
+    setTab("calendar");
+    setOpen(id);
+    if (visibleInCalendar) {
+      requestAnimationFrame(() => scrollToPost(id));
+    } else {
+      setPendingPost(id);
+    }
+  }, [tab, open, channel, rubric, format, scrollToPost]);
+
+  const handlePostLayout = useCallback((id: number) => {
+    if (pendingPost !== id) return;
+    setPendingPost(null);
+    scrollToPost(id);
+  }, [pendingPost, scrollToPost]);
+
+  useEffect(() => {
+    if (tab !== "calendar" || pendingPost == null) return;
+    const target = pendingPost;
+    const timer = setTimeout(() => {
+      scrollToPost(target, () => setPendingPost((current) => current === target ? null : current));
+    }, 80);
+    return () => clearTimeout(timer);
+  }, [tab, pendingPost, scrollToPost]);
 
   const toggleCheck = async (index: number) => {
     if (saving) return;
@@ -59,7 +107,7 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
             key={id}
             accessibilityRole="tab"
             accessibilityState={{ selected: tab === id }}
-            onPress={() => setTab(id)}
+            onPress={() => { setTab(id); setPendingPost(null); }}
             style={[styles.tab, tab === id && styles.tabSelected]}
           >
             <Text style={[styles.tabLabel, tab === id && styles.tabLabelSelected]}>{label}</Text>
@@ -84,7 +132,7 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
               </View>
             </View>
             {nextPost ? (
-              <Pressable accessibilityRole="button" onPress={() => { setTab("calendar"); setOpen(nextPost.id); }}>
+              <Pressable accessibilityRole="button" onPress={() => jumpToPost(nextPost.id)}>
                 <Text style={styles.link}>Открыть пост для проверки: №{nextPost.id} · {nextPost.topic}</Text>
               </Pressable>
             ) : null}
@@ -156,12 +204,21 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
                 <Text style={styles.meta}>{posts.length} в плане</Text>
               </View>
               {posts.map((post) => (
-                <PostCard
+                <View
                   key={post.id}
-                  post={post}
-                  expanded={open === post.id}
-                  onPress={() => setOpen(open === post.id ? null : post.id)}
-                />
+                  ref={(node) => {
+                    if (node) postRefs.current[post.id] = node;
+                    else delete postRefs.current[post.id];
+                  }}
+                  onLayout={() => handlePostLayout(post.id)}
+                  collapsable={false}
+                >
+                  <PostCard
+                    post={post}
+                    expanded={open === post.id}
+                    onPress={() => setOpen(open === post.id ? null : post.id)}
+                  />
+                </View>
               ))}
             </View>
           ))}
@@ -179,7 +236,7 @@ export function SmmReport({ report: { document, checked }, saveChecks, exportPan
             <View style={styles.reviewQueue}>
               <Kicker>Очередь постов к проверке</Kicker>
               {publications.filter((post) => post.review.length > 0).map((post) => (
-                <Pressable key={post.id} accessibilityRole="button" onPress={() => { setTab("calendar"); setOpen(post.id); }} style={styles.queueItem}>
+                <Pressable key={post.id} accessibilityRole="button" onPress={() => jumpToPost(post.id)} style={styles.queueItem}>
                   <Text style={styles.status}>Пост №{post.id} · {post.platform} · {post.topic}</Text>
                   <Text style={styles.meta}>{post.review.join(" · ")}</Text>
                 </Pressable>

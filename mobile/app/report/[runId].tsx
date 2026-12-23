@@ -1,5 +1,5 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Platform, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Platform, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { WebView } from "react-native-webview";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { SmmReport } from "@/components/SmmReport";
@@ -48,6 +48,7 @@ export default function ReportScreen() {
   const [busyFormat, setBusyFormat] = useState<ReportExportFormat | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
 
   const load = useCallback(async () => {
     if (!runId) {
@@ -195,7 +196,7 @@ export default function ReportScreen() {
 
   if (report && saved) {
     return (
-      <Screen testID="smm-report">
+      <Screen testID="smm-report" scrollRef={scrollRef}>
         <BackButton label="Прогон" onPress={() => router.back()} />
         <View style={styles.header}>
           <Kicker>Студия / SMM-контент</Kicker>
@@ -205,6 +206,7 @@ export default function ReportScreen() {
         <SmmReport
           key={report.id}
           report={saved}
+          scrollRef={scrollRef}
           saveChecks={async (checked) => {
             const json = JSON.stringify({ document: saved.document, checked });
             await updateReportJson(report.id, json);

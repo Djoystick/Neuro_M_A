@@ -5,6 +5,7 @@ import {
   ScrollView,
   StyleSheet,
   View,
+  type ScrollViewInstance,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
@@ -16,14 +17,16 @@ type Props = {
   children: React.ReactNode;
   footer?: React.ReactNode;
   scroll?: boolean;
+  scrollRef?: React.RefObject<ScrollViewInstance | null>;
   contentStyle?: StyleProp<ViewStyle>;
   testID?: string;
 };
 
-export function Screen({ children, footer, scroll = true, contentStyle, testID }: Props) {
+export function Screen({ children, footer, scroll = true, scrollRef, contentStyle, testID }: Props) {
   const insets = useSafeAreaInsets();
   const content = scroll ? (
     <ScrollView
+      ref={scrollRef}
       contentContainerStyle={[styles.content, contentStyle]}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
