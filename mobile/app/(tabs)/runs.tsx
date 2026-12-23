@@ -12,6 +12,7 @@ import { useLocalData } from "@/db/LocalDataProvider";
 import type { LocalRun } from "@/db/types";
 import {
   runKindTitle,
+  runPreviewText,
   runStatusLabel,
   runStatusTone,
   runTimestamp,
@@ -145,7 +146,7 @@ export default function RunsScreen() {
                     </Text>
                   ) : run.resultText ? (
                     <Text style={styles.result} numberOfLines={3}>
-                      {run.resultText}
+                      {runPreviewText(run)}
                     </Text>
                   ) : null}
                   <View style={styles.cardFoot}>

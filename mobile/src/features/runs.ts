@@ -47,6 +47,62 @@ export function displayRunText(run: LocalRun, limit = 40_000): string {
   return `${text.slice(0, limit)}\n\n… Текст длиннее ${limit.toLocaleString("ru-RU")} символов; полная версия сохранена в HTML-отчёте.`;
 }
 
+function stripInlineMarkdown(value: string): string {
+  const protectedTokens: string[] = [];
+  const protect = (token: string) => {
+    protectedTokens.push(token);
+    return `\u0000${protectedTokens.length - 1}\u0000`;
+  };
+  let text = value
+    .replace(/(`+)([^`]*?)\1/g, (_, _ticks, inner: string) => protect(inner))
+    .replace(/@[A-Za-z0-9_]*[A-Za-z0-9]/g, (token) => protect(token))
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/(\*\*|__)([^*_]+?)\1/g, "$2")
+    .replace(/~~([^~]+?)~~/g, "$1")
+    .replace(/(\*|_)([^*_]+?)\1/g, "$2")
+    .replace(/\*\*|__|~~|`/g, "");
+  text = text.replace(/\u0000(\d+)\u0000/g, (_, index) => protectedTokens[Number(index)]);
+  return text;
+}
+
+/** Короткий plain-text анонс результата для карточки в списке прогонов. */
+export function runPreviewText(
+  run: Pick<LocalRun, "fullText" | "resultText">,
+  limit = 320,
+): string {
+  const source = (run.fullText || run.resultText || "").trim();
+  if (!source) return "";
+  const lines: string[] = [];
+  for (const rawLine of source.slice(0, 1200).replace(/\r\n?/g, "\n").split("\n")) {
+    let line = rawLine.trim();
+    if (!line) continue;
+    if (line.includes("|") && /^[\s|:\-]+$/.test(line)) continue;
+    if (/^(?:-{3,}|\*{3,}|_{3,})$/.test(line)) continue;
+    if (line.includes("|")) {
+      line = line
+        .replace(/^\|/, "")
+        .replace(/\|$/, "")
+        .split("|")
+        .map((cell) => cell.trim())
+        .filter(Boolean)
+        .join(" · ");
+    }
+    line = stripInlineMarkdown(
+      line
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/^>\s?/, "")
+        .replace(/^[-*+•]\s+/, "")
+        .replace(/\s+/g, " "),
+    ).trim();
+    if (line) lines.push(line);
+    if (lines.join("\n").length >= limit) break;
+  }
+  const text = lines.join("\n").trim();
+  if (text.length <= limit) return text;
+  return `${text.slice(0, limit).replace(/\s+\S*$/, "").trimEnd()}…`;
+}
+
 export function jobIsActive(job: Pick<AppJob, "status">): boolean {
   return job.status === "queued" || job.status === "running";
 }
