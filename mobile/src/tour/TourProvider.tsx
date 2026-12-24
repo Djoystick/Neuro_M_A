@@ -194,8 +194,11 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     setActiveSafe(false);
     updateSteps([]);
     updateIndex(0);
+    if (pathname !== "/") {
+      router.replace("/");
+    }
     await applyState(skipTourState());
-  }, [applyState, setActiveSafe, updateIndex, updateSteps]);
+  }, [applyState, pathname, router, setActiveSafe, updateIndex, updateSteps]);
 
   const completeTour = useCallback(async () => {
     setActiveSafe(false);
