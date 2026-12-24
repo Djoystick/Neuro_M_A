@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
+  TOUR_STEPS,
   TOUR_VERSION,
   beginTourState,
   buildTourSteps,
@@ -10,7 +11,6 @@ import {
   nextTourStep,
   normalizeTourState,
   previousTourStep,
-  resolveTourRoute,
   resolveTourStepIndex,
   routePathname,
   shouldAutoStartTour,
@@ -29,62 +29,35 @@ test("initial tour is pending and auto-starts", () => {
   assert.equal(shouldAutoStartTour(state), true);
 });
 
-test("buildTourSteps skips dynamic steps without data and fills placeholders with data", () => {
-  const base = buildTourSteps();
-  const baseIds = base.map((step) => step.id);
-  assert.equal(base.length, 21);
-  assert.equal(baseIds.includes("client-detail"), false);
-  assert.equal(baseIds.includes("dossier"), false);
-  assert.equal(baseIds.includes("project"), false);
-  assert.equal(baseIds.includes("import"), false);
-  assert.equal(baseIds.includes("run-detail"), false);
-  assert.equal(baseIds.includes("report"), false);
-  assert.equal(baseIds.includes("devices"), true);
-  assert.equal(baseIds.includes("recovery-codes"), true);
-  assert.equal(new Set(baseIds).size, baseIds.length);
+test("quick tour has six stable steps on core screens", () => {
+  const steps = buildTourSteps();
+  assert.equal(steps.length, 6);
+  assert.deepEqual(
+    steps.map((step) => step.id),
+    [
+      "home-steps",
+      "clients-new",
+      "studio-employees",
+      "run-new",
+      "runs",
+      "files",
+    ],
+  );
+  assert.deepEqual(
+    steps.map((step) => routePathname(step.route)),
+    ["/", "/clients", "/studio", "/run/new", "/runs", "/files"],
+  );
+  assert.equal(steps[3]?.route, "/run/new?kind=smm");
+  assert.equal(new Set(steps.map((step) => step.id)).size, steps.length);
+  assert.equal(new Set(steps.map((step) => step.targetId)).size, steps.length);
+  assert.ok(steps.every((step) => step.title && step.body && step.kicker));
+  assert.ok(TOUR_STEPS.length === 6);
 
-  const full = buildTourSteps({
-    latestClientId: "client/1",
-    latestProjectId: "project 2",
-    latestRunId: "run_3",
-    latestReportRunId: "run_4",
-    latestDocumentId: "doc 5",
-  });
-  assert.equal(full.length, 27);
-  assert.equal(new Set(full.map((step) => step.id)).size, full.length);
-  assert.equal(
-    full.find((step) => step.id === "client-detail")?.route,
-    "/client/client%2F1",
-  );
-  assert.equal(
-    full.find((step) => step.id === "project")?.route,
-    "/project/project%202",
-  );
-  assert.equal(
-    full.find((step) => step.id === "run-detail")?.route,
-    "/run/run_3",
-  );
-  assert.equal(
-    full.find((step) => step.id === "report")?.route,
-    "/report/run_4",
-  );
-  assert.equal(
-    full.find((step) => step.id === "import")?.route,
-    "/import/doc%205",
-  );
-  assert.equal(
-    full.find((step) => step.id === "run-new")?.route,
-    "/run/new?kind=smm",
-  );
+  steps[0]!.title = "Изменено";
+  assert.notEqual(buildTourSteps()[0]?.title, "Изменено");
 });
 
-test("resolveTourRoute reports missing params and routePathname strips query", () => {
-  assert.equal(resolveTourRoute("/client/:latestClientId", {}), null);
-  assert.equal(
-    resolveTourRoute("/client/:latestClientId", { latestClientId: "" }),
-    null,
-  );
-  assert.equal(resolveTourRoute("/run/new?kind=smm"), "/run/new?kind=smm");
+test("routePathname strips query", () => {
   assert.equal(routePathname("/run/new?kind=smm"), "/run/new");
   assert.equal(routePathname("/"), "/");
 });
@@ -92,7 +65,10 @@ test("resolveTourRoute reports missing params and routePathname strips query", (
 test("normalizeTourState repairs broken or legacy state", () => {
   assert.deepEqual(normalizeTourState(null), initialTourState());
   assert.deepEqual(normalizeTourState("bad"), initialTourState());
-  assert.deepEqual(normalizeTourState({ version: 1, status: "completed" }), initialTourState());
+  assert.deepEqual(
+    normalizeTourState({ version: 1, status: "completed" }),
+    initialTourState(),
+  );
 
   const repairing = normalizeTourState({
     version: TOUR_VERSION,
@@ -143,16 +119,16 @@ test("normalizeTourState repairs broken or legacy state", () => {
 });
 
 test("tour step helpers navigate, clamp and resume by id", () => {
-  const steps = buildTourSteps({ latestClientId: "c1" });
+  const steps = buildTourSteps();
 
-  assert.equal(resolveTourStepIndex(steps, "home-intro"), 0);
+  assert.equal(resolveTourStepIndex(steps, "home-steps"), 0);
   assert.equal(
-    resolveTourStepIndex(steps, "dossier"),
-    steps.findIndex((step) => step.id === "dossier"),
+    resolveTourStepIndex(steps, "files"),
+    steps.findIndex((step) => step.id === "files"),
   );
   assert.equal(resolveTourStepIndex(steps, "missing-step"), 0);
   assert.equal(resolveTourStepIndex(steps, null), 0);
-  assert.equal(resolveTourStepIndex([], "home-intro"), 0);
+  assert.equal(resolveTourStepIndex([], "home-steps"), 0);
 
   assert.deepEqual(nextTourStep(steps, 0), { index: 1, completed: false });
   assert.deepEqual(nextTourStep(steps, steps.length - 1), {

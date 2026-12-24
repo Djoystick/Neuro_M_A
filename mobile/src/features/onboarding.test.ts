@@ -22,7 +22,7 @@ test("initial onboarding starts at welcome and is not completed", () => {
   });
 });
 
-test("welcome -> profile -> first_client -> first_run -> first_result -> tour completes all steps", () => {
+test("welcome -> profile -> first_client -> first_run -> first_result -> codes completes all steps", () => {
   const afterWelcome = completeOnboardingStep(initialOnboarding(), "welcome");
   assert.equal(afterWelcome.currentStep, "profile");
   assert.equal(afterWelcome.completed, false);
@@ -51,7 +51,7 @@ test("welcome -> profile -> first_client -> first_run -> first_result -> tour co
   assert.equal(onboardingProgress(afterRun).current, 5);
 
   const afterResult = completeOnboardingStep(afterRun, "first_result");
-  assert.equal(afterResult.currentStep, "tour");
+  assert.equal(afterResult.currentStep, "codes");
   assert.equal(afterResult.completed, false);
   assert.deepEqual(afterResult.completedSteps, [
     "welcome",
@@ -62,8 +62,8 @@ test("welcome -> profile -> first_client -> first_run -> first_result -> tour co
   ]);
   assert.equal(onboardingProgress(afterResult).current, 6);
 
-  const finished = completeOnboardingStep(afterResult, "tour");
-  assert.equal(finished.currentStep, "tour");
+  const finished = completeOnboardingStep(afterResult, "codes");
+  assert.equal(finished.currentStep, "codes");
   assert.equal(finished.completed, true);
   assert.deepEqual(finished.completedSteps, [
     "welcome",
@@ -71,7 +71,7 @@ test("welcome -> profile -> first_client -> first_run -> first_result -> tour co
     "first_client",
     "first_run",
     "first_result",
-    "tour",
+    "codes",
   ]);
 });
 
@@ -97,10 +97,33 @@ test("normalizeOnboarding repairs broken or legacy state", () => {
     "first_client",
     "first_run",
     "first_result",
-    "tour",
+    "codes",
   ]);
-  assert.equal(legacyCompleted.currentStep, "tour");
+  assert.equal(legacyCompleted.currentStep, "codes");
   assert.equal(legacyCompleted.completed, true);
+
+  const legacyOnTour = normalizeOnboarding({
+    currentStep: "tour",
+    completedSteps: [
+      "welcome",
+      "profile",
+      "first_client",
+      "first_run",
+      "first_result",
+      "tour",
+    ],
+    completed: false,
+  });
+  assert.equal(legacyOnTour.currentStep, "codes");
+  assert.equal(legacyOnTour.completed, false);
+  assert.deepEqual(legacyOnTour.completedSteps, [
+    "welcome",
+    "profile",
+    "first_client",
+    "first_run",
+    "first_result",
+    "codes",
+  ]);
 });
 
 test("completed onboarding resumes on canonical last step", () => {
@@ -109,7 +132,7 @@ test("completed onboarding resumes on canonical last step", () => {
     completedSteps: ["welcome", "profile"],
     completed: true,
   });
-  assert.equal(resumed.currentStep, "tour");
+  assert.equal(resumed.currentStep, "codes");
   assert.equal(resumed.completed, true);
   assert.equal(onboardingProgress(resumed).current, 6);
 });

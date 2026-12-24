@@ -22,7 +22,6 @@ import {
   resolveTourStepIndex,
   routePathname,
   skipTourState,
-  type TourData,
   type TourState,
   type TourStep,
 } from "@/features/tour";
@@ -38,8 +37,7 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { status: authStatus } = useAuth();
   const { ready: lockReady, locked } = useAppLock();
-  const { snapshot, clients, getRuns, getReports, listDocuments } =
-    useLocalData();
+  const { snapshot } = useLocalData();
 
   const [ready, setReady] = useState(false);
   const [state, setState] = useState<TourState>(() => initialTourState());
@@ -126,43 +124,14 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     wasSignedInRef.current = false;
   }, [applyState, authStatus, setActiveSafe, updateIndex, updateSteps]);
 
-  const buildStepsForData = useCallback(async () => {
-    const [runs, reports, documents] = await Promise.all([
-      getRuns().catch(() => []),
-      getReports().catch(() => []),
-      listDocuments().catch(() => []),
-    ]);
-    const latestClient = [...clients].sort(
-      (a, b) => b.updatedAt - a.updatedAt,
-    )[0];
-    const latestProject = clients
-      .flatMap((client) => client.projects)
-      .sort(
-        (a, b) =>
-          b.updatedAt - a.updatedAt || b.createdAt - a.createdAt,
-      )[0];
-    const latestRun = runs[0];
-    const latestReport = reports.find(
-      (report) =>
-        report.runId && runs.some((run) => run.id === report.runId),
-    );
-    const latestDocument = documents[0];
-    const data: TourData = {
-      latestClientId: latestClient?.id,
-      latestProjectId: latestProject?.id,
-      latestRunId: latestRun?.id,
-      latestReportRunId: latestReport?.runId,
-      latestDocumentId: latestDocument?.id,
-    };
-    return buildTourSteps(data);
-  }, [clients, getReports, getRuns, listDocuments]);
+  const buildSteps = useCallback(() => buildTourSteps(), []);
 
   const startTour = useCallback(
     async (options?: { fromStart?: boolean }) => {
       if (startingRef.current) return;
       startingRef.current = true;
       try {
-        const tourSteps = await buildStepsForData();
+        const tourSteps = buildSteps();
         if (tourSteps.length === 0) return;
         const fromStart = options?.fromStart ?? true;
         const savedStepId =
@@ -182,7 +151,7 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
         startingRef.current = false;
       }
     },
-    [applyState, buildStepsForData, setActiveSafe, updateIndex, updateSteps],
+    [applyState, buildSteps, setActiveSafe, updateIndex, updateSteps],
   );
 
   const resumeTour = useCallback(
@@ -204,8 +173,11 @@ export function TourProvider({ children }: { children: React.ReactNode }) {
     setActiveSafe(false);
     updateSteps([]);
     updateIndex(0);
+    if (pathname !== "/") {
+      router.replace("/");
+    }
     await applyState(completeTourState());
-  }, [applyState, setActiveSafe, updateIndex, updateSteps]);
+  }, [applyState, pathname, router, setActiveSafe, updateIndex, updateSteps]);
 
   const goNext = useCallback(async () => {
     const currentSteps = stepsRef.current;

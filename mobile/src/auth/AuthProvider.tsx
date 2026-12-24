@@ -17,6 +17,7 @@ import {
   type MeResponse,
   type RegisterResponse,
 } from "@/lib/api";
+import { savePendingRecoveryCodes } from "@/lib/pending-recovery-codes";
 import {
   getSecret,
   getSecretJson,
@@ -152,6 +153,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const register = useCallback(async (input: AuthInput) => {
     const response = await appApi.register(input);
     await persistSession(response.token, response.user, response.device);
+    if (response.recovery_codes?.length) {
+      await savePendingRecoveryCodes(
+        response.user.id,
+        response.recovery_codes,
+      );
+    }
     setState({
       status: "signedIn",
       token: response.token,

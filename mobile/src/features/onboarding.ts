@@ -4,7 +4,7 @@ export const ONBOARDING_STEPS = [
   "first_client",
   "first_run",
   "first_result",
-  "tour",
+  "codes",
 ] as const;
 
 export type OnboardingStep = (typeof ONBOARDING_STEPS)[number];
@@ -21,11 +21,16 @@ export function initialOnboarding(): OnboardingSnapshot {
   return { currentStep: "welcome", completedSteps: [], completed: false };
 }
 
-function isOnboardingStep(value: unknown): value is OnboardingStep {
-  return (
-    typeof value === "string" &&
-    (ONBOARDING_STEPS as readonly string[]).includes(value)
-  );
+const LEGACY_ONBOARDING_STEPS: Record<string, OnboardingStep> = {
+  tour: "codes",
+};
+
+function normalizeOnboardingStep(value: unknown): OnboardingStep | null {
+  if (typeof value !== "string") return null;
+  const mapped = LEGACY_ONBOARDING_STEPS[value] ?? value;
+  return (ONBOARDING_STEPS as readonly string[]).includes(mapped)
+    ? (mapped as OnboardingStep)
+    : null;
 }
 
 /** Repairs persisted state: unknown steps reset to welcome, step order stays canonical. */
@@ -34,14 +39,15 @@ export function normalizeOnboarding(raw: unknown): OnboardingSnapshot {
   const record = raw as Record<string, unknown>;
   const completed = record.completed === true;
   const rawSteps = Array.isArray(record.completedSteps) ? record.completedSteps : [];
+  const mappedSteps = rawSteps
+    .map(normalizeOnboardingStep)
+    .filter((step): step is OnboardingStep => step !== null);
   const completedSteps = ONBOARDING_STEPS.filter(
-    (step) => rawSteps.includes(step) || (completed && isOnboardingStep(step)),
+    (step) => mappedSteps.includes(step) || completed,
   );
   const currentStep = completed
     ? ONBOARDING_STEPS[ONBOARDING_STEPS.length - 1]
-    : isOnboardingStep(record.currentStep)
-      ? record.currentStep
-      : "welcome";
+    : normalizeOnboardingStep(record.currentStep) ?? "welcome";
   return { currentStep, completedSteps, completed };
 }
 
@@ -65,9 +71,9 @@ export function completeOnboardingStep(
     return { currentStep: "first_result", completedSteps, completed: false };
   }
   if (step === "first_result") {
-    return { currentStep: "tour", completedSteps, completed: false };
+    return { currentStep: "codes", completedSteps, completed: false };
   }
-  return { currentStep: "tour", completedSteps, completed: true };
+  return { currentStep: "codes", completedSteps, completed: true };
 }
 
 export function onboardingProgress(snapshot: OnboardingSnapshot): {

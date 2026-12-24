@@ -12,6 +12,7 @@ import {
   parseAppLockConfig,
   pinValidationMessage,
   registerFailedPinAttempt,
+  shouldLockOnAppStateChange,
 } from "./lock";
 
 test("normalizePinInput оставляет только цифры и ограничивает 6 знаками", () => {
@@ -46,6 +47,22 @@ test("после пятой ошибки PIN блокируется на 30 се
   assert.equal(canAttemptPin(state, start + PIN_LOCKOUT_MS), true);
   assert.equal(cooldownRemainingMs(state, start + 10_000), PIN_LOCKOUT_MS - 10_000);
   assert.equal(registerFailedPinAttempt(state, start + 1).lockedUntil, state.lockedUntil);
+});
+
+test("фон блокирует приложение без задержки, кроме системного биометрического окна", () => {
+  const base = {
+    previous: "active",
+    next: "background",
+    promptActive: false,
+    signedIn: true,
+    hasLockConfig: true,
+  };
+  assert.equal(shouldLockOnAppStateChange(base), true);
+  assert.equal(shouldLockOnAppStateChange({ ...base, promptActive: true }), false);
+  assert.equal(shouldLockOnAppStateChange({ ...base, next: "active" }), false);
+  assert.equal(shouldLockOnAppStateChange({ ...base, previous: "background" }), false);
+  assert.equal(shouldLockOnAppStateChange({ ...base, signedIn: false }), false);
+  assert.equal(shouldLockOnAppStateChange({ ...base, hasLockConfig: false }), false);
 });
 
 test("parseAppLockConfig отклоняет повреждённый конфиг и принимает валидный", () => {

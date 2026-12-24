@@ -5,7 +5,7 @@ import { useRouter } from "expo-router";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/Button";
 import { Screen } from "@/components/ui/Screen";
-import { Heading, Kicker, Lead, Notice, Panel } from "@/components/ui/Surface";
+import { Heading, Kicker, Lead, Notice } from "@/components/ui/Surface";
 import { TextField } from "@/components/ui/TextField";
 import { Wordmark } from "@/components/ui/Wordmark";
 import { errorMessage } from "@/lib/api";
@@ -33,8 +33,6 @@ export default function RegisterScreen() {
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState(false);
-  const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
 
   const submit = async () => {
     if (busy) return;
@@ -49,72 +47,19 @@ export default function RegisterScreen() {
 
     setBusy(true);
     try {
-      const response = await register({
+      await register({
         login: normalizeLogin(loginValue),
         password,
         device_name: defaultDeviceName(),
         platform: devicePlatformValue(),
       });
-      setRecoveryCodes(response.recovery_codes ?? []);
-      setDone(true);
+      router.replace("/onboarding");
     } catch (error) {
       setFormError(errorMessage(error));
     } finally {
       setBusy(false);
     }
   };
-
-  if (done) {
-    return (
-      <Screen
-        footer={
-          <Button
-            title="Я сохранил коды — продолжить"
-            onPress={() => router.replace("/onboarding")}
-            testID="register-continue"
-          />
-        }
-      >
-        <View style={styles.wordmark}>
-          <Wordmark size="md" />
-        </View>
-        <View style={styles.header}>
-          <Kicker>Ключи доступа</Kicker>
-          <Heading>Сохраните коды восстановления</Heading>
-          <Lead>
-            Если забыть пароль, доступ вернёт только один из этих кодов. Они
-            показываются один раз.
-          </Lead>
-        </View>
-
-        <Notice tone="warning" title="Не потеряйте">
-          Перепишите или сфотографируйте коды. Мы не покажем их повторно.
-        </Notice>
-
-        {recoveryCodes.length > 0 ? (
-          <Panel>
-            <Text style={styles.codesMeta}>
-              {recoveryCodes.length} кодов · каждый одноразовый
-            </Text>
-            <View style={styles.codesGrid}>
-              {recoveryCodes.map((code) => (
-                <View key={code} style={styles.codeBox}>
-                  <Text style={styles.codeText} selectable>
-                    {code}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </Panel>
-        ) : (
-          <Notice tone="danger" title="Коды не получены">
-            Сервер не вернул коды восстановления. Сохраните доступ к аккаунту
-            и обратитесь к администратору.
-          </Notice>
-        )}
-      </Screen>
-    );
-  }
 
   return (
     <Screen
@@ -226,34 +171,5 @@ const styles = StyleSheet.create({
     fontFamily: fonts.sans,
     fontSize: 14,
     color: colors.accent,
-  },
-  codesMeta: {
-    fontFamily: fonts.mono,
-    fontSize: 10,
-    letterSpacing: 1.2,
-    textTransform: "uppercase",
-    color: colors.muted,
-    marginBottom: spacing.md,
-  },
-  codesGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.sm,
-  },
-  codeBox: {
-    width: "47%",
-    flexGrow: 1,
-    borderWidth: 1,
-    borderColor: colors.line,
-    backgroundColor: colors.bg,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    alignItems: "center",
-  },
-  codeText: {
-    fontFamily: fonts.mono,
-    fontSize: 14,
-    color: colors.ink,
-    letterSpacing: 0.5,
   },
 });

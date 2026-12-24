@@ -20,6 +20,7 @@ import {
   parseAppLockConfig,
   pinValidationMessage,
   registerFailedPinAttempt,
+  shouldLockOnAppStateChange,
   type AppLockConfig,
   type PinAttemptState,
 } from "@/features/lock";
@@ -84,7 +85,6 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
   const attemptsRef = useRef<PinAttemptState>(INITIAL_PIN_ATTEMPT_STATE);
   const statusRef = useRef(status);
   const authPromptRef = useRef(false);
-  const lockGraceUntilRef = useRef(0);
   const appStateRef = useRef(AppState.currentState);
 
   useEffect(() => {
@@ -143,7 +143,6 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
         return false;
       } finally {
         authPromptRef.current = false;
-        lockGraceUntilRef.current = Date.now() + 1500;
       }
     },
     [],
@@ -159,7 +158,6 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
     (async () => {
       try {
         if (status !== "signedIn" || !user) {
-          await removeSecret(SECURE_KEYS.lockConfig).catch(() => undefined);
           if (cancelled) return;
           configRef.current = null;
           setConfig(null);
@@ -210,12 +208,13 @@ export function LockProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       if (
-        nextState === "background" &&
-        previous !== "background" &&
-        !authPromptRef.current &&
-        Date.now() >= lockGraceUntilRef.current &&
-        statusRef.current === "signedIn" &&
-        configRef.current
+        shouldLockOnAppStateChange({
+          previous: previous ?? "",
+          next: nextState,
+          promptActive: authPromptRef.current,
+          signedIn: statusRef.current === "signedIn",
+          hasLockConfig: Boolean(configRef.current),
+        })
       ) {
         setLocked(true);
       }

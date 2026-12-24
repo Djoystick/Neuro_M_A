@@ -55,6 +55,22 @@ export function registerFailedPinAttempt(
   return { failures, lockedUntil: 0 };
 }
 
+export function shouldLockOnAppStateChange(input: {
+  previous: string;
+  next: string;
+  promptActive: boolean;
+  signedIn: boolean;
+  hasLockConfig: boolean;
+}): boolean {
+  return (
+    input.next === "background" &&
+    input.previous !== "background" &&
+    !input.promptActive &&
+    input.signedIn &&
+    input.hasLockConfig
+  );
+}
+
 export type AppLockConfig = {
   version: 1;
   userId: number;

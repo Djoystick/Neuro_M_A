@@ -1,5 +1,11 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  ActivityIndicator,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { Redirect, useRouter } from "expo-router";
 
@@ -24,6 +30,10 @@ import {
   onboardingProgress,
   type OnboardingStep,
 } from "@/features/onboarding";
+import {
+  clearPendingRecoveryCodes,
+  getPendingRecoveryCodes,
+} from "@/lib/pending-recovery-codes";
 import { colors, fonts, spacing } from "@/theme";
 import { useTour } from "@/tour/TourProvider";
 import {
@@ -49,37 +59,9 @@ const WELCOME_POINTS = [
   },
 ];
 
-const TOUR_POINTS = [
-  {
-    index: "01",
-    title: "Клиенты",
-    text: "Карточки клиентов и проектов, досье и импорт документов.",
-  },
-  {
-    index: "02",
-    title: "Студия",
-    text: "Сотрудники, готовые сценарии и запуск задачи в пару нажатий.",
-  },
-  {
-    index: "03",
-    title: "Прогоны",
-    text: "История задач, прогресс, результат и повтор запуска.",
-  },
-  {
-    index: "04",
-    title: "Файлы",
-    text: "HTML-отчёт открывается офлайн. PDF, Word, Excel и JSON — через «Поделиться».",
-  },
-  {
-    index: "05",
-    title: "Настройки",
-    text: "Профиль, защита входа, устройства, уведомления и зашифрованная резервная копия.",
-  },
-];
-
 export default function OnboardingScreen() {
   const router = useRouter();
-  const { status } = useAuth();
+  const { status, user } = useAuth();
   const { startTour, skipTour } = useTour();
   const {
     loading,
@@ -98,7 +80,10 @@ export default function OnboardingScreen() {
   const [errors, setErrors] = useState<{ name?: string | null; role?: string | null }>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [pendingCodes, setPendingCodes] = useState<string[] | null>(null);
+  const [pendingLoaded, setPendingLoaded] = useState(false);
   const prefilled = useRef(false);
+  const userId = user?.id;
 
   useEffect(() => {
     if (prefilled.current) return;
@@ -108,6 +93,30 @@ export default function OnboardingScreen() {
       prefilled.current = true;
     }
   }, [profile]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!userId) {
+      setPendingCodes(null);
+      setPendingLoaded(true);
+      return;
+    }
+    setPendingLoaded(false);
+    void getPendingRecoveryCodes(userId)
+      .then((codes) => {
+        if (cancelled) return;
+        setPendingCodes(codes);
+        setPendingLoaded(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPendingCodes(null);
+        setPendingLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [userId]);
 
   if (status === "signedOut") return <Redirect href="/login" />;
   if (loading || (!snapshot && !error && status === "signedIn")) {
@@ -155,10 +164,8 @@ export default function OnboardingScreen() {
       const afterClient = completeOnboardingStep(afterProfile, "first_client");
       const afterRun = completeOnboardingStep(afterClient, "first_run");
       const afterResult = completeOnboardingStep(afterRun, "first_result");
-      const finished = completeOnboardingStep(afterResult, "tour");
-      await saveOnboarding(finished);
-      await skipTour();
-      router.replace("/");
+      await saveOnboarding(afterResult);
+      router.replace("/onboarding");
     } catch (cause) {
       setFormError(errorText(cause));
     } finally {
@@ -250,7 +257,7 @@ export default function OnboardingScreen() {
     (a, b) => b.updatedAt - a.updatedAt,
   )[0];
 
-  const skipRest = async (fromStep: OnboardingStep) => {
+  const skipRest = async (fromStep: "first_run" | "first_result") => {
     if (busy) return;
     setBusy(true);
     setFormError(null);
@@ -259,15 +266,9 @@ export default function OnboardingScreen() {
       if (fromStep === "first_run") {
         next = completeOnboardingStep(next, "first_run");
       }
-      if (!next.completed) {
-        next = completeOnboardingStep(next, "first_result");
-      }
-      if (!next.completed) {
-        next = completeOnboardingStep(next, "tour");
-      }
+      next = completeOnboardingStep(next, "first_result");
       await saveOnboarding(next);
-      await skipTour();
-      router.replace("/");
+      router.replace("/onboarding");
     } catch (cause) {
       setFormError(errorText(cause));
     } finally {
@@ -275,7 +276,7 @@ export default function OnboardingScreen() {
     }
   };
 
-  const openTour = async () => {
+  const openCodes = async () => {
     if (busy) return;
     setBusy(true);
     setFormError(null);
@@ -289,12 +290,13 @@ export default function OnboardingScreen() {
     }
   };
 
-  const finishTour = async (startLearning: boolean) => {
+  const finishOnboarding = async (startLearning: boolean) => {
     if (busy) return;
     setBusy(true);
     setFormError(null);
     try {
-      await saveOnboarding(completeOnboardingStep(snapshot, "tour"));
+      await saveOnboarding(completeOnboardingStep(snapshot, "codes"));
+      await clearPendingRecoveryCodes();
       if (startLearning) {
         await startTour({ fromStart: true });
       } else {
@@ -585,11 +587,11 @@ export default function OnboardingScreen() {
         footer={
           <View style={styles.footer}>
             <Button
-              title="Дальше: экскурсия"
-              onPress={() => void openTour()}
+              title="Дальше: коды восстановления"
+              onPress={() => void openCodes()}
               loading={busy}
               disabled={busy}
-              testID="onboarding-tour-next"
+              testID="onboarding-codes-next"
             />
             <Button
               title="Пропустить"
@@ -635,24 +637,24 @@ export default function OnboardingScreen() {
     );
   }
 
-  if (step === "tour") {
+  if (step === "codes") {
     return (
       <Screen
         footer={
           <View style={styles.footer}>
             <Button
-              title="Запустить обучение"
-              onPress={() => void finishTour(true)}
+              title="С чего начать"
+              onPress={() => void finishOnboarding(true)}
               loading={busy}
               disabled={busy}
-              testID="onboarding-tour-finish"
+              testID="onboarding-quick-start"
             />
             <Button
               title="Начать без обучения"
               variant="ghost"
-              onPress={() => void finishTour(false)}
+              onPress={() => void finishOnboarding(false)}
               disabled={busy}
-              testID="onboarding-tour-skip"
+              testID="onboarding-quick-skip"
             />
           </View>
         }
@@ -671,33 +673,61 @@ export default function OnboardingScreen() {
         </Pressable>
 
         <View style={styles.header}>
-          <Kicker>Обучение</Kicker>
-          <Heading>Проведём по приложению</Heading>
+          <Kicker>Ключи доступа</Kicker>
+          <Heading>Сохраните коды восстановления</Heading>
           <Lead>
-            Интерактивная экскурсия подсветит кнопки и элементы меню и
-            покажет все разделы. Можно пропустить в любой момент и вернуться
-            позже.
+            Если забыть пароль, доступ вернёт только один из этих кодов. Они
+            показываются один раз.
           </Lead>
         </View>
 
         {formError ? <Notice tone="danger">{formError}</Notice> : null}
 
-        <View style={styles.points}>
-          {TOUR_POINTS.map((point) => (
-            <Panel key={point.index} style={styles.point}>
-              <Text style={styles.pointIndex}>{point.index}</Text>
-              <View style={styles.pointText}>
-                <Text style={styles.pointTitle}>{point.title}</Text>
-                <Text style={styles.pointDesc}>{point.text}</Text>
+        {!pendingLoaded ? (
+          <Panel style={styles.codesLoading}>
+            <ActivityIndicator color={colors.accent} size="small" />
+            <Text style={styles.pointDesc}>Загружаем коды…</Text>
+          </Panel>
+        ) : pendingCodes && pendingCodes.length > 0 ? (
+          <>
+            <Notice tone="warning" title="Не потеряйте">
+              Перепишите или сфотографируйте коды. Повторно мы их не покажем.
+            </Notice>
+            <Panel>
+              <Text style={styles.codesMeta}>
+                {pendingCodes.length} кодов · каждый одноразовый
+              </Text>
+              <View style={styles.codesGrid}>
+                {pendingCodes.map((code) => (
+                  <View key={code} style={styles.codeBox}>
+                    <Text style={styles.codeText} selectable>
+                      {code}
+                    </Text>
+                  </View>
+                ))}
               </View>
             </Panel>
-          ))}
-        </View>
+          </>
+        ) : (
+          <>
+            <Notice tone="info" title="Коды восстановления">
+              Если коды уже сохранены, проверьте остаток или выпустите новые в
+              разделе «Коды восстановления». Если при регистрации сервер не
+              вернул коды, выпустите их заново.
+            </Notice>
+            <Button
+              title="Открыть коды восстановления"
+              variant="secondary"
+              onPress={() => router.push("/recovery-codes")}
+              testID="onboarding-open-recovery"
+            />
+          </>
+        )}
 
-        <Notice tone="info" title="Обучение можно повторить">
-          Экскурсия займёт пару минут: от главной и клиентов до студии,
-          прогонов, отчётов и настроек. Запустить заново можно кнопкой
-          «Обучение» на главной или в настройках.
+        <Notice tone="info" title="Дальше — 6 шагов">
+          Короткое обучение подсветит основные разделы: главную, клиентов,
+          студию, запуск, прогоны и файлы. Его можно пропустить и запустить
+          позже в «Настройках».
         </Notice>
       </Screen>
     );
@@ -859,5 +889,40 @@ const styles = StyleSheet.create({
   },
   securityText: {
     gap: 2,
+  },
+  codesLoading: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginBottom: spacing.sm,
+  },
+  codesMeta: {
+    fontFamily: fonts.mono,
+    fontSize: 10,
+    letterSpacing: 1.2,
+    textTransform: "uppercase",
+    color: colors.muted,
+    marginBottom: spacing.md,
+  },
+  codesGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  codeBox: {
+    width: "47%",
+    flexGrow: 1,
+    borderWidth: 1,
+    borderColor: colors.line,
+    backgroundColor: colors.bg,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    alignItems: "center",
+  },
+  codeText: {
+    fontFamily: fonts.mono,
+    fontSize: 14,
+    color: colors.ink,
+    letterSpacing: 0.5,
   },
 });
