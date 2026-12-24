@@ -63,6 +63,7 @@ export default function RunsScreen() {
               small
               onPress={() => router.push("/files")}
               testID="runs-files"
+              tourId="runs-files"
             />
             <Button
               title="Студия"

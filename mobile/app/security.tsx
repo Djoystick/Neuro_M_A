@@ -22,6 +22,7 @@ import {
   pinValidationMessage,
 } from "@/features/lock";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 function validatePinPair(pin: string, confirm: string): string | null {
   const pinError = pinValidationMessage(pin);
@@ -195,14 +196,16 @@ export default function SecurityScreen() {
         }}
       />
 
-      <View style={styles.header}>
-        <Kicker>Безопасность</Kicker>
-        <Heading>Защита входа</Heading>
-        <Lead>
-          PIN и биометрия защищают приложение при запуске и возврате из фона.
-          Проверка проходит только на этом телефоне.
-        </Lead>
-      </View>
+      <TourTarget id="security-panel">
+        <View style={styles.header}>
+          <Kicker>Безопасность</Kicker>
+          <Heading>Защита входа</Heading>
+          <Lead>
+            PIN и биометрия защищают приложение при запуске и возврате из фона.
+            Проверка проходит только на этом телефоне.
+          </Lead>
+        </View>
+      </TourTarget>
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {error ? <Notice tone="danger">{error}</Notice> : null}

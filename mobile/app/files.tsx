@@ -18,6 +18,7 @@ import { useLocalData } from "@/db/LocalDataProvider";
 import type { LocalReport, LocalRun } from "@/db/types";
 import { runKindTitle, runTimestamp } from "@/features/runs";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 export default function FilesScreen() {
   const router = useRouter();
@@ -74,14 +75,16 @@ export default function FilesScreen() {
     <Screen>
       <BackButton label="Назад" onPress={() => router.back()} />
 
-      <View style={styles.header}>
-        <Kicker>Файлы</Kicker>
-        <Heading>Отчёты и экспорт</Heading>
-        <Lead>
-          Сохранённые HTML-отчёты открываются офлайн. PDF, Word, Excel и JSON
-          собираются из них в один тап.
-        </Lead>
-      </View>
+      <TourTarget id="files-header">
+        <View style={styles.header}>
+          <Kicker>Файлы</Kicker>
+          <Heading>Отчёты и экспорт</Heading>
+          <Lead>
+            Сохранённые HTML-отчёты открываются офлайн. PDF, Word, Excel и JSON
+            собираются из них в один тап.
+          </Lead>
+        </View>
+      </TourTarget>
 
       {error ? (
         <Notice tone="danger" style={styles.notice}>

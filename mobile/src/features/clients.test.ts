@@ -84,4 +84,14 @@ test("buildChecklist reflects client creation and keeps future steps unavailable
     hasDossier: true,
   });
   assert.equal(withDossier.find((item) => item.id === "dossier")?.done, true);
+
+  const withReport = buildChecklist({
+    ...empty,
+    hasClient: true,
+    hasRun: true,
+    hasReport: true,
+  });
+  const report = withReport.find((item) => item.id === "report");
+  assert.equal(report?.done, true);
+  assert.equal(report?.available, true);
 });

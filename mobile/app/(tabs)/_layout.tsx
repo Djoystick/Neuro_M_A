@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { StyleSheet, type ColorValue } from "react-native";
 import { Feather } from "@expo/vector-icons";
 import { Redirect, Tabs } from "expo-router";
@@ -7,6 +7,8 @@ import { useAuth } from "@/auth/AuthProvider";
 import { LoadingScreen } from "@/components/ui/LoadingScreen";
 import { StoreErrorScreen } from "@/components/ui/StoreErrorScreen";
 import { useLocalData } from "@/db/LocalDataProvider";
+import { shouldAutoStartTour } from "@/features/tour";
+import { useTour } from "@/tour/TourProvider";
 import { colors, fonts } from "@/theme";
 
 function TabIcon({
@@ -32,6 +34,35 @@ function TabIcon({
 export default function TabsLayout() {
   const { status } = useAuth();
   const { loading, error, snapshot, retry } = useLocalData();
+  const {
+    ready: tourReady,
+    active: tourActive,
+    state: tourState,
+    startTour,
+    resumeTour,
+  } = useTour();
+
+  useEffect(() => {
+    if (!tourReady || tourActive) return;
+    if (status !== "signedIn" || loading || error) return;
+    if (!snapshot?.completed) return;
+    if (!shouldAutoStartTour(tourState)) return;
+    if (tourState.status === "in_progress") {
+      void resumeTour();
+    } else {
+      void startTour({ fromStart: true });
+    }
+  }, [
+    error,
+    loading,
+    resumeTour,
+    snapshot?.completed,
+    startTour,
+    status,
+    tourActive,
+    tourReady,
+    tourState,
+  ]);
 
   if (status === "loading") return <LoadingScreen label="Проверяем вход" />;
   if (status === "signedOut") return <Redirect href="/login" />;

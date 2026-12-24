@@ -9,6 +9,7 @@ import {
 } from "react-native";
 
 import { colors, fonts, radius, spacing } from "@/theme";
+import { useTourTarget } from "@/tour/TourTarget";
 
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 
@@ -21,6 +22,7 @@ type Props = {
   small?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  tourId?: string;
 };
 
 export function Button({
@@ -32,7 +34,9 @@ export function Button({
   small = false,
   style,
   testID,
+  tourId,
 }: Props) {
+  const target = useTourTarget(tourId);
   const inactive = disabled || loading;
   const textColor =
     variant === "primary"
@@ -46,6 +50,8 @@ export function Button({
 
   return (
     <Pressable
+      ref={target.ref}
+      onLayout={target.onLayout}
       onPress={onPress}
       disabled={inactive}
       accessibilityRole="button"

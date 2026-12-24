@@ -36,6 +36,7 @@ import type {
   PrefillClientResponse,
 } from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 const SUMMARY_FIELDS: DossierField[] = [
   "site",
@@ -186,11 +187,13 @@ export default function NewClientScreen() {
         </Lead>
       </View>
 
-      <PrefillCard
-        token={token}
-        onResult={handlePrefillResult}
-        testID="client-prefill"
-      />
+      <TourTarget id="client-prefill">
+        <PrefillCard
+          token={token}
+          onResult={handlePrefillResult}
+          testID="client-prefill"
+        />
+      </TourTarget>
 
       {prefillResult ? (
         <Panel style={styles.summary}>

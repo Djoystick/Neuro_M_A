@@ -27,6 +27,7 @@ import {
 } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 function activeEntitlementFor(access: AppAccess): AppEntitlement | null {
   const active = access.entitlements.filter((item) => item.status === "active");
@@ -147,13 +148,15 @@ export default function AccessScreen() {
         }}
       />
 
-      <View style={styles.header}>
-        <Kicker>Доступ</Kicker>
-        <Heading>Тариф и код</Heading>
-        <Lead>
-          Статус доступа, срок действия и привязанные устройства.
-        </Lead>
-      </View>
+      <TourTarget id="access-panel">
+        <View style={styles.header}>
+          <Kicker>Доступ</Kicker>
+          <Heading>Тариф и код</Heading>
+          <Lead>
+            Статус доступа, срок действия и привязанные устройства.
+          </Lead>
+        </View>
+      </TourTarget>
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {loadError ? (

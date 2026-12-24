@@ -67,6 +67,8 @@ export default function ClientsScreen() {
               <Button
                 title="Создать клиента"
                 onPress={() => router.push("/client/new")}
+                testID="clients-new"
+                tourId="clients-new"
               />
               <Button
                 title="Посмотреть на демо-клиенте"
@@ -85,6 +87,8 @@ export default function ClientsScreen() {
             small
             onPress={() => router.push("/client/new")}
             style={styles.newButton}
+            testID="clients-new"
+            tourId="clients-new"
           />
 
           <View style={styles.list}>

@@ -25,6 +25,7 @@ import {
   type OnboardingStep,
 } from "@/features/onboarding";
 import { colors, fonts, spacing } from "@/theme";
+import { useTour } from "@/tour/TourProvider";
 import {
   validateProfileName,
   validateRole,
@@ -79,6 +80,7 @@ const TOUR_POINTS = [
 export default function OnboardingScreen() {
   const router = useRouter();
   const { status } = useAuth();
+  const { startTour, skipTour } = useTour();
   const {
     loading,
     error,
@@ -155,6 +157,7 @@ export default function OnboardingScreen() {
       const afterResult = completeOnboardingStep(afterRun, "first_result");
       const finished = completeOnboardingStep(afterResult, "tour");
       await saveOnboarding(finished);
+      await skipTour();
       router.replace("/");
     } catch (cause) {
       setFormError(errorText(cause));
@@ -263,6 +266,7 @@ export default function OnboardingScreen() {
         next = completeOnboardingStep(next, "tour");
       }
       await saveOnboarding(next);
+      await skipTour();
       router.replace("/");
     } catch (cause) {
       setFormError(errorText(cause));
@@ -285,12 +289,17 @@ export default function OnboardingScreen() {
     }
   };
 
-  const finishTour = async () => {
+  const finishTour = async (startLearning: boolean) => {
     if (busy) return;
     setBusy(true);
     setFormError(null);
     try {
       await saveOnboarding(completeOnboardingStep(snapshot, "tour"));
+      if (startLearning) {
+        await startTour({ fromStart: true });
+      } else {
+        await skipTour();
+      }
       router.replace("/");
     } catch (cause) {
       setFormError(errorText(cause));
@@ -632,17 +641,18 @@ export default function OnboardingScreen() {
         footer={
           <View style={styles.footer}>
             <Button
-              title="Начать работу"
-              onPress={() => void finishTour()}
+              title="Запустить обучение"
+              onPress={() => void finishTour(true)}
               loading={busy}
               disabled={busy}
               testID="onboarding-tour-finish"
             />
             <Button
-              title="Пропустить"
+              title="Начать без обучения"
               variant="ghost"
-              onPress={() => void finishTour()}
+              onPress={() => void finishTour(false)}
               disabled={busy}
+              testID="onboarding-tour-skip"
             />
           </View>
         }
@@ -661,11 +671,12 @@ export default function OnboardingScreen() {
         </Pressable>
 
         <View style={styles.header}>
-          <Kicker>Экскурсия</Kicker>
-          <Heading>Короткая карта приложения</Heading>
+          <Kicker>Обучение</Kicker>
+          <Heading>Проведём по приложению</Heading>
           <Lead>
-            Пять разделов — и всё управление под рукой. Можно вернуться к
-            любому шагу позже из настроек.
+            Интерактивная экскурсия подсветит кнопки и элементы меню и
+            покажет все разделы. Можно пропустить в любой момент и вернуться
+            позже.
           </Lead>
         </View>
 
@@ -683,9 +694,10 @@ export default function OnboardingScreen() {
           ))}
         </View>
 
-        <Notice tone="info" title="Всё остаётся на телефоне">
-          Досье, прогоны и отчёты хранятся локально. Для переноса на другое
-          устройство есть зашифрованная резервная копия в настройках.
+        <Notice tone="info" title="Обучение можно повторить">
+          Экскурсия займёт пару минут: от главной и клиентов до студии,
+          прогонов, отчётов и настроек. Запустить заново можно кнопкой
+          «Обучение» на главной или в настройках.
         </Notice>
       </Screen>
     );

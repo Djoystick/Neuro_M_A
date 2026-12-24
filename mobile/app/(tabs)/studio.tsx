@@ -30,6 +30,7 @@ import {
   type StudioResponse,
 } from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 const EMPLOYEE_ICONS: Record<string, React.ComponentProps<typeof Feather>["name"]> = {
   analyze: "search",
@@ -154,18 +155,21 @@ export default function StudioScreen() {
 
       {catalog ? (
         <>
-          <View style={styles.cards}>
-            {catalog.employees.map((employee) => (
-              <EmployeeCard
-                key={employee.id}
-                employee={employee}
-                icon={iconFor(employee.id)}
-                onPress={() => launch(employee.id)}
-              />
-            ))}
-          </View>
+          <TourTarget id="studio-employees">
+            <View style={styles.cards}>
+              {catalog.employees.map((employee) => (
+                <EmployeeCard
+                  key={employee.id}
+                  employee={employee}
+                  icon={iconFor(employee.id)}
+                  onPress={() => launch(employee.id)}
+                />
+              ))}
+            </View>
+          </TourTarget>
 
-          <View style={styles.managerWrap}>
+          <TourTarget id="studio-manager">
+            <View style={styles.managerWrap}>
             <View style={styles.sectionHead}>
               <Kicker>Команда</Kicker>
               <Text style={styles.count}>{catalog.presets.length} сценариев</Text>
@@ -215,7 +219,8 @@ export default function StudioScreen() {
                 </Pressable>
               ))}
             </ScrollView>
-          </View>
+            </View>
+          </TourTarget>
         </>
       ) : null}
     </Screen>

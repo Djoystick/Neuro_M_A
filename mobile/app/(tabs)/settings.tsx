@@ -45,6 +45,8 @@ import {
   getNotificationPermission,
 } from "@/lib/notifications";
 import { colors, fonts, spacing } from "@/theme";
+import { useTour } from "@/tour/TourProvider";
+import { useTourTarget } from "@/tour/TourTarget";
 import {
   validateProfileName,
   validateRole,
@@ -70,15 +72,20 @@ function MenuRow({
   hint,
   onPress,
   testID,
+  tourId,
 }: {
   icon: React.ComponentProps<typeof Feather>["name"];
   title: string;
   hint: string;
   onPress: () => void;
   testID: string;
+  tourId?: string;
 }) {
+  const target = useTourTarget(tourId);
   return (
     <Pressable
+      ref={target.ref}
+      onLayout={target.onLayout}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={title}
@@ -110,6 +117,7 @@ export default function SettingsScreen() {
     saveProfile,
     resetOnboarding,
   } = useLocalData();
+  const { startTour } = useTour();
   const { enabled: lockEnabled, biometricEnabled, biometryLabel } = useAppLock();
 
   const [serverInfo, setServerInfo] = useState<MeResponse | null>(null);
@@ -350,6 +358,23 @@ export default function SettingsScreen() {
         <Notice tone="success">{profileNotice}</Notice>
       ) : null}
 
+      <Text style={styles.sectionTitle}>Обучение</Text>
+      <Panel style={styles.panel}>
+        <Text style={styles.hint}>
+          Интерактивная экскурсия подсветит кнопки и элементы меню. Данные
+          клиентов, прогоны и отчёты останутся на месте.
+        </Text>
+        <Button
+          title="Пройти обучение заново"
+          variant="secondary"
+          small
+          onPress={() => void startTour({ fromStart: true })}
+          style={styles.action}
+          testID="settings-tour"
+          tourId="settings-tour"
+        />
+      </Panel>
+
       <Text style={styles.sectionTitle}>Доступ</Text>
       <Panel style={styles.panel}>
         <MenuRow
@@ -375,6 +400,7 @@ export default function SettingsScreen() {
           }
           onPress={() => router.push("/security")}
           testID="settings-security"
+          tourId="settings-security"
         />
         <Divider />
         <MenuRow

@@ -41,6 +41,7 @@ import {
   type StudioResponse,
 } from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 const INPUT_META: Record<string, { label: string; placeholder: string }> = {
   analyze: {
@@ -303,6 +304,7 @@ export default function NewRunScreen() {
           loading={busy}
           disabled={busy}
           testID="run-submit"
+          tourId="run-submit"
         />
       }
     >
@@ -314,11 +316,13 @@ export default function NewRunScreen() {
         }}
       />
 
-      <View style={styles.header}>
-        <Kicker>Новое задание</Kicker>
-        <Heading>{title}</Heading>
-        <Lead>{description}</Lead>
-      </View>
+      <TourTarget id="run-new-header">
+        <View style={styles.header}>
+          <Kicker>Новое задание</Kicker>
+          <Heading>{title}</Heading>
+          <Lead>{description}</Lead>
+        </View>
+      </TourTarget>
 
       {formError ? (
         <View style={styles.notice}>

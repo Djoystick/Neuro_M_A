@@ -23,6 +23,7 @@ import {
   type ImportedDocumentSummary,
 } from "@/features/documents";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 export default function ProjectDetailScreen() {
   const router = useRouter();
@@ -105,14 +106,16 @@ export default function ProjectDetailScreen() {
     <Screen>
       <BackButton label={client.name} onPress={goBack} />
 
-      <View style={styles.header}>
-        <Kicker>{client.name}</Kicker>
-        <Heading>{project.name}</Heading>
-        <Lead>
-          Документы проекта разбираются на телефоне: вы видите, что прочитано,
-          до того как отправить блоки в досье.
-        </Lead>
-      </View>
+      <TourTarget id="project-header">
+        <View style={styles.header}>
+          <Kicker>{client.name}</Kicker>
+          <Heading>{project.name}</Heading>
+          <Lead>
+            Документы проекта разбираются на телефоне: вы видите, что
+            прочитано, до того как отправить блоки в досье.
+          </Lead>
+        </View>
+      </TourTarget>
 
       {docError ? (
         <Notice tone="danger" style={styles.notice}>

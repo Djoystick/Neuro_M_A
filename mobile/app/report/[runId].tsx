@@ -30,6 +30,7 @@ import {
 } from "@/features/report-export";
 import { displayRunText, runKindTitle, runTimestamp } from "@/features/runs";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -198,11 +199,15 @@ export default function ReportScreen() {
     return (
       <Screen testID="smm-report" scrollRef={scrollRef}>
         <BackButton label="Прогон" onPress={() => router.back()} />
-        <View style={styles.header}>
-          <Kicker>Студия / SMM-контент</Kicker>
-          <Heading>{title}</Heading>
-          <Lead>{runTimestamp(run.finishedAt ?? run.createdAt)} · доступно офлайн</Lead>
-        </View>
+        <TourTarget id="report-header">
+          <View style={styles.header}>
+            <Kicker>Студия / SMM-контент</Kicker>
+            <Heading>{title}</Heading>
+            <Lead>
+              {runTimestamp(run.finishedAt ?? run.createdAt)} · доступно офлайн
+            </Lead>
+          </View>
+        </TourTarget>
         <SmmReport
           key={report.id}
           report={saved}
@@ -222,16 +227,18 @@ export default function ReportScreen() {
     <Screen>
       <BackButton label="Прогон" onPress={() => router.back()} />
 
-      <View style={styles.header}>
-        <Kicker>
-          {clientName ?? "Без клиента"} · {runKindTitle(run.kind)}
-        </Kicker>
-        <Heading>{title}</Heading>
-        <Lead>
-          {runTimestamp(run.finishedAt ?? run.createdAt)} · файлы формируются
-          на телефоне без сети
-        </Lead>
-      </View>
+      <TourTarget id="report-header">
+        <View style={styles.header}>
+          <Kicker>
+            {clientName ?? "Без клиента"} · {runKindTitle(run.kind)}
+          </Kicker>
+          <Heading>{title}</Heading>
+          <Lead>
+            {runTimestamp(run.finishedAt ?? run.createdAt)} · файлы формируются
+            на телефоне без сети
+          </Lead>
+        </View>
+      </TourTarget>
 
       <View style={styles.sectionHead}>
         <Kicker>Предпросмотр</Kicker>

@@ -203,6 +203,7 @@ export default function BackupScreen() {
           loading={createBusy}
           disabled={createBusy}
           testID="backup-create"
+          tourId="backup-create"
         />
       </Panel>
 

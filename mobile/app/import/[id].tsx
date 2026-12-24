@@ -26,6 +26,7 @@ import {
   type LocalImportedDocument,
 } from "@/features/documents";
 import { colors, fonts, radius, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 const PREVIEW_TEXT_LIMIT = 900;
 
@@ -365,11 +366,13 @@ export default function DocumentPreviewScreen() {
     >
       <BackButton label="Назад" onPress={goBack} />
 
-      <View style={styles.header}>
-        <Kicker>Что прочитано</Kicker>
-        <Heading>{document.fileName}</Heading>
-        <Text style={styles.meta}>{metaLine}</Text>
-      </View>
+      <TourTarget id="document-header">
+        <View style={styles.header}>
+          <Kicker>Что прочитано</Kicker>
+          <Heading>{document.fileName}</Heading>
+          <Text style={styles.meta}>{metaLine}</Text>
+        </View>
+      </TourTarget>
 
       {extraMeta.length > 0 ? (
         <View style={styles.metaList}>

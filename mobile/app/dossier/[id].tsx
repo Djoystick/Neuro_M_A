@@ -53,6 +53,7 @@ import {
   type PrefillClientResponse,
 } from "@/lib/api";
 import { colors, fonts, radius, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -600,14 +601,16 @@ export default function DossierScreen() {
 
       {mode === "overview" ? (
         <>
-          <View style={styles.header}>
-            <Kicker>Досье</Kicker>
-            <Heading>{client.name}</Heading>
-            <Lead>
-              Заполнено {progress.filled} из {progress.total}. Тимлид использует
-              эти данные в работе сотрудников.
-            </Lead>
-          </View>
+          <TourTarget id="dossier-header">
+            <View style={styles.header}>
+              <Kicker>Досье</Kicker>
+              <Heading>{client.name}</Heading>
+              <Lead>
+                Заполнено {progress.filled} из {progress.total}. Тимлид
+                использует эти данные в работе сотрудников.
+              </Lead>
+            </View>
+          </TourTarget>
 
           {extractError ? (
             <View style={styles.notice}>

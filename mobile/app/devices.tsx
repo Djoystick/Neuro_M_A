@@ -27,6 +27,7 @@ import {
 import { appApi, errorMessage, isUnauthorizedError, type AppDevice } from "@/lib/api";
 import { formatDate, platformLabel } from "@/lib/format";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 export default function DevicesScreen() {
   const router = useRouter();
@@ -161,14 +162,16 @@ export default function DevicesScreen() {
         }}
       />
 
-      <View style={styles.header}>
-        <Kicker>Безопасность</Kicker>
-        <Heading>Устройства</Heading>
-        <Lead>
-          Все телефоны, где выполнен вход в аккаунт. Отключите лишние или
-          потерянные — они сразу потеряют доступ.
-        </Lead>
-      </View>
+      <TourTarget id="devices-header">
+        <View style={styles.header}>
+          <Kicker>Безопасность</Kicker>
+          <Heading>Устройства</Heading>
+          <Lead>
+            Все телефоны, где выполнен вход в аккаунт. Отключите лишние или
+            потерянные — они сразу потеряют доступ.
+          </Lead>
+        </View>
+      </TourTarget>
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {error ? <Notice tone="danger">{error}</Notice> : null}

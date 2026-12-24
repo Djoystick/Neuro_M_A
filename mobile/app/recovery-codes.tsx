@@ -24,6 +24,7 @@ import {
 import { TextField } from "@/components/ui/TextField";
 import { ApiError, appApi, errorMessage, isUnauthorizedError } from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 export default function RecoveryCodesScreen() {
   const router = useRouter();
@@ -134,14 +135,16 @@ export default function RecoveryCodesScreen() {
           }}
         />
 
-        <View style={styles.header}>
-          <Kicker>Коды восстановления</Kicker>
-          <Heading>Сохраните новые коды</Heading>
-          <Lead>
-            Они показываются один раз. Если забыть пароль, вход вернёт один из
-            этих кодов.
-          </Lead>
-        </View>
+        <TourTarget id="recovery-header">
+          <View style={styles.header}>
+            <Kicker>Коды восстановления</Kicker>
+            <Heading>Сохраните новые коды</Heading>
+            <Lead>
+              Они показываются один раз. Если забыть пароль, вход вернёт один
+              из этих кодов.
+            </Lead>
+          </View>
+        </TourTarget>
 
         <Notice tone="warning" title="Старые коды больше не действуют">
           Перепишите или сфотографируйте коды. Повторно мы их не покажем.
@@ -175,14 +178,16 @@ export default function RecoveryCodesScreen() {
         }}
       />
 
-      <View style={styles.header}>
-        <Kicker>Безопасность</Kicker>
-        <Heading>Коды восстановления</Heading>
-        <Lead>
-          Одноразовые коды помогут вернуть вход, если забыть пароль. Каждый код
-          работает один раз.
-        </Lead>
-      </View>
+      <TourTarget id="recovery-header">
+        <View style={styles.header}>
+          <Kicker>Безопасность</Kicker>
+          <Heading>Коды восстановления</Heading>
+          <Lead>
+            Одноразовые коды помогут вернуть вход, если забыть пароль. Каждый
+            код работает один раз.
+          </Lead>
+        </View>
+      </TourTarget>
 
       {notice ? <Notice tone="success">{notice}</Notice> : null}
       {formError ? <Notice tone="danger">{formError}</Notice> : null}

@@ -43,6 +43,7 @@ import {
   isUnauthorizedError,
 } from "@/lib/api";
 import { colors, fonts, spacing } from "@/theme";
+import { TourTarget } from "@/tour/TourTarget";
 
 function firstParam(value: string | string[] | undefined): string | undefined {
   return Array.isArray(value) ? value[0] : value;
@@ -239,17 +240,21 @@ export default function RunDetailScreen() {
     >
       <BackButton label={onboardingActive ? "Обучение" : "Прогоны"} onPress={goBack} />
 
-      <View style={styles.header}>
-        <View style={styles.titleRow}>
-          <Kicker>{run.clientId ? client?.name ?? "Клиент" : "Без клиента"}</Kicker>
-          <Badge label={statusLabel} tone={runStatusTone(run.status)} />
+      <TourTarget id="run-header">
+        <View style={styles.header}>
+          <View style={styles.titleRow}>
+            <Kicker>
+              {run.clientId ? client?.name ?? "Клиент" : "Без клиента"}
+            </Kicker>
+            <Badge label={statusLabel} tone={runStatusTone(run.status)} />
+          </View>
+          <Heading>{title}</Heading>
+          <Lead>
+            {runTimestamp(run.createdAt)}
+            {run.finishedAt ? ` · завершено ${runTimestamp(run.finishedAt)}` : ""}
+          </Lead>
         </View>
-        <Heading>{title}</Heading>
-        <Lead>
-          {runTimestamp(run.createdAt)}
-          {run.finishedAt ? ` · завершено ${runTimestamp(run.finishedAt)}` : ""}
-        </Lead>
-      </View>
+      </TourTarget>
 
       {run.input ? (
         <Panel style={styles.inputPanel}>

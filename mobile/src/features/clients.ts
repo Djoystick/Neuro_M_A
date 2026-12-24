@@ -89,9 +89,9 @@ export function buildChecklist(state: LocalChecklist): ChecklistItem[] {
     },
     {
       id: "report",
-      title: "Экспортировать отчёт",
+      title: "Открыть отчёт и экспорт",
       done: state.hasReport,
-      available: false,
+      available: state.hasReport,
     },
   ];
 }

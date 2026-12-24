@@ -8,16 +8,29 @@ import {
 } from "react-native";
 
 import { colors, fonts, layout, radius, spacing } from "@/theme";
+import { useTourTarget } from "@/tour/TourTarget";
 
 type PanelProps = {
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
   padded?: boolean;
+  tourId?: string;
 };
 
-export function Panel({ children, style, padded = true }: PanelProps) {
+export function Panel({
+  children,
+  style,
+  padded = true,
+  tourId,
+}: PanelProps) {
+  const target = useTourTarget(tourId);
   return (
-    <View style={[styles.panel, padded && styles.panelPadded, style]}>
+    <View
+      ref={target.ref}
+      onLayout={target.onLayout}
+      collapsable={false}
+      style={[styles.panel, padded && styles.panelPadded, style]}
+    >
       {children}
     </View>
   );

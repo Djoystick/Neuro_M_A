@@ -276,6 +276,7 @@ export default function ClientDetailScreen() {
                 })
               }
               testID="client-run"
+              tourId="client-run"
             />
             <Button
               title="Изменить"
