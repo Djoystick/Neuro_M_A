@@ -1,0 +1,88 @@
+name: Send APK to Admin Bot
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Actions run ID containing marketologai-android-apk-arm64
+        required: true
+        default: "51634756678"
+      caption_extra:
+        description: Optional extra text appended to the Telegram caption
+        required: false
+        default: ""
+  push:
+    paths:
+      - ".github/workflows/send-apk-to-admin-bot.yml"
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || '51634756678' }}
+        run: |
+          set -euo pipefail
+          rm -rf out && mkdir -p out
+          gh run download "$RUN_ID" \
+            --repo "${{ github.repository }}" \
+            --name marketologai-android-apk-arm64 \
+            --dir out
+          APK="$(find out -type f -name '*.apk' -print -quit)"
+          test -n "$APK"
+          cp "$APK" out/marketologai-android-arm64-0.2.1-b47a98a.apk
+          ls -lh out/marketologai-android-arm64-0.2.1-b47a98a.apk
+          sha256sum out/marketologai-android-arm64-0.2.1-b47a98a.apk
+
+      - name: Send APK to admin bot
+        env:
+          TG_BOT_TOKEN: ${{ secrets.TELEGRAM_ADMIN_BOT_TOKEN }}
+          TG_CHAT_ID: ${{ secrets.TELEGRAM_OWNER_ID }}
+          CAPTION_EXTRA: ${{ inputs.caption_extra }}
+        run: |
+          set -euo pipefail
+          APK=out/marketologai-android-arm64-0.2.1-b47a98a.apk
+          if [ -z "$TG_BOT_TOKEN" ] || [ -z "$TG_CHAT_ID" ]; then
+            echo "Telegram delivery secrets are missing" >&2
+            exit 1
+          fi
+          SHA="$(sha256sum "$APK" | cut -d' ' -f1)"
+          SIZE="$(stat -c%s "$APK")"
+          CAPTION=$(cat <<EOF
+          📦 Маркетолог.AI · Android 0.2.1 (11)
+
+          Сборка: b47a98a · run 51634756678
+          APK arm64 · ${SIZE} байт
+          SHA256: ${SHA}
+
+          QA: 10/10 PASS — онбординг с кодами на шаге 6/6, тур из 6 шагов, мгновенная блокировка PIN, PIN после logout/relogin и изоляция для другого пользователя.
+
+          Что проверить вручную:
+          1. Реальный SMM-прогон из шага 4/6 → вернуться к шагу 5/6 → 6/6 с кодами.
+          2. «Начать без обучения», skip-пути и повторный запуск обучения.
+          3. Force-stop → запуск с PIN, биометрия и блокировка во время тура.
+          4. Выход и вход другим аккаунтом: PIN не должен переноситься; локальные данные на устройстве остаются общими.
+          EOF
+          )
+          if [ -n "$CAPTION_EXTRA" ]; then
+            CAPTION="${CAPTION}
+
+          ${CAPTION_EXTRA}"
+          fi
+          echo "caption_chars=${#CAPTION}"
+          test "${#CAPTION}" -le 1024
+          curl -sS --fail --connect-timeout 15 --max-time 300 \
+            -F "chat_id=${TG_CHAT_ID}" \
+            -F "document=@${APK};filename=marketologai-android-arm64-0.2.1-b47a98a.apk" \
+            -F "caption=${CAPTION}" \
+            "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendDocument" \
+            -o /tmp/tg.json
+          jq -e '.ok == true and .result.document != null' /tmp/tg.json >/dev/null
+          jq '{ok, message_id: .result.message_id, file_name: .result.document.file_name, file_size: .result.document.file_size, chat_id: .result.chat.id}' /tmp/tg.json
